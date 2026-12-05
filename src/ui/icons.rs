@@ -49,6 +49,7 @@ pub(crate) enum Icon {
     Pause,
     Stop,
     Rename,
+    Left,
     Right,
     Down,
     Up,
@@ -112,6 +113,7 @@ impl Icon {
             Self::Pause => "pause",
             Self::Stop => "stop",
             Self::Rename => "rename",
+            Self::Left => "left",
             Self::Right => "right",
             Self::Down => "down",
             Self::Up => "up",
@@ -575,6 +577,7 @@ impl Drawing {
                 line(&[(10., 3.), (10., 17.)]);
                 line(&[(3., 10.), (17., 10.)]);
             }
+            Icon::Left => line(&[(13., 5.), (8., 10.), (13., 15.)]),
             Icon::Right => line(&[(7., 5.), (12., 10.), (7., 15.)]),
             Icon::Up => line(&[(5., 12.), (10., 7.), (15., 12.)]),
             Icon::Down => line(&[(5., 7.), (10., 12.), (15., 7.)]),

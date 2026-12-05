@@ -3024,21 +3024,31 @@ fn empty_spaces_text_aligns_with_the_spaces_heading_in_all_languages() {
     for language in [Language::English, Language::Russian, Language::Spanish] {
         let mut app = App::new(Rc::new(I18n::new(language)));
         app.loaded = true;
-        let mut ui =
-            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
-        let heading = ui
-            .find(Id::new("spaces-heading"))
-            .unwrap()
-            .visible_bounds()
-            .unwrap();
-        let empty = ui
-            .find(app.i18n.text(crate::i18n::Key::NoSpaces))
-            .unwrap()
-            .visible_bounds()
-            .unwrap();
-        assert_eq!(heading.x, empty.x);
-        assert!(heading.y > theme::WORKSPACE_HEADER_HEIGHT);
-        assert!(empty.y > heading.y + heading.height);
+        for right in [false, true] {
+            app.workspace.preferences.spaces_sidebar_right = right;
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (1080., 720.),
+                app.view(),
+            );
+            let heading = ui
+                .find(Id::new("spaces-heading"))
+                .unwrap()
+                .visible_bounds()
+                .unwrap();
+            let empty = ui
+                .find(app.i18n.text(crate::i18n::Key::NoSpaces))
+                .unwrap()
+                .visible_bounds()
+                .unwrap();
+            if right {
+                assert!((heading.x + heading.width - empty.x - empty.width).abs() < 0.1);
+            } else {
+                assert_eq!(heading.x, empty.x);
+            }
+            assert!(heading.y > theme::WORKSPACE_HEADER_HEIGHT);
+            assert!(empty.y > heading.y + heading.height);
+        }
     }
 }
 

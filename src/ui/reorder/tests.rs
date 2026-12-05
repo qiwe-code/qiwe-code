@@ -148,6 +148,7 @@ fn scrolled_rows_keep_small_pointer_movements_as_clicks() {
                 groups,
                 vec![4; 4],
                 false,
+                false,
                 Message::Move,
                 |_, _, _, _| None,
                 Message::Scroll,

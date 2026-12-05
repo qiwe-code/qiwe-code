@@ -16,14 +16,15 @@ discards its name, folder choices, and project order.
 In the space form, choose **Add project**, then the folder button to add local folders. Choose the
 Git branch button to clone a repository.
 
-Hover over a space to reveal its expand arrow on the left and its settings button on the right. Use
-the settings button to edit the space. Change its name, add project folders, or remove projects,
-then choose **Save changes**. Cancel keeps the saved space unchanged. Removing a project only
-detaches its folder. The application never deletes the folder. The header shows **Space • Project**
-whenever a project is selected. Without a selected project, it shows only the space name. Settings
-keeps its own heading.
+Hover over a space to reveal its expand arrow and settings button. Use the settings button to edit
+the space. Change its name, add project folders, or remove projects, then choose **Save changes**.
+Cancel keeps the saved space unchanged. Removing a project only detaches its folder. The application
+never deletes the folder. The header shows **Space • Project** whenever a project is selected.
+Without a selected project, it shows only the space name. Settings keeps its own heading.
 
-The sidebar indents each project's row and the **Add project** button below its space heading.
+The sidebar aligns space names, project names, and **Add project** toward its docked edge. Project
+rows and **Add project** share an indent from that edge. Pinned projects show their space names on
+the same side.
 
 Workspace panels slide in and out from their docked edge. This applies to **Spaces**, **Project
 Files**, **Uncommitted Files**, **Deployment**, the bottom tools, and external module zones. Panels
