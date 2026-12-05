@@ -5014,17 +5014,6 @@
     "publishedAt": null,
     "tags": [],
     "source": null,
-    "items": [
-      {
-        "id": "spaces-sidebar-content-alignment",
-        "category": "changed",
-        "text": {
-          "en": "The right Spaces sidebar aligns space names, project names, and Add project to the right.",
-          "ru": "Правая панель пространств выравнивает названия пространств, названия проектов и кнопку «Добавить проект» по правому краю.",
-          "es": "El panel derecho alinea los nombres de espacios y proyectos y el botón Añadir proyecto a la derecha."
-        },
-        "sources": ["src/ui/screens/workspace.rs"]
-      }
-    ]
+    "items": []
   }
 ]

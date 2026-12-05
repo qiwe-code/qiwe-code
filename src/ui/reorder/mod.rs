@@ -49,7 +49,6 @@ pub(crate) fn groups<'a, Message: 'a>(
     content: Column<'a, Message>,
     project_counts: Vec<usize>,
     has_pinned: bool,
-    actions_on_left: bool,
     on_move: impl Fn(usize, usize) -> Message + 'a,
     on_project_drop: impl Fn(usize, usize, usize, Option<usize>) -> Option<Message> + 'a,
     on_scroll: impl Fn(f32) -> Message + 'a,
@@ -60,7 +59,6 @@ pub(crate) fn groups<'a, Message: 'a>(
         groups: Some(Groups {
             project_counts,
             has_pinned,
-            actions_on_left,
             on_project_drop: Box::new(on_project_drop),
         }),
         on_move: Box::new(on_move),
@@ -73,7 +71,6 @@ type ProjectDrop<'a, Message> = dyn Fn(usize, usize, usize, Option<usize>) -> Op
 struct Groups<'a, Message> {
     project_counts: Vec<usize>,
     has_pinned: bool,
-    actions_on_left: bool,
     on_project_drop: Box<ProjectDrop<'a, Message>>,
 }
 
@@ -190,12 +187,8 @@ impl<Message> Reorder<'_, Message> {
             };
             let heading = entry.children().next()?.bounds();
             if heading.contains(point) {
-                let over_action = if groups.actions_on_left {
-                    point.x <= heading.x + self.action_width
-                } else {
-                    point.x >= heading.x + heading.width - self.action_width
-                };
-                return (!(over_action || (groups.has_pinned && group == 0)))
+                return (!(groups.has_pinned && group == 0)
+                    && point.x < heading.x + heading.width - self.action_width)
                     .then_some(Source::Row(group));
             }
             if groups

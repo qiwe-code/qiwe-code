@@ -68,39 +68,22 @@ fn file_tool_order_changes_by_dragging_and_selects_the_first_tool() {
 }
 
 #[test]
-fn sidebar_aligns_names_and_indents_projects_and_add_project_from_the_docked_edge() {
-    use iced::{Rectangle, widget::Id};
+fn sidebar_indents_projects_and_the_add_project_button_under_the_space() {
+    use iced::widget::Id;
 
     let mut app = state(Language::English);
     app.workspace
-        .create_space("Team".into(), vec!["dashboard".into()]);
-    app.workspace
-        .create_space("Tools".into(), vec!["service".into()]);
-    app.workspace.spaces[1].projects[0].pinned = true;
-    for right in [false, true] {
-        app.workspace.preferences.spaces_sidebar_right = right;
-        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
-        let mut bounds = |id: Id| ui.find(id).unwrap().visible_bounds().unwrap();
-        let group = bounds(Id::new("space-group-0"));
-        let project = bounds(Id::new("space-project-0-0"));
-        let pinned = bounds(Id::new("space-project-1-0"));
-        let add = bounds(add_project_id(0, false));
-        let edge = |r: Rectangle| if right { -(r.x + r.width) } else { r.x };
-        let mut label_edge = |name: &str| edge(ui.find(name).unwrap().visible_bounds().unwrap());
+        .create_space("Team".into(), vec![PathBuf::from("dashboard")]);
+    let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+    let mut bounds = |id: Id| ui.find(id).unwrap().visible_bounds().unwrap();
+    let space = bounds(Id::new("space-group-0"));
+    let project = bounds(Id::new("space-project-0-0"));
+    let add = bounds(add_project_id(0, false));
+    let name = ui.find("dashboard").unwrap().visible_bounds().unwrap();
 
-        assert!((edge(project) - edge(group) - 14.).abs() < 0.1);
-        assert!((edge(project) - edge(add)).abs() < 0.1);
-        assert!((label_edge("Team") - edge(group) - 8.).abs() < 0.1);
-        assert!((label_edge("dashboard") - edge(project) - 9.).abs() < 0.1);
-        assert!((label_edge("service") - edge(pinned) - 9.).abs() < 0.1);
-        let label_offset = label_edge("Add project") - edge(add);
-        assert!(label_offset > 9. && label_offset < add.width / 2.);
-        ui.click(add_project_id(0, false)).unwrap();
-        assert!(ui.into_messages().any(|message| matches!(
-            message,
-            AppMessage::ProjectAdd(crate::app::project_add::Message::Open(Some(0)))
-        )));
-    }
+    assert!((project.x - space.x - 14.).abs() < 0.1);
+    assert!((project.x - add.x).abs() < 0.1);
+    assert!((name.x - project.x - 9.).abs() < 0.1);
 }
 
 #[test]
@@ -655,10 +638,9 @@ fn translated_space_forms_fit_and_block_the_background() {
 fn sidebar_and_space_menu_open_project_choices_beside_the_selected_row() {
     use iced::widget::Id;
 
-    for (from_context, right) in [(false, false), (false, true), (true, false)] {
+    for from_context in [false, true] {
         for clone in [false, true] {
             let mut app = state(Language::English);
-            app.workspace.preferences.spaces_sidebar_right = right;
             app.workspace.create_space("Target".into(), Vec::new());
             app.workspace.create_space("Current".into(), Vec::new());
             let parent = from_context.then_some(iced::Point::new(80., 110.));
@@ -696,11 +678,7 @@ fn sidebar_and_space_menu_open_project_choices_beside_the_selected_row() {
                 .unwrap()
                 .visible_bounds()
                 .unwrap();
-            if right {
-                assert!(local.x + local.width <= anchor.x);
-            } else {
-                assert!(local.x >= anchor.x + anchor.width);
-            }
+            assert!(local.x >= anchor.x + anchor.width);
             assert!((local.y - anchor.y).abs() < local.height);
             assert_eq!(ui.find(Id::new("space-menu-edit")).is_ok(), from_context);
             ui.click(Id::new(if clone {
