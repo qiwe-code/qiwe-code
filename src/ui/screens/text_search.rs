@@ -1,17 +1,23 @@
 //! Show source search controls and project results.
+pub(crate) mod source;
 mod spinner;
+use crate::ui::theme::iced;
 use crate::{
     app::{
         App, Message,
         text_search::{Event, Search},
     },
     i18n::Key,
-    ui::{context_menu, icons, modal, theme},
+    ui::{code, context_menu, ellipsis, icons, modal, theme},
 };
 use iced::{
     Element, Length,
-    widget::{button, column, container, row, scrollable, text},
+    widget::{button, column, container, rich_text, row, scrollable, text},
 };
+use std::path::Path;
+
+pub(crate) const RESULTS_ID: &str = "project-search-results";
+pub(crate) const RESULT_HEIGHT: f32 = 27.;
 fn message(event: Event) -> Message {
     Message::TextSearch(event)
 }
@@ -55,7 +61,7 @@ fn controls<'a>(app: &'a App, search: &'a Search, project: bool) -> Element<'a, 
         .push(
             theme::compact_field(
                 &if project {
-                    String::new()
+                    app.i18n.text(Key::FindQuery)
                 } else {
                     app.i18n.text(Key::FindFile)
                 },
@@ -148,11 +154,15 @@ fn controls<'a>(app: &'a App, search: &'a Search, project: bool) -> Element<'a, 
             .spacing(6),
         );
     }
-    container(content)
-        .padding([4, 8])
-        .width(Length::Fill)
-        .style(theme::search_panel)
-        .into()
+    if project {
+        content.into()
+    } else {
+        container(content)
+            .padding([4, 8])
+            .width(Length::Fill)
+            .style(theme::search_panel)
+            .into()
+    }
 }
 pub(crate) fn file_panel<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     if app.file_search().is_none() && app.text_search.saved.is_none() && !app.text_search.pinned {
@@ -248,170 +258,207 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     let Some(search) = &app.text_search.project else {
         return base;
     };
-    let popup = modal::overlay(
+    let popup = modal::top_overlay(
         base,
         project_view(app, search),
-        1000.,
+        920.,
+        theme::SEARCH_OVERLAY_TOP_INSET,
         message(Event::Close(true)),
     );
     context_menu::on_key(popup, move |event| key(event, true, app))
 }
 fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
-    let pattern = (!search.query.is_empty())
-        .then(|| crate::domain::text_search::compile(&search.query, &search.options).ok())
-        .flatten();
-    let mut results = column![];
-    let start = search.selected.saturating_sub(8);
-    for (index, hit) in search.results.hits.iter().enumerate().skip(start).take(20) {
-        let path = hit
-            .path
-            .strip_prefix(&search.root)
-            .unwrap_or(&hit.path)
-            .display();
-        results = results.push(
-            button(
-                row![
-                    container(highlighted(&hit.found.text, pattern.as_ref(), app))
-                        .width(Length::Fill),
-                    text(format!("{}  {}", path, hit.found.line))
-                        .size(12)
-                        .style(theme::MUTED.text())
-                ]
-                .spacing(16),
-            )
-            .width(Length::Fill)
-            .padding([2, 8])
-            .on_press(message(Event::Select(index)))
-            .style(theme::search_result(index == search.selected)),
+    let mut heading = modal::header(modal::title(app.i18n.text(Key::FindFiles)));
+    if !search.busy && search.error.is_none() && !search.results.hits.is_empty() {
+        heading = heading.push(
+            text(search.results.hits.len().to_string())
+                .size(12)
+                .style(theme::MUTED.text()),
         );
     }
-    let preview = search
-        .results
-        .hits
-        .get(search.selected)
-        .map(|hit| {
-            format!(
-                "{}:{}\n\n{}",
-                hit.path.display(),
-                hit.found.line,
-                search.preview
-            )
-        })
-        .unwrap_or_else(|| app.i18n.text(Key::FindNoResults));
-    let body: Element<'a, Message> =
-        if search.query.is_empty() || search.results.hits.is_empty() || search.busy {
-            container(
-                text(if search.query.is_empty() {
-                    app.i18n.text(Key::FindEmpty)
-                } else if search.busy || search.error.is_some() {
-                    String::new()
-                } else {
-                    app.i18n.text(Key::FindNoResults)
-                })
-                .size(14)
-                .style(theme::MUTED.text()),
-            )
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into()
-        } else {
-            column![
-                container(
-                    scrollable(results)
-                        .height(Length::Fill)
-                        .style(theme::scroll)
-                )
-                .padding(8)
-                .width(Length::Fill)
-                .height(Length::FillPortion(1))
-                .style(theme::search_panel),
-                container(
-                    scrollable(highlighted(&preview, pattern.as_ref(), app))
-                        .height(Length::Fill)
-                        .style(theme::scroll)
-                )
-                .padding(12)
-                .width(Length::Fill)
-                .height(Length::FillPortion(1))
-                .style(theme::search_preview)
-            ]
-            .spacing(10)
-            .height(Length::Fill)
-            .into()
-        };
-    let heading = row![
-        modal::title(app.i18n.text(Key::FindFiles)),
-        text(if search.query.is_empty() || search.busy {
-            String::new()
-        } else {
-            search.results.hits.len().to_string()
-        })
-        .size(13)
-        .style(theme::MUTED.text()),
+    heading = heading.push(compact(app, "×", Key::FindClose, Event::Close(true), false));
+
+    let filters = row![
+        theme::compact_button(app.i18n.text(Key::FindProjectScope))
+            .on_press(message(Event::Folder(String::new())))
+            .style(theme::action(search.folder.is_empty())),
+        theme::compact_field(&app.i18n.text(Key::FindFolder), &search.folder)
+            .style(theme::validated_input(
+                search.error == Some(Key::FindFolderInvalid),
+            ))
+            .on_input(|value| message(Event::Folder(value))),
+        theme::compact_field(&app.i18n.text(Key::FindMask), &search.mask)
+            .on_input(|value| message(Event::Mask(value)))
     ]
     .spacing(8)
     .align_y(iced::Alignment::Center);
-    let popup = column![
-        modal::header(heading)
-            .push(
-                theme::compact_field(&app.i18n.text(Key::FindMask), &search.mask)
-                    .on_input(|value| message(Event::Mask(value)))
-                    .width(250)
-            )
-            .push(compact(app, "×", Key::FindClose, Event::Close(true), false)),
-        controls(app, search, true),
-        row![
-            theme::compact_button(app.i18n.text(Key::FindProjectScope))
-                .on_press(message(Event::Folder(String::new())))
-                .style(theme::action(search.folder.is_empty())),
-            theme::compact_field(&app.i18n.text(Key::FindFolder), &search.folder)
-                .style(theme::validated_input(
-                    search.error == Some(Key::FindFolderInvalid)
-                ))
-                .on_input(|value| message(Event::Folder(value)))
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center),
-        body,
-        modal::actions()
-            .push(theme::text_button(app.i18n.text(Key::FindPin)).on_press(message(Event::Pin)))
-            .push(
-                theme::text_button(app.i18n.text(Key::FindRefresh))
-                    .on_press(message(Event::Refresh))
-            )
-    ]
-    .spacing(modal::CONTENT_GAP)
-    .height(Length::Fill);
-    let popup: Element<'_, Message> = if app.text_search.pinned {
+
+    let mut popup = column![heading, controls(app, search, true), filters].spacing(8);
+    if !search.busy && search.error.is_none() {
+        if let Some(hit) = search.results.hits.get(search.selected) {
+            popup = popup.push(results(app, search));
+            if let Some(preview) = &search.preview {
+                popup = popup.push(preview_view(app, preview, &search.root, hit));
+            }
+            let mut actions = modal::actions();
+            if !app.text_search.pinned {
+                actions = actions.push(
+                    theme::text_button(app.i18n.text(Key::FindPin)).on_press(message(Event::Pin)),
+                );
+            }
+            popup = popup.push(actions.push(refresh_button(app)));
+        } else if !search.query.is_empty() {
+            popup = popup.push(
+                container(
+                    row![
+                        icons::sized_icon(icons::Icon::Search, theme::MUTED, 16.),
+                        text(app.i18n.text(Key::FindNoResults))
+                            .width(Length::Fill)
+                            .size(13)
+                            .style(theme::MUTED.text()),
+                        refresh_button(app),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
+                )
+                .padding([5, 8])
+                .width(Length::Fill)
+                .style(theme::search_panel),
+            );
+        }
+    }
+    if app.text_search.pinned {
         container(popup)
             .width(Length::Fill)
-            .max_width(1000)
+            .max_width(920)
             .padding(12)
             .style(theme::panel)
             .into()
     } else {
-        container(popup).height(Length::Fill).max_height(740).into()
-    };
-    context_menu::on_key(popup, move |event| key(event, true, app))
+        popup.into()
+    }
 }
 
-use crate::ui::theme::iced;
-fn highlighted<'a>(value: &str, pattern: Option<&regex::Regex>, app: &App) -> Element<'a, Message> {
-    let mut spans = Vec::new();
-    let mut start = 0;
-    if let Some(pattern) = pattern {
-        for found in pattern.find_iter(value).take(1000) {
-            spans.push(iced::widget::span(value[start..found.start()].to_owned()));
-            spans.push(
-                iced::widget::span(value[found.range()].to_owned())
-                    .background(theme::CODE_SELECTION.resolve(&app.theme())),
-            );
-            start = found.end();
-        }
-    }
-    spans.push(iced::widget::span(value[start..].to_owned()));
-    iced::widget::rich_text::<(), Message, _, _>(spans)
-        .font(theme::code_font())
-        .size(13)
+fn refresh_button(app: &App) -> Element<'_, Message> {
+    theme::text_button(app.i18n.text(Key::FindRefresh))
+        .on_press(message(Event::Refresh))
         .into()
+}
+
+fn results<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
+    let rows = search
+        .snippet_window
+        .clone()
+        .zip(search.snippets.iter())
+        .map(|(index, snippet)| {
+            let hit = &search.results.hits[index];
+            button(
+                row![
+                    container(colored_source(app, snippet, 18.))
+                        .width(Length::FillPortion(3))
+                        .clip(true),
+                    container(ellipsis::text(location(&search.root, hit), 12.))
+                        .width(Length::FillPortion(2))
+                        .style(
+                            |theme| container::Style::default().color(theme::MUTED.resolve(theme))
+                        )
+                ]
+                .align_y(iced::Alignment::Center)
+                .spacing(12),
+            )
+            .width(Length::Fill)
+            .height(RESULT_HEIGHT)
+            .padding([0, 8])
+            .clip(true)
+            .on_press(message(Event::Select(index)))
+            .style(theme::search_result(index == search.selected))
+            .into()
+        });
+    container(scrollable(column(rows)).id(RESULTS_ID).style(theme::scroll))
+        .width(Length::Fill)
+        .max_height(RESULT_HEIGHT * 6.)
+        .style(theme::search_panel)
+        .into()
+}
+
+fn preview_view<'a>(
+    app: &'a App,
+    preview: &'a source::Preview,
+    root: &Path,
+    hit: &crate::infrastructure::text_search::Hit,
+) -> Element<'a, Message> {
+    const LINE_HEIGHT: f32 = 19.;
+    let end = preview.first_line + preview.line_count;
+    let gutter_width = (end.saturating_sub(1).ilog10() + 1) as f32 * 8.;
+    let numbers = column((preview.first_line..end).map(|line| {
+        text(line.to_string())
+            .font(theme::selected_code_font(
+                app.workspace.preferences.code_font,
+            ))
+            .size(12)
+            .width(gutter_width)
+            .height(LINE_HEIGHT)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Center)
+            .style(
+                if line == hit.found.line {
+                    theme::TEXT
+                } else {
+                    theme::MUTED
+                }
+                .text(),
+            )
+            .into()
+    }));
+    let source = row![numbers, colored_source(app, &preview.code, LINE_HEIGHT)].spacing(12);
+    let header = row![
+        icons::sized_icon(icons::Icon::Code, theme::MUTED, 15.),
+        ellipsis::text(location(root, hit), 12.),
+    ]
+    .align_y(iced::Alignment::Center)
+    .spacing(6);
+
+    container(column![
+        container(header).padding([6, 8]),
+        iced::widget::rule::horizontal(1).style(|theme| iced::widget::rule::Style {
+            color: theme::LINE.resolve(theme),
+            ..iced::widget::rule::default(theme.native())
+        }),
+        scrollable(container(source).padding([5, 8]))
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::default()
+            ))
+            .style(theme::scroll)
+    ])
+    .width(Length::Fill)
+    .style(theme::search_preview)
+    .into()
+}
+
+fn location(root: &Path, hit: &crate::infrastructure::text_search::Hit) -> String {
+    let path = hit.path.strip_prefix(root).unwrap_or(&hit.path);
+    format!("{}:{}", path.display(), hit.found.line)
+}
+
+fn colored_source<'a>(
+    app: &App,
+    snippet: &'a source::Snippet,
+    line_height: f32,
+) -> Element<'a, Message> {
+    let palette = app.theme();
+    rich_text::<(), Message, _, _>(code::emphasized_spans(
+        &snippet.colors,
+        &snippet.matches,
+        theme::CODE_SELECTION.resolve(&palette),
+        &palette,
+    ))
+    .font(theme::selected_code_font(
+        app.workspace.preferences.code_font,
+    ))
+    .size(13)
+    .line_height(iced::widget::text::LineHeight::Absolute(iced::Pixels(
+        line_height,
+    )))
+    .wrapping(iced::widget::text::Wrapping::None)
+    .into()
 }

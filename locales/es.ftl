@@ -738,7 +738,7 @@ find-close = Cerrar búsqueda
 find-project-scope = En el proyecto
 find-no-results = Sin coincidencias
 
-find-empty = Escribe una consulta para buscar en los archivos
+find-query = Buscar texto en los archivos del proyecto
 language-servers = Servidores de lenguaje
 language-servers-description = Busca un servidor para cada lenguaje o elige su ejecutable.
 language-server-search = Buscar por lenguaje, programa o ruta

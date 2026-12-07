@@ -780,7 +780,9 @@ participating editor history entry identifies the group for linked undo and redo
 `infrastructure/text_search` scans local files with cancellation, exclusions, and bounded results.
 `app/text_search` coordinates debounced requests, live buffers, navigation, and replacement. Request
 identifiers reject obsolete completions. Project changes cancel searches. `ui/screens/text_search`
-renders file controls, project results, and contextual previews. Editor replacements reuse document
-undo history and conflict-checked autosave. The serialized Search shortcut now opens file search.
-Double Shift retains search everywhere. A conflicting legacy assignment disables the new default and
-shows a settings warning.
+renders file controls, compact results, and contextual previews. The results reuse the editor's
+syntax colors. The preview prepares syntax on a worker and renders line numbers outside source text.
+Before moving the editor cursor, the app checks match positions against the current line. Editor
+replacements reuse document undo history and conflict-checked autosave. The serialized Search
+shortcut now opens file search. Double Shift retains search everywhere. A conflicting legacy
+assignment disables the new default and shows a settings warning.

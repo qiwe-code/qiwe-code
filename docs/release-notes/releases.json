@@ -5121,6 +5121,31 @@
         ]
       },
       {
+        "id": "compact-source-search",
+        "category": "changed",
+        "text": {
+          "en": "Find in Files uses less space, including when there are no matches. Results and previews show syntax colors.",
+          "ru": "Поиск по файлам занимает меньше места, в том числе без совпадений. Результаты и предпросмотр используют подсветку синтаксиса.",
+          "es": "Buscar en archivos ocupa menos espacio, incluso sin coincidencias. Los resultados y las vistas previas muestran colores de sintaxis."
+        },
+        "sources": [
+          "src/ui/screens/text_search.rs",
+          "src/ui/screens/text_search/source/mod.rs"
+        ]
+      },
+      {
+        "id": "source-search-stale-match-navigation",
+        "category": "fixed",
+        "text": {
+          "en": "Search checks match positions against the current file before moving the editor cursor.",
+          "ru": "Поиск сверяет позицию совпадения с текущим файлом перед перемещением курсора.",
+          "es": "La búsqueda comprueba la posición de la coincidencia antes de mover el cursor en el archivo actual."
+        },
+        "sources": [
+          "src/app/text_search.rs"
+        ]
+      },
+      {
         "id": "serde-json-security-update",
         "category": "maintenance",
         "text": {

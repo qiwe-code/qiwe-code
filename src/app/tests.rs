@@ -3259,7 +3259,7 @@ fn render_website_screenshots_when_requested() {
         domain::{
             changes::{FileChange, FileStatus, Worktree},
             repository::{Branch, ReferenceKind, Remote},
-            text_search::{Options, compile, matches},
+            text_search::{Excerpt, Options, compile, matches},
         },
         infrastructure::text_search::Hit,
     };
@@ -3545,13 +3545,16 @@ export function App() {
             }));
     }
     search.selected = 1;
-    let line = search.results.hits[search.selected].found.line;
-    search.preview = before
-        .lines()
-        .skip(line.saturating_sub(5))
-        .take(9)
-        .collect::<Vec<_>>()
-        .join("\n");
+    search.prepare_results();
+    let hit = &search.results.hits[search.selected];
+    let window = Excerpt::window(hit.found.line);
+    let mut excerpt = Excerpt::new(window.start);
+    for line in before.lines().skip(window.start).take(window.len()) {
+        excerpt.push(line);
+    }
+    search.preview = Some(std::sync::Arc::new(
+        crate::ui::screens::text_search::source::Preview::new(&hit.path, excerpt, &pattern),
+    ));
     capture(&app, "search-en", (1440., 920.));
     app.text_search.project = None;
 

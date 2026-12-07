@@ -357,9 +357,8 @@ source text or pressing Escape clears the row highlight. Invalid or missing numb
 open with an explanation. Escape or **Cancel** closes the dialog. Settings lists the shortcut.
 
 Press Shift twice within 300 milliseconds to open **Search everywhere** over the workspace. The
-popup lists files of the selected project and projects from every space. Press Command+F on macOS or
-Ctrl+F on Windows and Linux to open the same popup with all results. Press Shift+Command+O on macOS
-or Ctrl+Shift+N on Windows and Linux to open it with files only. Both shortcuts can change in
+popup lists files of the selected project and projects from every space. Press Shift+Command+O on
+macOS or Ctrl+Shift+N on Windows and Linux to open it with files only. Both shortcuts can change in
 settings. The Go to File shortcut matches JetBrains defaults. The double-Shift opening cannot change
 because shortcut storage holds single combinations only.
 
@@ -375,6 +374,13 @@ Search covers the background directory index, so results respect its limits: up 
 100 000 entries, and the excluded folders, such as `target` and `node_modules`. Results show at most
 50 files per query. Files come from the selected project only. Selecting a project switches the
 workspace to it. The popup is unavailable in settings and without a selected project.
+
+Press Shift+Command+F on macOS or Ctrl+Shift+F on Windows and Linux to open **Find in Files**. Type
+a query to search the selected project. Add a folder or file mask to narrow the results. Each result
+shows a source line and its location relative to the project. The results and preview use the
+editor's syntax colors and highlight matches. Select a result to preview nearby lines. Double-click
+a result or press Enter to open its file at the match. Press Command+F on macOS or Ctrl+F on Windows
+and Linux to find text in the current file.
 
 Side-by-side comparisons use the selected source column, defaulting to the current version when it
 exists. Deleted files default to their previous version. Unified comparisons prefer current source

@@ -57,7 +57,8 @@ async fn cancelling_a_preview_skips_an_obsolete_file_read() {
     std::fs::write(&path, "first\nsecond\n").unwrap();
     let token = CancellationToken::new();
     let context = preview(path.clone(), 2, token.clone()).await.unwrap();
-    assert!(context.contains("2  second"));
+    assert_eq!(context.first_line, 1);
+    assert_eq!(context.source, "first\nsecond\n");
     token.cancel();
     assert!(preview(path, 2, token).await.is_none());
 }

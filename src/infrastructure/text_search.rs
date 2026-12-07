@@ -1,5 +1,5 @@
 //! Scan local source files on a blocking worker with cancellation and bounded output.
-use crate::domain::text_search::{self, Match, Options};
+use crate::domain::text_search::{self, Excerpt, Match, Options};
 use std::{
     collections::BTreeMap,
     io::{BufRead, BufReader},
@@ -217,13 +217,14 @@ pub(crate) async fn preview(
     path: PathBuf,
     line: usize,
     cancelled: CancellationToken,
-) -> Option<String> {
+) -> Option<Excerpt> {
     tokio::task::spawn_blocking(move || {
         let file = std::fs::File::open(path).ok()?;
         let mut reader = BufReader::new(file);
-        let mut text = String::new();
+        let window = Excerpt::window(line);
+        let mut excerpt = Excerpt::new(window.start);
         let mut bytes = Vec::new();
-        for index in 0..line.saturating_add(13) {
+        for index in 0..window.end {
             if cancelled.is_cancelled() {
                 return None;
             }
@@ -237,18 +238,11 @@ pub(crate) async fn preview(
                 return None;
             }
             let row = std::str::from_utf8(&bytes).ok()?;
-            if index + 12 >= line {
-                text.push_str(&format!(
-                    "{}  {}\n",
-                    index + 1,
-                    row.trim_end_matches(['\r', '\n'])
-                        .chars()
-                        .take(2000)
-                        .collect::<String>()
-                ));
+            if window.contains(&index) {
+                excerpt.push(row);
             }
         }
-        Some(text)
+        Some(excerpt).filter(|excerpt| !excerpt.source.is_empty())
     })
     .await
     .ok()

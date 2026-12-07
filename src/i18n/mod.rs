@@ -763,7 +763,7 @@ message_keys! {
     GoToFile => "go-to-file",
     GoToFileDescription => "go-to-file-description",
     FindProjectScope => "find-project-scope",
-    FindEmpty => "find-empty",
+    FindQuery => "find-query",
     FindNoResults => "find-no-results",
     FindFile => "find-file",
     FindFiles => "find-files",

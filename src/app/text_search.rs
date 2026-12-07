@@ -1,15 +1,16 @@
 //! Coordinate file and project searches without blocking the interface.
 use super::{App, Message, editor};
 use crate::{
-    domain::text_search::{self, Options},
+    domain::text_search::{self, Excerpt, Options},
     i18n::Key,
     infrastructure::text_search::{Request, Results},
+    ui::screens::text_search::{RESULT_HEIGHT, RESULTS_ID, source},
 };
 use iced::{
     Task,
     widget::{operation, text_editor},
 };
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{ops::Range, path::PathBuf, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Default)]
@@ -26,7 +27,9 @@ pub(crate) struct State {
 }
 #[derive(Clone)]
 pub(crate) struct Search {
-    pub preview: String,
+    pub preview: Option<Arc<source::Preview>>,
+    pub snippets: Arc<[source::Snippet]>,
+    pub snippet_window: Range<usize>,
     pub query: String,
     pub replacement: String,
     pub replace: bool,
@@ -43,7 +46,9 @@ pub(crate) struct Search {
 impl Search {
     fn new(tab: u64, root: PathBuf) -> Self {
         Self {
-            preview: String::new(),
+            preview: None,
+            snippets: Arc::new([]),
+            snippet_window: 0..0,
             query: String::new(),
             replacement: String::new(),
             replace: false,
@@ -58,11 +63,37 @@ impl Search {
             root,
         }
     }
+
+    pub(super) fn prepare_results(&mut self) {
+        const WINDOW: usize = 20;
+        const EDGE: usize = 4;
+        let count = self.results.hits.len();
+        let range = &self.snippet_window;
+        if range.contains(&self.selected)
+            && (range.start == 0 || self.selected >= range.start + EDGE)
+            && (range.end == count || self.selected + EDGE < range.end)
+        {
+            return;
+        }
+        let start = self
+            .selected
+            .saturating_sub(WINDOW / 2)
+            .min(count.saturating_sub(WINDOW));
+        let end = (start + WINDOW).min(count);
+        if *range == (start..end) {
+            return;
+        }
+        self.snippets = self.results.hits[start..end]
+            .iter()
+            .map(|hit| source::Snippet::for_match(&hit.path, &hit.found))
+            .collect();
+        self.snippet_window = start..end;
+    }
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    Preview(u64, usize, Option<String>),
-    Reveal(u64, u8),
+    Preview(u64, usize, Option<Arc<source::Preview>>),
+    Reveal(u64, u64, u8),
     Page(
         u64,
         u64,
@@ -109,16 +140,20 @@ impl App {
                     .as_mut()
                     .filter(|search| search.selected == index)
                 {
-                    search.preview = value.unwrap_or_default();
+                    search.preview = value;
                 }
             }
-            Event::Reveal(id, attempts) if self.preview().id == id => {
+            Event::Reveal(id, serial, attempts)
+                if self.preview().id == id
+                    && self.text_search.serial == serial
+                    && self.file_search().is_some() =>
+            {
                 if self.preview().loading && attempts < 100 {
                     return Task::perform(
                         async {
                             tokio::time::sleep(Duration::from_millis(50)).await;
                         },
-                        move |_| Message::TextSearch(Event::Reveal(id, attempts + 1)),
+                        move |_| Message::TextSearch(Event::Reveal(id, serial, attempts + 1)),
                     );
                 }
                 return self.schedule_search(false);
@@ -230,28 +265,34 @@ impl App {
                         .results
                         .hits
                         .get(search.selected)
-                        .map(|hit| (hit.found.line, hit.found.byte_column));
+                        .map(|hit| (hit.path.clone(), hit.found.line, hit.found.byte_column));
                     search.results = results;
                     search.busy = false;
-                    search.selected =
-                        previous
-                            .and_then(|position| {
-                                search.results.hits.iter().position(|hit| {
-                                    (hit.found.line, hit.found.byte_column) == position
-                                })
+                    search.selected = previous
+                        .and_then(|(path, line, column)| {
+                            search.results.hits.iter().position(|hit| {
+                                hit.path == path
+                                    && (hit.found.line, hit.found.byte_column) == (line, column)
                             })
-                            .unwrap_or(0);
-                }
-                if project && self.text_search.pinned {
-                    self.text_search.saved = self.text_search.project.clone();
+                        })
+                        .unwrap_or(0);
+                    search.snippet_window = 0..0;
                 }
                 if !project {
                     return self.reveal_match();
                 }
-                return self.load_search_context();
+                self.text_search.last_click = None;
+                let task = self.load_search_context(true);
+                if self.text_search.pinned {
+                    self.text_search.saved = self.text_search.project.clone();
+                }
+                return task;
             }
             Event::Move(project, forward) => {
                 if let Some(search) = self.search_mut(project) {
+                    if search.busy || search.error.is_some() {
+                        return Task::none();
+                    }
                     let count = search.results.hits.len();
                     if count > 0 {
                         search.selected = if forward {
@@ -264,9 +305,14 @@ impl App {
                 if !project {
                     return self.reveal_match();
                 }
-                return self.load_search_context();
+                return self.load_search_context(true);
             }
             Event::Select(index) => {
+                let Some(search) = self.text_search.project.as_mut().filter(|search| {
+                    !search.busy && search.error.is_none() && index < search.results.hits.len()
+                }) else {
+                    return Task::none();
+                };
                 let double = self.text_search.last_click.is_some_and(|(previous, time)| {
                     previous == index && time.elapsed() < Duration::from_millis(400)
                 });
@@ -274,16 +320,18 @@ impl App {
                 if double {
                     return self.update_text_search(Event::Activate);
                 }
-                if let Some(search) = &mut self.text_search.project {
-                    search.selected = index.min(search.results.hits.len().saturating_sub(1));
+                if search.selected == index {
+                    return Task::none();
                 }
-                return self.load_search_context();
+                search.selected = index;
+                return self.load_search_context(false);
             }
             Event::Activate => {
                 if let Some(hit) = self
                     .text_search
                     .project
                     .as_ref()
+                    .filter(|search| !search.busy && search.error.is_none())
                     .and_then(|search| search.results.hits.get(search.selected))
                     .cloned()
                 {
@@ -301,7 +349,11 @@ impl App {
                         .unwrap_or_default();
                     self.text_search.project = None;
                     self.text_search.pinned = false;
+                    self.text_search.last_click = None;
                     let task = self.open_file(hit.path.clone());
+                    if self.preview().path.as_ref() != Some(&hit.path) {
+                        return task;
+                    }
                     let mut search = Search::new(
                         self.preview().id,
                         self.workspace
@@ -315,7 +367,11 @@ impl App {
                     self.text_search.file = Some(search);
                     return Task::batch([
                         task,
-                        Task::done(Message::TextSearch(Event::Reveal(self.preview().id, 0))),
+                        Task::done(Message::TextSearch(Event::Reveal(
+                            self.preview().id,
+                            self.text_search.serial,
+                            0,
+                        ))),
                     ]);
                 }
             }
@@ -406,59 +462,105 @@ impl App {
             Event::Restore => {
                 self.text_search.project = self.text_search.saved.clone();
                 self.text_search.pinned = true;
+                self.text_search.last_click = None;
+                self.text_search.cancelled = CancellationToken::new();
+                if self
+                    .text_search
+                    .project
+                    .as_ref()
+                    .is_some_and(|search| search.preview.is_none())
+                {
+                    return self.load_search_context(true);
+                }
             }
             Event::Refresh => return self.schedule_search(true),
             _ => {}
         }
         Task::none()
     }
-    fn load_search_context(&mut self) -> Task<Message> {
+    fn load_search_context(&mut self, reveal: bool) -> Task<Message> {
         self.text_search.preview_cancelled.cancel();
         self.text_search.preview_cancelled = self.text_search.cancelled.child_token();
+        let cancelled = self.text_search.preview_cancelled.clone();
         let Some(search) = &mut self.text_search.project else {
             return Task::none();
         };
-        search.preview.clear();
+        search.preview = None;
+        search.prepare_results();
         let Some(hit) = search.results.hits.get(search.selected) else {
+            return Task::none();
+        };
+        let Ok(pattern) = text_search::compile(&search.query, &search.options) else {
             return Task::none();
         };
         let serial = self.text_search.serial;
         let index = search.selected;
         let line = hit.found.line;
         let path = hit.path.clone();
-        if let Some(text) = self
+        let buffer = self
             .tabs
             .files
             .iter()
             .filter_map(|tab| tab.editor.as_ref())
             .find_map(|buffer| match &buffer.target {
-                editor::Target::Local(local) if *local == path => Some(&buffer.document.text),
+                editor::Target::Local(local) if *local == path => {
+                    Some(buffer.document.text.clone())
+                }
                 _ => None,
-            })
-        {
-            search.preview = text
-                .lines()
-                .enumerate()
-                .take(line.saturating_add(13))
-                .skip(line.saturating_sub(12))
-                .map(|(index, text)| {
-                    format!(
-                        "{}  {}\n",
-                        index + 1,
-                        text.chars().take(2000).collect::<String>()
+            });
+        let load = Task::perform(
+            async move {
+                let from_disk = if buffer.is_none() {
+                    Some(
+                        crate::infrastructure::text_search::preview(
+                            path.clone(),
+                            line,
+                            cancelled.clone(),
+                        )
+                        .await?,
                     )
+                } else {
+                    None
+                };
+                tokio::task::spawn_blocking(move || {
+                    if cancelled.is_cancelled() {
+                        return None;
+                    }
+                    let excerpt = match buffer {
+                        Some(text) => {
+                            let window = Excerpt::window(line);
+                            let mut excerpt = Excerpt::new(window.start);
+                            for row in text.lines().skip(window.start).take(window.len()) {
+                                excerpt.push(row);
+                            }
+                            excerpt
+                        }
+                        None => from_disk?,
+                    };
+                    (!excerpt.source.is_empty())
+                        .then(|| Arc::new(source::Preview::new(&path, excerpt, &pattern)))
                 })
-                .collect();
-            return Task::none();
-        }
-        Task::perform(
-            crate::infrastructure::text_search::preview(
-                path,
-                line,
-                self.text_search.preview_cancelled.clone(),
-            ),
+                .await
+                .ok()
+                .flatten()
+            },
             move |value| Message::TextSearch(Event::Preview(serial, index, value)),
-        )
+        );
+        if reveal {
+            let offset = index.saturating_sub(search.snippet_window.start + 2);
+            Task::batch([
+                load,
+                operation::scroll_to(
+                    RESULTS_ID,
+                    operation::AbsoluteOffset {
+                        x: 0.,
+                        y: offset as f32 * RESULT_HEIGHT,
+                    },
+                ),
+            ])
+        } else {
+            load
+        }
     }
     fn search_mut(&mut self, project: bool) -> Option<&mut Search> {
         if project {
@@ -477,7 +579,8 @@ impl App {
             if search.query.is_empty() {
                 search.busy = false;
                 search.results = Results::default();
-                search.preview.clear();
+                search.preview = None;
+                search.snippet_window = 0..0;
                 return Task::none();
             }
             search.busy = true;
@@ -594,13 +697,25 @@ impl App {
             .preview_for_request(id)
             .and_then(|tab| tab.editor.as_mut())
         {
+            let line = found.line.saturating_sub(1);
+            let Some(source) = buffer.content.line(line) else {
+                return Task::none();
+            };
+            // A search result may predate an edit or a file reload.
+            if source
+                .text
+                .get(found.byte_column..found.end_byte_column)
+                .is_none()
+            {
+                return Task::none();
+            }
             buffer.content.move_to(text_editor::Cursor {
                 position: text_editor::Position {
-                    line: found.line - 1,
+                    line,
                     column: found.end_byte_column,
                 },
                 selection: Some(text_editor::Position {
-                    line: found.line - 1,
+                    line,
                     column: found.byte_column,
                 }),
             });

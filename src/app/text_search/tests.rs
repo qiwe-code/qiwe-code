@@ -98,8 +98,14 @@ fn translated_search_panels_fit_the_workspace() {
         let mut ui =
             iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
         assert!(ui.find(iced::widget::Id::from("project-search")).is_ok());
-        assert!(ui.find(app.i18n.text(Key::FindEmpty)).is_ok());
         assert!(ui.find(app.i18n.text(Key::FindNoResults)).is_err());
+        drop(ui);
+        app.text_search.project.as_mut().unwrap().query = "no-hit".into();
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+        assert!(ui.find(app.i18n.text(Key::FindNoResults)).is_ok());
+        assert!(ui.find(app.i18n.text(Key::FindRefresh)).is_ok());
+        assert!(ui.find(app.i18n.text(Key::FindPin)).is_err());
     }
 }
 
@@ -131,4 +137,86 @@ async fn replacing_an_obsolete_snapshot_preserves_newer_typing() {
         app.editor_buffer().unwrap().document.text.as_str(),
         "new draft"
     );
+}
+
+#[test]
+fn stale_result_cannot_move_the_editor_cursor_outside_the_source() {
+    let mut app = editor_app(Language::English);
+    let _ = app.update_text_search(Event::Open(false));
+    let pattern = text_search::compile("target", &Options::default()).unwrap();
+    let path = app.preview().path.clone().unwrap();
+    let before = app.editor_buffer().unwrap().content.cursor();
+    for text in ["x target", "\na target"] {
+        app.text_search.file.as_mut().unwrap().results.hits =
+            text_search::matches(text, &pattern, 1)
+                .into_iter()
+                .map(|found| crate::infrastructure::text_search::Hit {
+                    path: path.clone(),
+                    found,
+                })
+                .collect();
+        let _ = app.reveal_match();
+        assert_eq!(app.editor_buffer().unwrap().content.cursor(), before);
+    }
+}
+
+#[test]
+fn double_click_opens_the_selected_file_and_exact_match() {
+    use crate::infrastructure::text_search::Hit;
+
+    let mut app = editor_app(Language::English);
+    let _ = app.update_text_search(Event::Open(true));
+    let path = PathBuf::from("project/other.rs");
+    let body = "let name = \"кот кот\";\n";
+    let pattern = text_search::compile("кот", &Options::default()).unwrap();
+    let search = app.text_search.project.as_mut().unwrap();
+    search.query = "кот".into();
+    search.results.hits = text_search::matches(body, &pattern, 10)
+        .into_iter()
+        .map(|found| Hit {
+            path: path.clone(),
+            found,
+        })
+        .collect();
+    let _ = app.update_text_search(Event::Select(1));
+    assert_eq!(app.text_search.project.as_ref().unwrap().selected, 1);
+    let _ = app.update_text_search(Event::Select(1));
+    assert!(app.text_search.project.is_none());
+    assert_eq!(app.preview().path.as_ref(), Some(&path));
+    let id = app.preview().id;
+    let _ = app.finish_preview(id, Ok(crate::ui::code::Document::new(body.into(), "rs")));
+    let _ = app.reveal_match();
+    let content = &app.editor_buffer().unwrap().content;
+    assert_eq!(content.selection().as_deref(), Some("кот"));
+    assert_eq!(
+        content.cursor().position.column,
+        body.rfind("кот").unwrap() + "кот".len()
+    );
+}
+
+#[test]
+fn clicking_the_selected_result_keeps_its_preview() {
+    let mut app = editor_app(Language::English);
+    let _ = app.update_text_search(Event::Open(true));
+    let path = app.preview().path.clone().unwrap();
+    let pattern = text_search::compile("кот", &Options::default()).unwrap();
+    let mut excerpt = Excerpt::new(0);
+    excerpt.push("кот кот");
+    let preview = Arc::new(source::Preview::new(&path, excerpt, &pattern));
+    let search = app.text_search.project.as_mut().unwrap();
+    search.query = "кот".into();
+    search.results.hits = text_search::matches("кот кот", &pattern, 10)
+        .into_iter()
+        .map(|found| crate::infrastructure::text_search::Hit {
+            path: path.clone(),
+            found,
+        })
+        .collect();
+    search.preview = Some(preview.clone());
+    app.text_search.last_click = Some((0, std::time::Instant::now() - Duration::from_secs(1)));
+
+    let _ = app.update_text_search(Event::Select(0));
+    let search = app.text_search.project.as_ref().unwrap();
+    assert_eq!(search.selected, 0);
+    assert!(Arc::ptr_eq(search.preview.as_ref().unwrap(), &preview));
 }

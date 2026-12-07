@@ -18,6 +18,35 @@ pub(crate) struct Match {
     pub end_byte_column: usize,
     pub end_column: usize,
     pub text: Arc<str>,
+    pub text_start: usize,
+}
+
+const PREVIEW_RADIUS: usize = 4;
+
+/// A short excerpt of source. Line numbers stay separate from the source text.
+#[derive(Debug)]
+pub(crate) struct Excerpt {
+    pub first_line: usize,
+    pub source: String,
+}
+
+impl Excerpt {
+    pub(crate) fn window(line: usize) -> Range<usize> {
+        line.saturating_sub(PREVIEW_RADIUS + 1)..line.saturating_add(PREVIEW_RADIUS)
+    }
+
+    pub(crate) fn new(first_index: usize) -> Self {
+        Self {
+            first_line: first_index + 1,
+            source: String::new(),
+        }
+    }
+
+    pub(crate) fn push(&mut self, line: &str) {
+        self.source
+            .extend(line.trim_end_matches(['\r', '\n']).chars().take(2000));
+        self.source.push('\n');
+    }
 }
 
 pub(crate) fn compile(query: &str, options: &Options) -> Result<Regex, regex::Error> {
@@ -69,14 +98,34 @@ pub(crate) fn matches(text: &str, pattern: &Regex, limit: usize) -> Vec<Match> {
                     .collect::<String>()
                     .into()
             });
+            let start = found.start() - line_start;
+            let (text, text_start) =
+                if start < snippet.len() || line_end - line_start == snippet.len() {
+                    (Arc::clone(snippet), 0)
+                } else {
+                    let excerpt_start = text[line_start..found.start()]
+                        .char_indices()
+                        .rev()
+                        .nth(24)
+                        .map_or(line_start, |(offset, _)| line_start + offset);
+                    (
+                        text[excerpt_start..line_end]
+                            .chars()
+                            .take(1000)
+                            .collect::<String>()
+                            .into(),
+                        excerpt_start - line_start,
+                    )
+                };
             Match {
                 range: found.range(),
-                byte_column: found.start() - line_start,
+                byte_column: start,
                 end_byte_column: cursor - line_start,
                 line,
                 column: start_column,
                 end_column: column,
-                text: Arc::clone(snippet),
+                text,
+                text_start,
             }
         })
         .collect()

@@ -750,7 +750,7 @@ pub(crate) fn search_panel(theme: &Theme) -> container::Style {
     }
 }
 pub(crate) fn search_result(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    selectable_row(selected, CODE_SELECTION)
+    selectable_row(selected, TREE_SELECTED)
 }
 
 pub(crate) fn search_preview(theme: &Theme) -> container::Style {

@@ -742,7 +742,7 @@ find-close = Закрыть поиск
 find-project-scope = В проекте
 find-no-results = Совпадений нет
 
-find-empty = Введите запрос для поиска по файлам
+find-query = Поиск текста в файлах проекта
 language-servers = Языковые серверы
 language-servers-description = Найдите сервер для нужного языка или укажите путь к программе.
 language-server-search = Поиск по языку, программе или пути
