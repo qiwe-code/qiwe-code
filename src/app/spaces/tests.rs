@@ -20,6 +20,12 @@ fn file_tool_order_changes_by_dragging_and_selects_the_first_tool() {
     let mut app = state(Language::English);
     app.workspace
         .create_space("Work".into(), vec![PathBuf::from("code")]);
+    app.workspace.preferences.file_panels = vec![
+        FilePanel::Problems,
+        FilePanel::Project,
+        FilePanel::Dependencies,
+        FilePanel::Changes,
+    ];
     let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
     let first = ui
         .find(Id::new("file-panel-project"))
@@ -44,7 +50,7 @@ fn file_tool_order_changes_by_dragging_and_selects_the_first_tool() {
     let messages = ui.into_messages().collect::<Vec<_>>();
     assert!(matches!(
         messages.as_slice(),
-        [AppMessage::MoveFilePanel(0, 1)]
+        [AppMessage::MoveFilePanel(1, 3)]
     ));
     for message in messages {
         let _ = app.update(message);
@@ -53,10 +59,10 @@ fn file_tool_order_changes_by_dragging_and_selects_the_first_tool() {
     assert_eq!(
         app.workspace.preferences.file_panels,
         [
+            FilePanel::Problems,
             FilePanel::Changes,
-            FilePanel::Project,
             FilePanel::Dependencies,
-            FilePanel::Problems
+            FilePanel::Project
         ]
     );
     let mut restored: Workspace =
@@ -68,7 +74,7 @@ fn file_tool_order_changes_by_dragging_and_selects_the_first_tool() {
 }
 
 #[test]
-fn sidebar_indents_projects_and_the_add_project_button_under_the_space() {
+fn sidebar_indents_projects_under_a_full_width_add_project_button() {
     use iced::widget::Id;
 
     let mut app = state(Language::English);
@@ -78,11 +84,17 @@ fn sidebar_indents_projects_and_the_add_project_button_under_the_space() {
     let mut bounds = |id: Id| ui.find(id).unwrap().visible_bounds().unwrap();
     let space = bounds(Id::new("space-group-0"));
     let project = bounds(Id::new("space-project-0-0"));
+    let branch = bounds(Id::new("space-project-branch-0-0"));
     let add = bounds(add_project_id(0, false));
     let name = bounds(Id::new("space-project-name-0-0"));
 
     assert!((project.x - space.x - 14.).abs() < 0.1);
-    assert!((project.x - add.x).abs() < 0.1);
+    assert_eq!(branch.x, space.x);
+    assert_eq!(branch.x + branch.width, project.x);
+    assert_eq!(branch.y, project.y);
+    assert_eq!(branch.height, project.height);
+    assert_eq!(space.x, add.x);
+    assert_eq!(space.x + space.width, add.x + add.width);
     assert!((name.x - project.x - 9.).abs() < 0.1);
 }
 
@@ -883,6 +895,22 @@ fn space_context_menu_and_edit_form_delete_only_workspace_metadata() {
                     let _ = app.update(message);
                 }
             }
+            assert_eq!(app.space_delete_confirmation, Some(1));
+            assert_eq!(app.workspace.spaces.len(), 2);
+            let mut ui = iced_test::Simulator::with_size(settings(), (1280., 900.), app.view());
+            ui.tap_key(iced::keyboard::key::Named::Escape);
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            assert!(app.space_delete_confirmation.is_none());
+            assert_eq!(app.space_draft.is_some(), from_form);
+            assert_eq!(app.workspace.spaces.len(), 2);
+            let _ = app.update(AppMessage::Space(Message::RequestDelete(1)));
+            let mut ui = iced_test::Simulator::with_size(settings(), (1280., 900.), app.view());
+            ui.click(Id::new("space-confirm-delete")).unwrap();
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
             assert_eq!(app.workspace.spaces.len(), 1);
             assert_eq!(app.workspace.spaces[0].name, "Keep");
             assert_eq!(app.workspace.directory(), Some(&keep));
@@ -912,22 +940,25 @@ fn space_deletion_rejects_pending_actions_and_preserves_another_active_project()
         .create_space("Keep".into(), vec![PathBuf::from("keep")]);
     app.collapsed_spaces.insert(1);
     app.modules.git.git_actions.pending = true;
-    let _ = app.update_space(Message::Delete(0));
+    let _ = app.update_space(Message::RequestDelete(0));
+    let _ = app.update_space(Message::ConfirmDelete);
     assert_eq!(app.workspace.spaces.len(), 2);
     app.modules.git.git_actions.pending = false;
-    let _ = app.update_space(Message::Delete(0));
+    let _ = app.update_space(Message::RequestDelete(0));
+    let _ = app.update_space(Message::ConfirmDelete);
     assert_eq!(app.workspace.selected_space, Some(0));
     assert_eq!(app.workspace.directory(), Some(&PathBuf::from("keep")));
     assert!(app.collapsed_spaces.contains(&0));
-    let _ = app.update_space(Message::Delete(0));
+    let _ = app.update_space(Message::RequestDelete(0));
+    let _ = app.update_space(Message::ConfirmDelete);
     assert!(app.workspace.spaces.is_empty());
     assert!(app.workspace.directory().is_none());
     assert!(app.collapsed_spaces.is_empty());
 }
 
 #[test]
-fn overflowing_space_list_keeps_edit_buttons_outside_the_scrollbar_lane() {
-    use iced::widget::Id;
+fn overflowing_space_list_keeps_its_scrollbar_at_the_sidebar_edge() {
+    use iced::{Event, Point, mouse, widget::Id};
     for language in [Language::English, Language::Russian, Language::Spanish] {
         let mut app = state(language);
         for index in 0..12 {
@@ -943,12 +974,29 @@ fn overflowing_space_list_keeps_edit_buttons_outside_the_scrollbar_lane() {
             .unwrap()
             .visible_bounds()
             .unwrap();
-        let scrollbar_left = theme::SIDEBAR_WIDTH - 12. - 10.;
+        let browser = ui.find(Id::new("project-browser")).unwrap().bounds();
+        let sidebar_edge = browser.x + browser.width;
+        assert!((sidebar_edge - theme::SIDEBAR_WIDTH).abs() < 0.5);
+        let scrollbar_left = sidebar_edge - 10.;
         assert!(
-            edit.x + edit.width <= scrollbar_left - theme::SIDEBAR_SCROLL_GAP,
+            edit.x + edit.width <= scrollbar_left - theme::SIDEBAR_SCROLL_GAP - 12.,
             "{edit:?} overlaps the scrollbar lane at {scrollbar_left}",
         );
         ui.click(Id::new("edit-space-0")).unwrap();
+        ui.point_at(Point::new(
+            sidebar_edge - 1.,
+            browser.y + browser.height - 2.,
+        ));
+        ui.simulate([
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        assert!(
+            ui.find(Id::new("space-group-0"))
+                .unwrap()
+                .visible_bounds()
+                .is_none()
+        );
         assert!(
             ui.into_messages()
                 .any(|message| matches!(message, AppMessage::Space(Message::Edit(0))))
@@ -1346,6 +1394,78 @@ fn header_opens_the_space_project_list_and_both_sidebar_menus() {
     }
 }
 
+#[test]
+fn right_clicking_a_scrolled_header_project_opens_its_context_menu() {
+    use iced::{Event, keyboard::key::Named, mouse, widget::Id};
+
+    let mut app = state(Language::English);
+    app.workspace.create_space(
+        "Work".into(),
+        (0..20)
+            .map(|index| format!("project-{index:02}").into())
+            .collect(),
+    );
+    let size = (1080., 720.);
+    let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+    let anchor = ui
+        .find(Id::new("workspace-heading-space"))
+        .unwrap()
+        .visible_bounds();
+    drop(ui);
+    let _ = app.update(AppMessage::HeaderProjectsAnchor(0, anchor));
+
+    let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+    let first = ui
+        .find(Id::new("header-project-0"))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
+    let last = Id::new("header-project-19");
+    assert!(ui.find(last.clone()).unwrap().visible_bounds().is_none());
+    ui.point_at(first.center());
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: mouse::ScrollDelta::Pixels { x: 0., y: -1000. },
+    })]);
+    let point = ui.find(last).unwrap().visible_bounds().unwrap().center();
+    ui.point_at(point);
+    ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Right,
+    ))]);
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(), [AppMessage::ProjectMenu(0, path, anchor)]
+        if path == &PathBuf::from("project-19") && *anchor == point),
+        "{messages:?}"
+    );
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert!(app.header_projects.is_some());
+
+    let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+    assert!(ui.find(Id::new("header-project-0")).is_ok());
+    assert!(ui.find(Id::new("toggle-project-pin")).is_ok());
+    ui.tap_key(Named::Escape);
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.project_menu.is_none());
+    assert!(app.header_projects.is_some());
+
+    let _ = app.update(AppMessage::ProjectMenu(0, "project-19".into(), point));
+    let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+    ui.click(Id::new("toggle-project-pin")).unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.workspace.spaces[0].projects[19].pinned);
+    assert!(app.header_projects.is_some());
+    assert_eq!(
+        app.workspace.directory(),
+        Some(&PathBuf::from("project-00"))
+    );
+}
+
 fn reveal_space_settings(ui: &mut iced_test::Simulator<AppMessage, iced::Theme>) {
     use iced::{Event, mouse, widget::Id, window};
     let heading = ui
@@ -1672,4 +1792,113 @@ fn dragging_a_project_keeps_hover_actions_hidden() {
         );
     }
     assert!(ui.into_messages().next().is_none());
+}
+
+#[test]
+fn archive_actions_restore_projects_and_spaces_from_settings() {
+    use iced::{Event, mouse, widget::Id};
+    let mut app = state(Language::English);
+    app.workspace
+        .create_space("Team".into(), vec!["api".into(), "web".into()]);
+
+    for (target, action) in [
+        ("space-project-0-0", "project-menu-archive"),
+        ("space-group-0", "space-menu-archive"),
+    ] {
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        let point = ui
+            .find(Id::new(target))
+            .unwrap()
+            .visible_bounds()
+            .unwrap()
+            .center();
+        ui.point_at(point);
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Right,
+        ))]);
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert!(app.spaces_sidebar_menu.is_none());
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        ui.click(Id::new(action)).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+    }
+    assert!(app.workspace.all_projects().is_empty());
+    assert_eq!(
+        app.workspace.archived_spaces[0].archived_projects[0].name,
+        "api"
+    );
+
+    for (action, all_projects) in [
+        ("spaces-menu-switch", true),
+        ("spaces-menu-switch", false),
+        ("spaces-menu-archive", false),
+    ] {
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        let bounds = ui
+            .find(Id::new(if app.show_all_projects {
+                "all-projects-browser"
+            } else {
+                "project-browser"
+            }))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        ui.point_at(iced::Point::new(
+            bounds.center_x(),
+            bounds.y + bounds.height - 40.,
+        ));
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Right,
+        ))]);
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert!(app.spaces_sidebar_menu.is_some());
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        assert!(ui.find(Id::new("spaces-menu-new")).is_ok());
+        ui.click(Id::new(action)).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert_eq!(app.show_all_projects, all_projects);
+        assert!(app.spaces_sidebar_menu.is_none());
+    }
+    assert_eq!(app.settings_tab, super::super::SettingsTab::Archive);
+    assert!(app.windows.settings.is_some());
+
+    for action in ["restore-space-0", "restore-project-0-0"] {
+        let mut ui = iced_test::Simulator::with_size(
+            settings(),
+            (920., 720.),
+            crate::ui::screens::settings::view(&app),
+        );
+        ui.click(Id::new(action)).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+    }
+    assert!(app.workspace.archived_spaces.is_empty());
+    assert!(app.workspace.spaces[0].archived_projects.is_empty());
+    assert_eq!(app.workspace.all_projects().len(), 2);
+    assert_eq!(
+        app.workspace.directory().map(PathBuf::as_path),
+        Some(std::path::Path::new("web"))
+    );
+}
+
+#[test]
+fn the_empty_space_form_has_a_full_width_add_project_button() {
+    use iced::widget::Id;
+    let mut app = state(Language::English);
+    app.workspace.create_space("Empty".into(), Vec::new());
+    let _ = app.update_space(Message::Edit(0));
+    let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+    let name = ui.find(Id::new("space-name")).unwrap().bounds();
+    let add = ui.find(Id::new("space-add-project")).unwrap().bounds();
+    assert_eq!(add.x, name.x);
+    assert_eq!(add.width, name.width);
 }

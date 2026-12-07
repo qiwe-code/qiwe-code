@@ -55,6 +55,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     rc::Rc,
+    time::Instant,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -218,6 +219,7 @@ pub(crate) enum SettingsTab {
     Store,
     Connections,
     Deployment,
+    Archive,
     Shortcuts,
     About,
 }
@@ -292,6 +294,8 @@ pub(crate) struct App {
     pub show_all_projects: bool,
     pub auth_dialog: Option<auth::Dialog>,
     pub space_draft: Option<spaces::Draft>,
+    pub space_delete_confirmation: Option<usize>,
+    pub spaces_sidebar_menu: Option<iced::Point>,
     pub project_add: Option<project_add::Draft>,
     pub line_navigation: Option<line_navigation::Dialog>,
     pub search_everywhere: search_everywhere::State,
@@ -594,6 +598,8 @@ impl App {
             show_all_projects: false,
             auth_dialog: None,
             space_draft: None,
+            space_delete_confirmation: None,
+            spaces_sidebar_menu: None,
             project_add: None,
             line_navigation: None,
             search_everywhere: search_everywhere::State::default(),
@@ -727,6 +733,7 @@ impl App {
         }
         if matches!(message, Message::SelectProject(..) | Message::Navigate(_)) {
             self.header_projects = None;
+            self.spaces_sidebar_menu = None;
         }
         if self.protect_editor(&message) {
             return self.flush_editor();
@@ -981,7 +988,7 @@ impl App {
                     && !self.modules.git.git_actions.has_dialog() =>
             {
                 self.space_menu = None;
-                self.header_projects = None;
+                self.spaces_sidebar_menu = None;
                 self.modules.git.git_actions.close_menu();
                 self.files.menu = None;
                 self.project_menu_page = spaces::ProjectMenuPage::Actions;
@@ -1072,6 +1079,7 @@ impl App {
                     && index < self.workspace.spaces.len() =>
             {
                 self.project_menu = None;
+                self.spaces_sidebar_menu = None;
                 self.header_projects = None;
                 self.modules.git.git_actions.close_menu();
                 self.modules.git.git_actions.bulk.menu = None;
@@ -1270,7 +1278,7 @@ impl App {
                     Ok((workspace, directory)) => {
                         self.workspace = workspace;
                         self.workspace.normalize();
-                        self.file_panel = self.workspace.preferences.file_panels[0];
+                        self.file_panel = self.workspace.preferences.first_file_panel();
                         if let Some(directory) = directory {
                             dialog = self.open_space(vec![directory]);
                         }
@@ -1358,6 +1366,12 @@ impl App {
             Message::Space(message) => return self.update_space(message),
             Message::ProjectAdd(message) => return self.update_project_add(message),
             Message::DismissDialog => {
+                if self.space_delete_confirmation.is_some() {
+                    return self.update_space(spaces::Message::CancelDelete);
+                }
+                if self.spaces_sidebar_menu.take().is_some() {
+                    return Task::none();
+                }
                 if self.editor.documentation.take().is_some() {
                     return Task::none();
                 }
@@ -1391,9 +1405,6 @@ impl App {
                 if self.repository_menu.take().is_some() {
                     return Task::none();
                 }
-                if self.header_projects.take().is_some() {
-                    return Task::none();
-                }
                 if self.tabs.menu.take().is_some() {
                     return Task::none();
                 }
@@ -1410,6 +1421,9 @@ impl App {
                     return Task::none();
                 }
                 if self.project_menu.take().is_some() {
+                    return Task::none();
+                }
+                if self.header_projects.take().is_some() {
                     return Task::none();
                 }
                 if self.project_selection.take().is_some() {
@@ -1452,19 +1466,22 @@ impl App {
             }
             Message::ToggleSpace(index) if index < self.workspace.spaces.len() => {
                 self.space_menu = None;
-                if !self.collapsed_spaces.remove(&index) {
-                    self.collapsed_spaces.insert(index);
-                }
+                self.set_space_collapsed(
+                    index,
+                    !self.collapsed_spaces.contains(&index),
+                    Instant::now(),
+                );
             }
             Message::SetAllSpacesCollapsed(collapsed) => {
                 self.show_all_projects = false;
                 self.space_menu = None;
-                self.collapsed_spaces.clear();
-                if collapsed {
-                    self.collapsed_spaces.extend(0..self.workspace.spaces.len());
+                let now = Instant::now();
+                for index in 0..self.workspace.spaces.len() {
+                    self.set_space_collapsed(index, collapsed, now);
                 }
             }
             Message::ToggleAllProjects if self.loaded => {
+                self.spaces_sidebar_menu = None;
                 self.space_menu = None;
                 self.project_menu = None;
                 self.show_all_projects = !self.show_all_projects;
@@ -1484,6 +1501,7 @@ impl App {
                 self.file_panel = panel;
             }
             Message::ToggleSpacesSidebar if self.loaded => {
+                self.spaces_sidebar_menu = None;
                 self.project_selection = None;
                 self.space_menu = None;
                 self.project_menu = None;
@@ -1517,10 +1535,15 @@ impl App {
             }
             Message::MoveFilePanel(from, to) => {
                 let panels = &mut self.workspace.preferences.file_panels;
-                if from < panels.len() && to < panels.len() && from != to {
-                    let panel = panels.remove(from);
-                    panels.insert(to, panel);
-                    self.file_panel = panels[0];
+                if from != to
+                    && [from, to].into_iter().all(|index| {
+                        panels
+                            .get(index)
+                            .is_some_and(|panel| panel.is_reorderable())
+                    })
+                {
+                    panels.swap(from, to);
+                    self.file_panel = self.workspace.preferences.first_file_panel();
                     self.file_panel_visible = true;
                     return self.save();
                 }
@@ -2462,7 +2485,7 @@ impl App {
             self.modules.docker.reset();
             self.modules.pipelines.query.clear();
             self.modules.pipelines.job_query.clear();
-            self.file_panel = self.workspace.preferences.file_panels[0];
+            self.file_panel = self.workspace.preferences.first_file_panel();
             self.file_panel_visible = true;
             self.collapsed_worktree_folders.clear();
             self.reset_jobs();

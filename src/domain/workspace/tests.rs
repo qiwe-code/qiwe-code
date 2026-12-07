@@ -482,3 +482,56 @@ fn existing_server_paths_survive_project_interpreter_selection() {
         preferences.python_interpreters
     );
 }
+
+#[test]
+fn archive_keeps_project_metadata_and_workspace_selection_after_reopening() {
+    let mut workspace = Workspace::default();
+    workspace.create_space("Work".into(), vec!["api".into(), "web".into()]);
+    workspace.create_space("Other".into(), vec!["docs".into()]);
+    workspace.spaces[0].projects[0].pinned = true;
+    workspace.spaces[0].projects[0].all_projects_order = Some(4);
+    workspace.project_tabs.insert(
+        "api".into(),
+        ProjectTabs {
+            files: Vec::new(),
+            active: None,
+        },
+    );
+    assert!(workspace.select_project(0, 0));
+    assert!(workspace.archive_project(0, Path::new("api")));
+    assert_eq!(
+        workspace.directory().map(PathBuf::as_path),
+        Some(Path::new("web"))
+    );
+    assert!(workspace.archive_space(0));
+    assert_eq!(
+        workspace.directory().map(PathBuf::as_path),
+        Some(Path::new("docs"))
+    );
+    assert_eq!(workspace.all_projects(), [(0, 0)]);
+    assert!(
+        workspace
+            .project_for_path(Path::new("api/main.rs"))
+            .is_none()
+    );
+
+    let stored = serde_json::to_vec(&workspace).unwrap();
+    let mut restored: Workspace = serde_json::from_slice(&stored).unwrap();
+    restored.normalize();
+    assert!(restored.project_tabs.contains_key(Path::new("api")));
+    assert!(restored.restore_space(0));
+    assert_eq!(restored.spaces[1].name, "Work");
+    assert!(restored.restore_project(1, Path::new("api")));
+    let api = &restored.spaces[1].projects[1];
+    assert!(api.pinned);
+    assert_eq!(api.all_projects_order, Some(4));
+    assert_eq!(
+        restored.directory().map(PathBuf::as_path),
+        Some(Path::new("docs"))
+    );
+
+    assert!(restored.archive_project(1, Path::new("api")));
+    assert!(restored.add_project(1, "api".into()));
+    assert!(restored.spaces[1].archived_projects.is_empty());
+    assert!(restored.project().unwrap().pinned);
+}

@@ -1,3 +1,4 @@
+mod archive;
 mod language_servers;
 mod syntax_preview;
 
@@ -69,6 +70,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             Key::DeploymentProfiles,
             "deployment",
         ),
+        (SettingsTab::Archive, Key::SpaceArchive, "archive"),
         (SettingsTab::Shortcuts, Key::KeyboardShortcuts, "shortcuts"),
         (SettingsTab::About, Key::About, "about"),
     ];
@@ -80,7 +82,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             SettingsTab::General => Some(Key::SettingsAppearanceGroup),
             SettingsTab::Code => Some(Key::SettingsEditingGroup),
             SettingsTab::Modules => Some(Key::SettingsToolsGroup),
-            SettingsTab::Shortcuts => Some(Key::SettingsApplicationGroup),
+            SettingsTab::Archive => Some(Key::SettingsApplicationGroup),
             _ => None,
         };
         if let Some(group) = group {
@@ -295,6 +297,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             &app.i18n,
         )
         .map(crate::app::modules::deployment_message),
+        SettingsTab::Archive => archive::view(app),
         SettingsTab::Shortcuts => column![
             shortcut_group(
                 t(Key::Code),

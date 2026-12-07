@@ -36,10 +36,10 @@ build scripts. Each target shows its Rust edition and required features. Resolve
 their active features. Change **Cargo features** in the project's language server settings to
 refresh the selection.
 
-Open **Dependencies** from the file sidebar. The shortcut is Command+Option+Shift+D on macOS and
-Ctrl+Alt+Shift+D on Windows and Linux. Choose a workspace member to see its direct dependencies.
-Select a package to inspect its version, consumers, and a path from the selected member. Use the
-search field to find a reachable package by name or version.
+Open **Dependencies** below **Pipelines** on the left toolbar. The shortcut is
+Command+Option+Shift+D on macOS and Ctrl+Alt+Shift+D on Windows and Linux. Choose a workspace member
+to see its direct dependencies. Select a package to inspect its version, consumers, and a path from
+the selected member. Use the search field to find a reachable package by name or version.
 
 Use **Show package for symbol** in the editor to inspect an imported symbol's package. Its default
 shortcut is Command+Option+P on macOS and Ctrl+Alt+P on Windows and Linux. The editor asks the

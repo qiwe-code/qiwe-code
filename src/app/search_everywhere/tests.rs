@@ -23,6 +23,7 @@ fn app() -> App {
                 all_projects_order: None,
             },
         ],
+        archived_projects: Vec::new(),
         deployments: Vec::new(),
     }];
     app.workspace.select_project(0, 0);

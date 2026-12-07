@@ -86,7 +86,11 @@ impl ProjectSelection {
                     .projects
                     .iter()
                     .any(|p| paths.contains(&p.directory) && !self.contains(index, &p.directory));
-                (incoming && !conflict).then_some(index)
+                let archived_conflict = space
+                    .archived_projects
+                    .iter()
+                    .any(|p| paths.contains(&p.directory));
+                (incoming && !conflict && !archived_conflict).then_some(index)
             })
             .collect()
     }
@@ -97,8 +101,20 @@ pub(crate) struct Space {
     pub name: String,
     #[serde(default)]
     pub projects: Vec<Project>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archived_projects: Vec<Project>,
     #[serde(default)]
     pub deployments: Vec<super::deployment::Profile>,
+}
+
+impl Space {
+    fn take_archived_project(&mut self, path: &Path) -> Option<Project> {
+        let index = self
+            .archived_projects
+            .iter()
+            .position(|project| project.directory == path)?;
+        Some(self.archived_projects.remove(index))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -201,6 +217,14 @@ impl Preferences {
         }
     }
 
+    pub(crate) fn first_file_panel(&self) -> FilePanel {
+        self.file_panels
+            .iter()
+            .copied()
+            .find(|panel| panel.is_reorderable())
+            .unwrap_or(FilePanel::Project)
+    }
+
     pub(crate) const DEFAULT_FILE_PANEL_WIDTH: f32 = 280.;
     pub(crate) const MIN_FILE_PANEL_WIDTH: f32 = 180.;
     pub(crate) const MAX_FILE_PANEL_WIDTH: f32 = 640.;
@@ -219,6 +243,12 @@ pub(crate) enum FilePanel {
     Changes,
     Dependencies,
     Problems,
+}
+
+impl FilePanel {
+    pub(crate) fn is_reorderable(self) -> bool {
+        matches!(self, Self::Project | Self::Changes)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,6 +329,8 @@ pub(crate) struct ProjectTabs {
 #[serde(from = "StoredWorkspace")]
 pub(crate) struct Workspace {
     pub spaces: Vec<Space>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub archived_spaces: Vec<Space>,
     pub selected_space: Option<usize>,
     pub selected_project: Option<usize>,
     pub preferences: Preferences,
@@ -452,7 +484,9 @@ impl Workspace {
         let directories: BTreeSet<_> = self
             .spaces
             .iter()
-            .flat_map(|space| space.projects.iter().map(|project| &project.directory))
+            .chain(&self.archived_spaces)
+            .flat_map(|space| space.projects.iter().chain(&space.archived_projects))
+            .map(|project| &project.directory)
             .collect();
         self.project_tabs
             .retain(|root, _| directories.contains(root));
@@ -471,6 +505,7 @@ impl Workspace {
         self.spaces.push(Space {
             name: name.to_owned(),
             projects: Vec::new(),
+            archived_projects: Vec::new(),
             deployments: Vec::new(),
         });
         for directory in directories {
@@ -491,7 +526,10 @@ impl Workspace {
             .iter()
             .position(|project| project.directory == directory)
             .unwrap_or_else(|| {
-                target.projects.push(Project::from_directory(directory));
+                let project = target
+                    .take_archived_project(&directory)
+                    .unwrap_or_else(|| Project::from_directory(directory));
+                target.projects.push(project);
                 target.projects.len() - 1
             });
         self.select_project(space, project)
@@ -525,6 +563,7 @@ impl Workspace {
                 .iter()
                 .find(|project| project.directory == directory)
                 .cloned()
+                .or_else(|| space.take_archived_project(&directory))
                 .unwrap_or_else(|| Project::from_directory(directory));
             space.projects.push(project);
         }
@@ -539,10 +578,76 @@ impl Workspace {
     }
 
     pub(crate) fn remove_space(&mut self, index: usize) -> bool {
-        if index >= self.spaces.len() {
+        if self.take_space(index).is_none() {
             return false;
         }
-        self.spaces.remove(index);
+        self.normalize();
+        true
+    }
+
+    pub(crate) fn archive_space(&mut self, index: usize) -> bool {
+        let Some(space) = self.take_space(index) else {
+            return false;
+        };
+        self.archived_spaces.push(space);
+        self.normalize();
+        true
+    }
+
+    pub(crate) fn restore_space(&mut self, index: usize) -> bool {
+        if index >= self.archived_spaces.len() {
+            return false;
+        }
+        self.spaces.push(self.archived_spaces.remove(index));
+        self.normalize();
+        true
+    }
+
+    pub(crate) fn archive_project(&mut self, index: usize, path: &Path) -> bool {
+        let Some(space) = self.spaces.get_mut(index) else {
+            return false;
+        };
+        let Some(project) = space
+            .projects
+            .iter()
+            .position(|project| project.directory == path)
+        else {
+            return false;
+        };
+        space.archived_projects.push(space.projects.remove(project));
+        if self.selected_space == Some(index) {
+            self.selected_project = self.selected_project.and_then(|selected| {
+                (selected != project).then(|| selected - usize::from(selected > project))
+            });
+        }
+        self.normalize();
+        true
+    }
+
+    pub(crate) fn restore_project(&mut self, index: usize, path: &Path) -> bool {
+        let Some(space) = self.spaces.get_mut(index) else {
+            return false;
+        };
+        if space
+            .projects
+            .iter()
+            .any(|project| project.directory == path)
+        {
+            return false;
+        }
+        let Some(project) = space.take_archived_project(path) else {
+            return false;
+        };
+        space.projects.push(project);
+        self.normalize();
+        true
+    }
+
+    fn take_space(&mut self, index: usize) -> Option<Space> {
+        if index >= self.spaces.len() {
+            return None;
+        }
+        let space = self.spaces.remove(index);
         match self.selected_space {
             Some(selected) if selected == index => {
                 self.selected_space = None;
@@ -551,8 +656,7 @@ impl Workspace {
             Some(selected) if selected > index => self.selected_space = Some(selected - 1),
             _ => {}
         }
-        self.normalize();
-        true
+        Some(space)
     }
 
     pub(crate) fn move_space(&mut self, from: usize, to: usize) -> bool {
@@ -722,6 +826,7 @@ impl Workspace {
 #[serde(default)]
 struct StoredWorkspace {
     spaces: Option<Vec<Space>>,
+    archived_spaces: Vec<Space>,
     projects: Vec<LegacyProject>,
     selected_space: Option<usize>,
     selected_project: Option<usize>,
@@ -749,6 +854,7 @@ impl From<StoredWorkspace> for Workspace {
                 .map(|project| Space {
                     name: project.name,
                     deployments: Vec::new(),
+                    archived_projects: Vec::new(),
                     projects: project
                         .directories
                         .into_iter()
@@ -764,6 +870,7 @@ impl From<StoredWorkspace> for Workspace {
         };
         Self {
             spaces,
+            archived_spaces: stored.archived_spaces,
             selected_space,
             selected_project,
             preferences: stored.preferences,

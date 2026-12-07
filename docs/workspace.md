@@ -23,7 +23,8 @@ detaches its folder. The application never deletes the folder. The header shows 
 whenever a project is selected. Without a selected project, it shows only the space name. Settings
 keeps its own heading.
 
-The sidebar indents each project's row and the **Add project** button below its space heading.
+The sidebar indents project rows below their space heading. Tree lines connect the heading to its
+visible project rows. **Add project** spans the space width in the sidebar and the form.
 
 Workspace panels slide in and out from their docked edge. This applies to **Spaces**, **Project
 Files**, **Uncommitted Files**, **Deployment**, the bottom tools, and external module zones. Panels
@@ -151,15 +152,17 @@ above the other projects. Use the project context menu in either view to change 
 Use the two arrow buttons to collapse or expand all spaces. Both buttons return to the grouped view.
 Click the space name in the header to switch to any project in that space, including pinned
 projects. Press Escape or click outside to close the list. Right-click the space or project name in
-the header to open its sidebar context menu.
+the header to open its sidebar context menu. Right-click a project in the list to open the same
+project menu above the list. Press Escape to close the project menu and return to the list.
 
 Right-click a project and choose **Pin project**. Pinned projects appear at the top of the sidebar
 with their space names. Click the filled pin on the right to unpin a project in either sidebar view.
 In the grouped view, unpinning returns the project to its space. Pins survive restarts.
 
 The sidebar uses compact rows and narrow gaps between spaces. Click a space heading or its arrow to
-collapse or expand its projects. Spaces collapse independently. Collapsing a space keeps its
-selected project open. The edit button remains available.
+collapse or expand its projects. Project rows slide open or closed beneath their heading. Turn off
+**Interface animations** to make the change immediate. Collapsing a space keeps its selected project
+open. The edit button remains available.
 
 Drag a space heading to change its order. All spaces collapse during the drag. Each space returns to
 its previous expanded or collapsed state after the drop. Press Escape to cancel the drag.
@@ -181,18 +184,25 @@ remove its entries. Confirm a group removal to keep the folders on disk and remo
 entries. Moving projects preserves their order within each source space, their pins, and the open
 editor. The destination menu lists spaces that can accept the group without duplicate folders.
 
-Open the space menu to add a local folder, clone a repository, or collapse its project list. The
-menu also provides **Edit space** and **Delete space**. The edit form aligns **Delete space** with
-the left edge of the project list. **Cancel** and **Save changes** sit on the right. Deleting a
-space removes its saved project entries, including pinned entries, while preserving all project
-files on disk. Other spaces retain their project entries. Deleting the active space selects another
-available project or opens the empty workspace. Deleting another space preserves the active project
-and the remaining spaces' collapsed states.
+Open the space menu to add a local folder, clone a repository, or collapse its project list. Choose
+**Delete space** from the space menu or edit form, then confirm the deletion. Deleting a space
+removes its saved project entries and preserves project folders on disk. Deleting the active space
+selects an available project or opens the empty workspace. Deleting another space preserves the
+active project and the remaining spaces' collapsed states.
+
+Choose **Archive project** from a project's context menu. Choose **Archive space** from its context
+menu or edit form. Archived entries disappear from **Spaces** and **All projects**. QIWE keeps their
+folders and project settings. Select **Restore** in **Settings → Archive**. QIWE restores a project
+to its original space. Restore its space first if the space is archived. Restored projects retain
+their pins. Restoring an entry keeps the current project open when available.
+
+Right-click empty space in the sidebar to switch between **Spaces** and **All projects**. The same
+menu offers **New space** and opens **Archive** in Settings.
 
 Empty space lists align their message with the **Spaces** heading.
 
-Space settings remain at the sidebar's right edge. Project rows contain no separate file button. The
-space list reserves a separate scrollbar lane, with a gap before space controls and project rows.
+Space settings stay on the right of each space heading. Project rows contain no separate file
+button. The scrollbar sits at the sidebar's right edge, with a gap before the controls and rows.
 
 Projects with uncommitted files show a small green change icon at the right of their sidebar row.
 Pinned projects use the same indicator. The **Uncommitted files** section uses the same
@@ -239,11 +249,12 @@ A thin divider separates the workspace heading from its content. Another divider
 panel from the source preview. A full-height divider separates the spaces sidebar from the
 workspace. All dividers follow the current appearance.
 
-The vertical toolbar switches between **Project files** and **Uncommitted files**. The latter
-includes staged, unstaged, and untracked files. Drag these icons to change their order. QIWE Code
-saves the order and opens the first panel after reordering, restarting, or selecting another
-project. **Project files** comes first by default. Missing deleted files open their previous
-committed contents.
+The file toolbar switches between **Project files** and **Uncommitted files**. Open **Dependencies**
+or **Problems** below **Pipelines** on the left toolbar. **Uncommitted files** includes staged,
+unstaged, and untracked files. Drag **Project files** and **Uncommitted files** to change their
+order. QIWE Code saves the order and opens the first panel after reordering, restarting, or
+selecting another project. **Project files** comes first by default. Missing deleted files open
+their previous committed contents.
 
 QIWE Code checks the opened directory and its immediate subdirectories for Git repositories. It does
 not scan deeper directories or follow child directory links. Linked worktrees are supported. Opening

@@ -5032,12 +5032,51 @@
         "id": "workspace-header-project-switcher",
         "category": "added",
         "text": {
-          "en": "Click the space name in the header to switch projects. Right-click the space or project name for its context menu.",
-          "ru": "Нажмите название пространства в шапке, чтобы переключить проект. Нажмите правой кнопкой на название пространства или проекта, чтобы открыть меню.",
-          "es": "Haz clic en el nombre del espacio en la cabecera para cambiar de proyecto. Haz clic derecho en el espacio o proyecto para abrir su menú."
+          "en": "Click the space name in the header to switch projects. Right-click the space, the project, or a project in the list to open its menu.",
+          "ru": "Нажмите название пространства в шапке, чтобы переключить проект. Правой кнопкой откройте меню пространства или проекта в шапке и списке.",
+          "es": "Haz clic en el espacio de la cabecera para cambiar de proyecto. Haz clic derecho en un espacio o proyecto para abrir su menú."
         },
         "sources": [
           "src/ui/screens/header_projects.rs"
+        ]
+      },
+      {
+        "id": "spaces-archive",
+        "category": "added",
+        "text": {
+          "en": "Archive spaces or projects and restore them in Settings. Right-click empty sidebar space to switch views, create a space, or open the archive.",
+          "ru": "Архивируйте пространства и проекты. Восстанавливайте их в настройках. Меню пустой области панели позволяет переключить списки, создать пространство или открыть архив.",
+          "es": "Archiva espacios o proyectos y restáuralos en Ajustes. Haz clic derecho en el área vacía para cambiar de vista, crear un espacio o abrir el archivo."
+        },
+        "sources": [
+          "src/ui/screens/workspace.rs",
+          "src/ui/screens/settings/archive.rs",
+          "src/domain/workspace.rs"
+        ]
+      },
+      {
+        "id": "space-project-tree-and-delete-confirmation",
+        "category": "changed",
+        "text": {
+          "en": "Spaces expand and collapse with an animation. Tree lines connect project rows. Add project spans the row. Deleting a space requires confirmation.",
+          "ru": "Пространства раскрываются и сворачиваются плавно. Линии дерева связывают проекты с пространством. Кнопка добавления проекта занимает всю строку. Удаление пространства требует подтверждения.",
+          "es": "Los espacios se expanden y contraen con una animación. Las líneas conectan los proyectos. El botón de añadir ocupa toda la fila. Eliminar un espacio requiere confirmación."
+        },
+        "sources": [
+          "src/ui/screens/workspace.rs",
+          "src/ui/screens/space_form.rs"
+        ]
+      },
+      {
+        "id": "dependencies-and-problems-toolbar",
+        "category": "changed",
+        "text": {
+          "en": "Dependencies and Problems appear below Pipelines on the left toolbar.",
+          "ru": "Кнопки Dependencies и Problems теперь находятся под Pipelines на левой панели.",
+          "es": "Dependencias y Problemas aparecen debajo de Pipelines en la barra izquierda."
+        },
+        "sources": [
+          "src/ui/screens/workspace.rs"
         ]
       },
       {

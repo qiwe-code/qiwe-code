@@ -125,6 +125,7 @@ pub(super) struct Targets {
 #[derive(Default)]
 pub(super) struct Motion {
     slots: [Option<Slide<()>>; SLOTS.len()],
+    space_projects: BTreeMap<usize, Slide<()>>,
     files: Option<Slide<FilePanel>>,
     bottom: Option<Slide<ModuleId>>,
     bottom_view: Option<BottomView>,
@@ -154,6 +155,49 @@ impl App {
         if !self.animations_enabled() {
             self.panel_motion = Motion::default();
         }
+    }
+
+    pub(super) fn set_space_collapsed(&mut self, index: usize, collapsed: bool, now: Instant) {
+        let changed = if collapsed {
+            self.collapsed_spaces.insert(index)
+        } else {
+            self.collapsed_spaces.remove(&index)
+        };
+        if !changed {
+            return;
+        }
+        let mut slide = self.panel_motion.space_projects.remove(&index);
+        if self.window_id.is_some() && self.animations_enabled() {
+            change(
+                &mut slide,
+                collapsed.then_some(()),
+                (!collapsed).then_some(()),
+                now,
+            );
+            if let Some(slide) = slide {
+                self.panel_motion.space_projects.insert(index, slide);
+            }
+        }
+    }
+
+    pub(super) fn remap_space_indices(&mut self, index: impl Fn(usize) -> Option<usize>) {
+        self.collapsed_spaces = self
+            .collapsed_spaces
+            .iter()
+            .copied()
+            .filter_map(&index)
+            .collect();
+        self.panel_motion.space_projects = std::mem::take(&mut self.panel_motion.space_projects)
+            .into_iter()
+            .filter_map(|(space, slide)| index(space).map(|space| (space, slide)))
+            .collect();
+    }
+
+    pub(crate) fn space_projects_slide(&self, index: usize, now: Instant) -> Option<f32> {
+        self.panel_motion
+            .space_projects
+            .get(&index)
+            .map(|slide| slide.progress(now))
     }
 
     fn slot_open(&self, slot: Slot) -> bool {
@@ -327,6 +371,9 @@ impl App {
         for (slide, open) in self.panel_motion.slots.iter_mut().zip(targets.slots) {
             advance(slide, open.then_some(()), now);
         }
+        self.panel_motion
+            .space_projects
+            .retain(|_, slide| !slide.finished(now));
         self.panel_motion.outgoing_zones.retain(|zone, _| {
             SLOTS.iter().any(|slot| {
                 slot.zone() == Some(*zone)
@@ -346,6 +393,7 @@ impl App {
     pub(super) fn panel_motion_subscription(&self) -> Subscription<Message> {
         let motion = &self.panel_motion;
         if motion.slots.iter().any(Option::is_some)
+            || !motion.space_projects.is_empty()
             || motion.files.is_some()
             || motion.bottom.is_some()
         {

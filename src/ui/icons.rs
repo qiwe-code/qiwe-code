@@ -47,6 +47,7 @@ pub(crate) enum Icon {
     Cut,
     Paste,
     Trash,
+    Archive,
     Pause,
     Stop,
     Rename,
@@ -112,6 +113,7 @@ impl Icon {
             Self::Cut => "cut",
             Self::Paste => "paste",
             Self::Trash => "trash",
+            Self::Archive => "archive",
             Self::Pause => "pause",
             Self::Stop => "stop",
             Self::Rename => "rename",
@@ -276,6 +278,14 @@ impl Drawing {
                 ]);
                 frame.stroke(
                     &Path::rectangle(Point::new(7., 2.), iced::Size::new(6., 4.)),
+                    stroke,
+                );
+            }
+            Icon::Archive => {
+                line(&[(3., 7.), (3., 17.), (17., 17.), (17., 7.)]);
+                line(&[(8., 11.), (12., 11.)]);
+                frame.stroke(
+                    &Path::rectangle(Point::new(2., 3.), iced::Size::new(16., 4.)),
                     stroke,
                 );
             }

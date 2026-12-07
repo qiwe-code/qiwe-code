@@ -29,7 +29,10 @@ fn symbol(key: Key) -> Option<Icon> {
         | DuplicateLine => Icon::Duplicate,
         FileCut => Icon::Cut,
         FilePaste => Icon::Paste,
-        FileNew | FileNewFile | AddProject => Icon::Plus,
+        FileNew | FileNewFile | AddProject | NewSpace => Icon::Plus,
+        ArchiveProject | ArchiveSpace | SpaceArchive => Icon::Archive,
+        AllProjects => Icon::List,
+        Spaces => Icon::Sidebar,
         ProjectOpenFolder | FileNewFolder | FileReveal | DeploymentOpenLocal => Icon::Folder,
         FileRename | EditSpace | EditorRenameLocal | GitRename | GitHistoryMessage
         | TerminalRenameTab => Icon::Rename,

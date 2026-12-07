@@ -1392,7 +1392,8 @@ async fn resizing_reuses_layout_without_scaling_text_or_adding_source_insets() {
         );
         assert_eq!(number.y, source.y);
         assert_eq!(number.x - source.x, 13.);
-        assert_eq!(sidebar.width, theme::SIDEBAR_WIDTH - 24.);
+        assert_eq!(sidebar.x, 12.);
+        assert_eq!(sidebar.x + sidebar.width, theme::SIDEBAR_WIDTH);
         let line_size = (number.width, number.height);
         assert_eq!(*original_line_size.get_or_insert(line_size), line_size);
         assert!(

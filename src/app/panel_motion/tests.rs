@@ -76,6 +76,77 @@ fn spaces_sidebar_slides_at_full_content_width() {
 }
 
 #[test]
+fn space_projects_reverse_without_jumping_and_skip_disabled_motion() {
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.workspace
+        .create_space("Work".into(), vec!["project".into()]);
+    app.workspace.create_space("Personal".into(), Vec::new());
+    app.window_id = Some(iced::window::Id::unique());
+    let start = Instant::now();
+    let duration = theme::PANEL_SLIDE_TRANSITION;
+
+    if app.animations_enabled() {
+        app.set_space_collapsed(0, true, start);
+        assert_eq!(app.space_projects_slide(0, start), Some(1.));
+        let halfway = start + duration / 2;
+        let progress = app.space_projects_slide(0, halfway).unwrap();
+        assert!((0.45..0.55).contains(&progress));
+        app.set_space_collapsed(0, false, halfway);
+        assert_eq!(app.space_projects_slide(0, halfway), Some(progress));
+        assert!(app.space_projects_slide(0, halfway + duration / 2).unwrap() > progress);
+        app.advance_panel_motion(halfway + duration);
+        assert!(app.space_projects_slide(0, halfway + duration).is_none());
+        assert!(!app.collapsed_spaces.contains(&0));
+    }
+
+    app.workspace.preferences.interface_animations = false;
+    let _ = app.update(Message::SetAllSpacesCollapsed(true));
+    assert_eq!(app.collapsed_spaces.len(), 2);
+    assert!(app.panel_motion.space_projects.is_empty());
+    let _ = app.update(Message::SetAllSpacesCollapsed(false));
+    assert!(app.collapsed_spaces.is_empty());
+    assert!(app.panel_motion.space_projects.is_empty());
+}
+
+#[test]
+fn collapsing_space_projects_moves_following_spaces_through_intermediate_positions() {
+    use iced::widget::Id;
+
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    app.workspace
+        .create_space("Work".into(), vec!["api".into(), "web".into()]);
+    app.workspace
+        .create_space("Personal".into(), vec!["docs".into()]);
+    let layout = |app: &App| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+        let heading = ui.find(Id::new("space-group-1")).unwrap().bounds();
+        let projects_clickable = ui.find(Id::new("space-project-0-0")).is_ok();
+        (heading.y, projects_clickable)
+    };
+    let (open, clickable) = layout(&app);
+    assert!(clickable);
+    app.collapsed_spaces.insert(0);
+    let (closed, clickable) = layout(&app);
+    assert!(!clickable);
+
+    let start = Instant::now() + Duration::from_secs(2);
+    app.panel_motion.space_projects.insert(
+        0,
+        Slide {
+            item: (),
+            start,
+            from: 0.5,
+            opening: false,
+        },
+    );
+    let (halfway, clickable) = layout(&app);
+    assert!((closed..open).contains(&halfway));
+    assert!(!clickable);
+}
+
+#[test]
 fn switching_a_panel_finishes_closing_it_before_revealing_its_replacement() {
     let start = Instant::now();
     let duration = theme::PANEL_SLIDE_TRANSITION;

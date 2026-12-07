@@ -52,9 +52,21 @@ pub(crate) fn bottom_pane<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     progress: f32,
 ) -> Element<'a, Message> {
-    Element::new(BottomPane {
+    Element::new(VerticalPane {
         content: content.into(),
         progress,
+        height: Length::Fill,
+    })
+}
+
+pub(crate) fn reveal<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    progress: f32,
+) -> Element<'a, Message> {
+    Element::new(VerticalPane {
+        content: content.into(),
+        progress,
+        height: Length::Shrink,
     })
 }
 
@@ -67,12 +79,13 @@ use iced::{
     },
 };
 
-struct BottomPane<'a, Message> {
+struct VerticalPane<'a, Message> {
     content: Element<'a, Message>,
     progress: f32,
+    height: Length,
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for BottomPane<'_, Message> {
+impl<Message> Widget<Message, Theme, Renderer> for VerticalPane<'_, Message> {
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
     }
@@ -82,7 +95,7 @@ impl<Message> Widget<Message, Theme, Renderer> for BottomPane<'_, Message> {
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fill)
+        Size::new(Length::Fill, self.height)
     }
 
     fn layout(
@@ -91,6 +104,14 @@ impl<Message> Widget<Message, Theme, Renderer> for BottomPane<'_, Message> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
+        if self.height == Length::Shrink {
+            let child =
+                self.content
+                    .as_widget_mut()
+                    .layout(&mut tree.children[0], renderer, limits);
+            let size = Size::new(child.size().width, child.size().height * self.progress);
+            return layout::Node::with_children(size, vec![child]);
+        }
         let size = limits.resolve(Length::Fill, Length::Fill, Size::ZERO);
         let full = if self.progress > 0. {
             Size::new(size.width, size.height / self.progress)
@@ -112,6 +133,9 @@ impl<Message> Widget<Message, Theme, Renderer> for BottomPane<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        if self.height == Length::Shrink && self.progress < 1. {
+            return;
+        }
         self.content.as_widget_mut().operate(
             &mut tree.children[0],
             layout.child(0),

@@ -203,6 +203,7 @@ fn inspection_reads_live_tabs_and_requires_opt_in_for_text() {
     app.workspace.spaces.push(crate::domain::workspace::Space {
         name: "Work".into(),
         projects: vec![crate::domain::workspace::Project::from_directory(directory)],
+        archived_projects: Vec::new(),
         deployments: vec![],
     });
     assert!(app.workspace.select_project(0, 0));

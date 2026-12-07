@@ -67,7 +67,10 @@ fn project_contents_stay_visible_without_a_collapsible_root() {
         let space = ui.find("Work").unwrap().visible_bounds().unwrap();
         let separator = ui.find("•").unwrap().visible_bounds().unwrap();
         let project = ui.find("project").unwrap().visible_bounds().unwrap();
-        assert!(space.x + space.width < separator.x && separator.x + separator.width < project.x);
+        let space_gap = separator.x - (space.x + space.width);
+        let project_gap = project.x - (separator.x + separator.width);
+        assert!(space_gap > 0. && project_gap > 0.);
+        assert!((space_gap - project_gap).abs() < 0.5);
         assert!((space.center_y() - project.center_y()).abs() < 1.);
         let source = ui.find("src").unwrap().visible_bounds().unwrap();
         let readme = ui.find("README.md").unwrap().visible_bounds().unwrap();

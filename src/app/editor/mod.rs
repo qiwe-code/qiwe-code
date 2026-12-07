@@ -369,7 +369,9 @@ impl App {
             Message::SelectProject(..)
             | Message::RemoveProjectFromSpace
             | Message::Space(
-                super::spaces::Message::Delete(_)
+                super::spaces::Message::ConfirmDelete
+                | super::spaces::Message::ArchiveSpace(_)
+                | super::spaces::Message::ArchiveProject(..)
                 | super::spaces::Message::Create
                 | super::spaces::Message::RemoveProject(_)
                 | super::spaces::Message::ProjectsPicked(..),

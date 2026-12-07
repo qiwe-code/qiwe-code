@@ -4,7 +4,7 @@ use crate::ui::{ellipsis, tooltip};
 use crate::{
     app::{App, Message, Navigation, Panel, error_key, panel_motion::Slot, spaces},
     domain::modules::Placement,
-    domain::workspace::{DiffView, MarkdownViewMode, Preferences},
+    domain::workspace::{DiffView, FilePanel, MarkdownViewMode, Preferences},
     i18n::{FluentArgs, Key},
     modules::ModuleId,
     ui::{
@@ -16,18 +16,19 @@ use crate::{
     },
 };
 use iced::{
-    Alignment, Element, Length,
+    Alignment, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse,
     widget::{
-        self, Column, Row, button, column, container, mouse_area, pane_grid, responsive, row,
-        scrollable, space, text,
+        self, Column, Row, button, canvas, column, container, mouse_area, pane_grid, responsive,
+        row, scrollable, space, text,
     },
 };
-use std::path::Path;
+use std::{path::Path, time::Instant};
 
 /// Height of the top and bottom external module zones.
 const EXTERNAL_ZONE_HEIGHT: f32 = 220.;
 /// Width of the left and right external module zones.
 const EXTERNAL_ZONE_WIDTH: f32 = 320.;
+const SPACE_PROJECT_ROW_GAP: f32 = 2.;
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let sidebar_full_width = app.workspace.preferences.spaces_sidebar_width;
@@ -225,7 +226,10 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
                 app,
                 project_menu(
                     app,
-                    super::file_menu::overlay(app, pipelines::overlay(app, base)),
+                    super::file_menu::overlay(
+                        app,
+                        pipelines::overlay(app, spaces_sidebar_menu(app, base)),
+                    ),
                 ),
             ),
         ),
@@ -257,12 +261,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 
 fn header(app: &App) -> Element<'_, Message> {
     let is_settings = app.navigation == Navigation::Settings;
-    let mut title_row = Row::new().spacing(10).align_y(Alignment::Center);
-    if !is_settings {
-        title_row = title_row
-            .push(container(icon(Icon::Folder, theme::MUTED)).id("workspace-heading-folder"));
-    }
-    let title = title_row.push(super::header_projects::title(app));
+    let title = super::header_projects::title(app);
     #[cfg(target_os = "windows")]
     let title = container(
         row![super::menu_bar::header_prefix(app), title]
@@ -433,7 +432,12 @@ fn panel_buttons(app: &App) -> Element<'_, Message> {
             tooltip::Position::Right,
         )
         .into()
-    });
+    })
+    .chain(
+        [FilePanel::Dependencies, FilePanel::Problems]
+            .into_iter()
+            .map(|panel| file_panel_button(app, panel)),
+    );
     container(
         scrollable(column(buttons).spacing(theme::FILE_PANEL_TOOL_INSET))
             .anchor_bottom()
@@ -496,6 +500,8 @@ fn selection_count(app: &App, count: usize) -> String {
 }
 
 fn sidebar(app: &App) -> Element<'_, Message> {
+    const SIDE_INSET: f32 = 12.;
+
     let tooltip_side = if app.workspace.preferences.spaces_sidebar_right {
         tooltip::Position::Left
     } else {
@@ -576,14 +582,14 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         .spacing(3)
         .height(28),
     )
-    .padding(iced::padding::left(8).vertical(4));
+    .padding(iced::padding::left(8).right(SIDE_INSET).vertical(4));
     let (browser, id) = if app.show_all_projects {
         (all_projects(app), "all-projects-browser")
     } else {
         (space_groups(app, tooltip_side), "project-browser")
     };
     let browser = context_menu::window_anchor(
-        scrollable(browser)
+        scrollable(container(browser).padding(iced::padding::right(SIDE_INSET)))
             .id(id)
             .width(Length::Fill)
             .spacing(theme::SIDEBAR_SCROLL_GAP)
@@ -596,15 +602,18 @@ fn sidebar(app: &App) -> Element<'_, Message> {
             message => message,
         },
     );
+    let browser = context_menu::fallback(browser, |point| {
+        Message::Space(spaces::Message::SidebarMenu(Some(point)))
+    });
     let sidebar = column![navigation, space().height(8), browser,];
     container(sidebar)
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(iced::Padding {
             top: 8.,
-            right: 12.,
+            right: 0.,
             bottom: 12.,
-            left: 12.,
+            left: SIDE_INSET,
         })
         .style(theme::sidebar)
         .into()
@@ -696,7 +705,10 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
         visible_projects.push(pinned);
     }
     let animate_actions = app.animations_enabled();
+    let now = Instant::now();
     for (space_index, group) in app.workspace.spaces.iter().enumerate() {
+        let collapsed = app.collapsed_spaces.contains(&space_index);
+        let slide = app.space_projects_slide(space_index, now);
         let mut group_body = Column::new().spacing(2).width(Length::Fill);
         let count = group
             .projects
@@ -734,15 +746,10 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
             text(app.i18n.text(Key::EditSpace)).size(12),
             tooltip_side,
         );
-        let chevron = button(
-            container(file_icons::chevron(
-                !app.collapsed_spaces.contains(&space_index),
-            ))
-            .center_y(26),
-        )
-        .padding([0, 6])
-        .on_press(Message::ToggleSpace(space_index))
-        .style(theme::action(false));
+        let chevron = button(container(file_icons::chevron(!collapsed)).center_y(26))
+            .padding([0, 6])
+            .on_press(Message::ToggleSpace(space_index))
+            .style(theme::action(false));
         let chevron = container(chevron).id(format!("space-chevron-{space_index}"));
         group_body = group_body.push(context_menu::trigger(
             container(hover_action::sides(
@@ -756,7 +763,7 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
             .width(Length::Fill),
             move |point| Message::SpaceMenu(space_index, point),
         ));
-        if app.collapsed_spaces.contains(&space_index) {
+        if slide.is_none() && collapsed {
             visible_projects.push(Vec::new());
             groups = groups.push(group_body);
             continue;
@@ -767,27 +774,16 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
             .enumerate()
             .filter_map(|(index, project)| (!project.pinned).then_some((space_index, index)))
             .collect();
+        let mut content: Vec<Element<'_, Message>> = Vec::new();
         if !visible.is_empty() {
-            group_body = group_body.push(
-                Column::with_children(
-                    visible
-                        .iter()
-                        .map(|&(space, project)| project_entry(app, space, project)),
-                )
-                .spacing(2)
-                .padding(iced::padding::left(theme::SPACE_PROJECT_INDENT))
-                .width(Length::Fill),
-            );
-        }
-        visible_projects.push(visible);
-        if group.projects.is_empty() {
-            group_body = group_body.push(
-                container(
-                    text(app.i18n.text(Key::NoProjects))
-                        .size(12)
-                        .style(theme::FAINT.text()),
-                )
-                .padding(iced::padding::left(theme::SPACE_PROJECT_INDENT + 9.).vertical(3)),
+            content.push(
+                Column::with_children(visible.iter().enumerate().map(
+                    |(index, &(space, project))| {
+                        space_project_entry(app, space, project, index + 1 == visible.len())
+                    },
+                ))
+                .width(Length::Fill)
+                .into(),
             );
         }
         let selected = matches!(app.space_menu, Some((index, spaces::Menu::AddProject { parent: None, .. })) if index == space_index);
@@ -805,7 +801,11 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
         )
         .on_press_maybe((!app.picking).then_some(open))
         .style(theme::action(selected))
-        .padding([4, 9])
+        .padding(
+            iced::padding::left(theme::SPACE_PROJECT_INDENT + 9.)
+                .right(9.)
+                .vertical(4.),
+        )
         .width(Length::Fill);
         let add = mouse_area(container(control).id(spaces::add_project_id(space_index, false)));
         let add = if !app.picking
@@ -819,8 +819,21 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
         } else {
             add
         };
-        group_body = group_body
-            .push(container(add).padding(iced::padding::left(theme::SPACE_PROJECT_INDENT)));
+        content.push(add.into());
+        if let Some(progress) = slide {
+            visible_projects.push(Vec::new());
+            if progress > 0. {
+                group_body = group_body.push(panel_slide::reveal(
+                    Column::with_children(content)
+                        .spacing(2)
+                        .width(Length::Fill),
+                    progress,
+                ));
+            }
+        } else {
+            visible_projects.push(visible);
+            group_body = group_body.extend(content);
+        }
         groups = groups.push(group_body);
     }
     if app.workspace.spaces.is_empty() {
@@ -881,43 +894,48 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
     }
 }
 
+fn file_panel_button(app: &App, panel: FilePanel) -> Element<'_, Message> {
+    let (symbol, label, id) = match panel {
+        FilePanel::Problems => (Icon::Warning, Key::Problems, "file-panel-problems"),
+        FilePanel::Project => (Icon::Folder, Key::ProjectFiles, "file-panel-project"),
+        FilePanel::Dependencies => (Icon::Cube, Key::Dependencies, "file-panel-dependencies"),
+        FilePanel::Changes => (Icon::Changes, Key::WorkingChanges, "file-panel-changes"),
+    };
+    let active = app.file_panel_visible && app.file_panel == panel;
+    tooltip::view(
+        container(IconButton::Inline(theme::FILE_PANEL_TOOL_SIZE).button(
+            symbol,
+            Some(Message::ToggleFilePanel(panel)),
+            active,
+        ))
+        .id(id),
+        text(app.i18n.text(if active { Key::HidePanel } else { label })).size(12),
+        tooltip::Position::Right,
+    )
+    .into()
+}
+
 fn workspace_toolbar(app: &App) -> Element<'_, Message> {
-    use crate::domain::workspace::FilePanel;
-    let mut tools = Column::new()
-        .spacing(theme::FILE_PANEL_TOOL_INSET)
-        .width(theme::FILE_PANEL_TOOL_SIZE);
-    for panel in &app.workspace.preferences.file_panels {
-        if *panel == crate::domain::workspace::FilePanel::Changes
-            && !app.module_enabled(crate::modules::ModuleId::Git)
-        {
-            continue;
-        }
-        let (symbol, label, id) = match panel {
-            FilePanel::Problems => (Icon::Warning, Key::Problems, "file-panel-problems"),
-            FilePanel::Project => (Icon::Folder, Key::ProjectFiles, "file-panel-project"),
-            FilePanel::Dependencies => (Icon::Cube, Key::Dependencies, "file-panel-dependencies"),
-            FilePanel::Changes => (Icon::Changes, Key::WorkingChanges, "file-panel-changes"),
-        };
-        tools = tools.push(tooltip::view(
-            container(IconButton::Inline(theme::FILE_PANEL_TOOL_SIZE).button(
-                symbol,
-                Some(Message::ToggleFilePanel(*panel)),
-                app.file_panel_visible && app.file_panel == *panel,
-            ))
-            .id(id),
-            text(
-                app.i18n
-                    .text(if app.file_panel_visible && app.file_panel == *panel {
-                        Key::HidePanel
-                    } else {
-                        label
-                    }),
-            )
-            .size(12),
-            tooltip::Position::Right,
-        ));
-    }
-    let tools = reorder::fixed_column(tools, Message::MoveFilePanel);
+    let git = app.module_enabled(ModuleId::Git);
+    let panels: Vec<_> = app
+        .workspace
+        .preferences
+        .file_panels
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, panel)| panel.is_reorderable() && (*panel != FilePanel::Changes || git))
+        .collect();
+    let tools = Column::with_children(
+        panels
+            .iter()
+            .map(|&(_, panel)| file_panel_button(app, panel)),
+    )
+    .spacing(theme::FILE_PANEL_TOOL_INSET)
+    .width(theme::FILE_PANEL_TOOL_SIZE);
+    let tools = reorder::fixed_column(tools, move |from, to| {
+        Message::MoveFilePanel(panels[from].0, panels[to].0)
+    });
     vertical_toolbar(
         column![tools, panel_buttons(app)].into(),
         "file-toolbar-divider",
@@ -1220,6 +1238,58 @@ fn project_content(app: &App, width: f32) -> Element<'_, Message> {
     )
 }
 
+fn space_project_entry(
+    app: &App,
+    space: usize,
+    project: usize,
+    last: bool,
+) -> Element<'_, Message> {
+    let branch = ProjectBranch { last };
+    widget::stack![
+        container(project_entry(app, space, project))
+            .padding(iced::padding::left(theme::SPACE_PROJECT_INDENT).bottom(branch.gap())),
+        container(
+            canvas(branch)
+                .width(theme::SPACE_PROJECT_INDENT)
+                .height(Length::Fill)
+        )
+        .id(format!("space-project-branch-{space}-{project}")),
+    ]
+    .into()
+}
+
+struct ProjectBranch {
+    last: bool,
+}
+
+impl ProjectBranch {
+    fn gap(&self) -> f32 {
+        if self.last { 0. } else { SPACE_PROJECT_ROW_GAP }
+    }
+}
+
+impl canvas::Program<Message, Theme, Renderer> for ProjectBranch {
+    type State = ();
+
+    fn draw(
+        &self,
+        _: &Self::State,
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let color = theme::LINE.resolve(theme);
+        let stem = bounds.width / 2.;
+        let elbow = ((bounds.height - self.gap()) / 2.).floor();
+        let stem_height = if self.last { elbow + 1. } else { bounds.height };
+        frame.fill_rectangle(Point::new(stem, 0.), Size::new(1., stem_height), color);
+        frame.fill_rectangle(Point::new(stem, elbow), Size::new(stem - 2., 1.), color);
+        vec![frame.into_geometry()]
+    }
+}
+
 fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element<'_, Message> {
     let group = &app.workspace.spaces[space_index];
     let project = &group.projects[project_index];
@@ -1310,10 +1380,46 @@ fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element
     })
 }
 
+fn spaces_sidebar_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    let layers = widget::stack![base];
+    let Some(point) = app.spaces_sidebar_menu else {
+        return layers.into();
+    };
+    layers
+        .push(context_menu::overlay(
+            space().width(Length::Fill).height(Length::Fill).into(),
+            point,
+            iced::Size::new(232., 108.),
+            move || {
+                let switch = if app.show_all_projects {
+                    Key::Spaces
+                } else {
+                    Key::AllProjects
+                };
+                let item =
+                    |key, message| context_menu::action(key, app.i18n.text(key)).on_press(message);
+                column![
+                    container(item(switch, Message::ToggleAllProjects)).id("spaces-menu-switch"),
+                    container(item(Key::NewSpace, Message::Space(spaces::Message::New)))
+                        .id("spaces-menu-new"),
+                    container(item(
+                        Key::SpaceArchive,
+                        Message::Space(spaces::Message::OpenArchive)
+                    ))
+                    .id("spaces-menu-archive"),
+                ]
+                .into()
+            },
+            Message::Space(spaces::Message::SidebarMenu(None)),
+        ))
+        .into()
+}
+
 fn project_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let base = space_menu(app, base);
+    let layers = widget::stack![base];
     let Some((source, path, point)) = &app.project_menu else {
-        return base;
+        return layers.into();
     };
     let Some(project) = app.workspace.spaces.get(*source).and_then(|space| {
         space
@@ -1321,11 +1427,11 @@ fn project_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Mes
             .iter()
             .find(|project| &project.directory == path)
     }) else {
-        return base;
+        return layers.into();
     };
     use spaces::ProjectMenuPage;
     let Some(selection) = app.project_menu_selection() else {
-        return base;
+        return layers.into();
     };
     let count = selection.len();
     let destinations = selection.destinations(&app.workspace);
@@ -1336,9 +1442,9 @@ fn project_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Mes
         _ => None,
     };
     let parent = context_menu::overlay(
-        base,
+        space().width(Length::Fill).height(Length::Fill).into(),
         *point,
-        iced::Size::new(252. + context_menu::ICON_COLUMN_WIDTH, 185.),
+        iced::Size::new(252. + context_menu::ICON_COLUMN_WIDTH, 240.),
         move || {
             let item =
                 |key, message| context_menu::action(key, app.i18n.text(key)).on_press(message);
@@ -1438,11 +1544,23 @@ fn project_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Mes
                     )
                     .id("remove-project-from-space"),
                 )
+                .push(
+                    container(
+                        context_menu::action(
+                            Key::ArchiveProject,
+                            app.i18n.text(Key::ArchiveProject),
+                        )
+                        .on_press_maybe(can_edit.then(|| {
+                            Message::Space(spaces::Message::ArchiveProject(*source, path.clone()))
+                        })),
+                    )
+                    .id("project-menu-archive"),
+                )
                 .into()
         },
         Message::CloseProjectMenu,
     );
-    context_menu::beside(
+    let menu = context_menu::beside(
         parent,
         anchor.map(|row| (row, Message::CloseProjectDestinations)),
         252.,
@@ -1467,7 +1585,8 @@ fn project_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Mes
             .into()
         },
         true,
-    )
+    );
+    layers.push(menu).into()
 }
 
 fn space_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
@@ -1485,7 +1604,7 @@ fn space_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Messa
         context_menu::overlay(
             background,
             point,
-            iced::Size::new(252. + context_menu::ICON_COLUMN_WIDTH, 185.),
+            iced::Size::new(252. + context_menu::ICON_COLUMN_WIDTH, 212.),
             move || {
                 use crate::app::spaces::Message as Space;
                 let item =
@@ -1533,10 +1652,23 @@ fn space_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Messa
                             context_menu::action(Key::DeleteSpace, app.i18n.text(Key::DeleteSpace))
                                 .on_press_maybe(
                                     (!app.modules.git.git_actions.pending && !app.picking)
-                                        .then_some(Message::Space(Space::Delete(index))),
+                                        .then_some(Message::Space(Space::RequestDelete(index))),
                                 ),
                         )
                         .id("space-menu-delete"),
+                    )
+                    .push(
+                        container(
+                            context_menu::action(
+                                Key::ArchiveSpace,
+                                app.i18n.text(Key::ArchiveSpace),
+                            )
+                            .on_press_maybe(
+                                (!app.modules.git.git_actions.pending && !app.picking)
+                                    .then_some(Message::Space(Space::ArchiveSpace(index))),
+                            ),
+                        )
+                        .id("space-menu-archive"),
                     )
                     .into()
             },

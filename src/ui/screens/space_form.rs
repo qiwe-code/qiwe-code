@@ -12,13 +12,41 @@ use crate::{
 };
 use iced::{
     Alignment, Element, Length,
-    widget::{Column, button, column, container, row, scrollable, space, text},
+    widget::{Column, button, column, container, row, scrollable, space, stack, text},
 };
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
-    let Some(draft) = &app.space_draft else {
-        return base;
+    let target = app
+        .space_delete_confirmation
+        .and_then(|index| app.workspace.spaces.get(index));
+    let base = if let Some(draft) = &app.space_draft {
+        if let Some(presentation) = crate::ui::motion::current().filter(|_| target.is_some()) {
+            crate::ui::motion::with_presentation(
+                crate::ui::motion::Presentation {
+                    dialog_closing: None,
+                    ..presentation
+                },
+                || form(app, base, draft),
+            )
+        } else {
+            form(app, base, draft)
+        }
+    } else {
+        base
     };
+    let layers = stack![base];
+    if let Some(target) = target {
+        layers.push(confirm_delete(app, &target.name)).into()
+    } else {
+        layers.into()
+    }
+}
+
+fn form<'a>(
+    app: &'a App,
+    base: Element<'a, Message>,
+    draft: &'a spaces::Draft,
+) -> Element<'a, Message> {
     let name = theme::labeled_field(
         app.i18n.text(Key::SpaceName),
         theme::text_field(&app.i18n.text(Key::SpaceNamePlaceholder), &draft.name)
@@ -26,27 +54,24 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             .on_input(|value| Message::Space(spaces::Message::NameChanged(value)))
             .on_submit(Message::Space(spaces::Message::Create)),
     );
-    let mut projects = column![
-        row![
+    let mut projects = column![].spacing(10);
+    if !draft.directories.is_empty() {
+        let mut heading = row![
             text(app.i18n.text(Key::Projects))
                 .size(14)
                 .font(theme::semibold())
-                .width(Length::Fill),
-            text(app.i18n.text(Key::ReorderProjectsHint))
-                .size(12)
-                .style(theme::MUTED.text()),
+                .width(Length::Fill)
         ]
         .spacing(8)
-        .align_y(Alignment::Center)
-    ]
-    .spacing(10);
-    if draft.directories.is_empty() {
-        projects = projects.push(
-            text(app.i18n.text(Key::SpaceProjectsHint))
-                .size(13)
-                .style(theme::MUTED.text()),
-        );
-    } else {
+        .align_y(Alignment::Center);
+        if draft.directories.len() > 1 {
+            heading = heading.push(
+                text(app.i18n.text(Key::ReorderProjectsHint))
+                    .size(12)
+                    .style(theme::MUTED.text()),
+            );
+        }
+        projects = projects.push(heading);
         let mut folders = Column::new().spacing(theme::SPACE_PROJECT_GAP);
         for (index, directory) in draft.directories.iter().enumerate() {
             let path = directory.to_string_lossy();
@@ -124,6 +149,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 .spacing(8)
                 .align_y(Alignment::Center),
             )
+            .width(Length::Fill)
             .padding([10, 14])
             .style(theme::secondary)
             .on_press_maybe((!app.picking).then_some(Message::ProjectAdd(
@@ -134,16 +160,26 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     );
     let mut actions = row![].spacing(8).align_y(Alignment::Center);
     if let Some(index) = draft.editing {
+        let can_edit = !app.picking && !app.modules.git.git_actions.pending;
         actions = actions.push(
-            container(
-                theme::text_button(app.i18n.text(Key::DeleteSpace))
-                    .style(theme::danger)
-                    .on_press_maybe(
-                        (!app.picking && !app.modules.git.git_actions.pending)
-                            .then_some(Message::Space(spaces::Message::Delete(index))),
+            column![
+                container(
+                    theme::text_button(app.i18n.text(Key::DeleteSpace))
+                        .style(theme::danger)
+                        .on_press_maybe(
+                            can_edit
+                                .then_some(Message::Space(spaces::Message::RequestDelete(index)))
+                        ),
+                )
+                .id("space-delete"),
+                container(
+                    theme::text_button(app.i18n.text(Key::ArchiveSpace)).on_press_maybe(
+                        can_edit.then_some(Message::Space(spaces::Message::ArchiveSpace(index)))
                     ),
-            )
-            .id("space-delete"),
+                )
+                .id("space-archive"),
+            ]
+            .spacing(6),
         );
     }
     let actions = actions.push(space().width(Length::Fill)).extend([
@@ -186,5 +222,39 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         content.into(),
         560.,
         Message::Space(spaces::Message::Cancel),
+    )
+}
+
+fn confirm_delete<'a>(app: &'a App, name: &'a str) -> Element<'a, Message> {
+    let cancel = Message::Space(spaces::Message::CancelDelete);
+    let content = modal::content(app.i18n.text(Key::DeleteSpace))
+        .push(text(name).size(16).font(theme::semibold()))
+        .push(
+            text(app.i18n.text(Key::SpaceDeletePrompt))
+                .size(14)
+                .style(theme::MUTED.text()),
+        )
+        .push(
+            row![
+                space().width(Length::Fill),
+                theme::text_button(app.i18n.text(Key::Cancel)).on_press(cancel.clone()),
+                container(
+                    theme::text_button(app.i18n.text(Key::DeleteSpace))
+                        .style(theme::danger)
+                        .on_press_maybe(
+                            (!app.modules.git.git_actions.pending)
+                                .then_some(Message::Space(spaces::Message::ConfirmDelete))
+                        ),
+                )
+                .id("space-confirm-delete"),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
+    modal::overlay(
+        space().width(Length::Fill).height(Length::Fill).into(),
+        content.into(),
+        410.,
+        cancel,
     )
 }

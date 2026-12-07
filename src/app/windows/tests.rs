@@ -514,7 +514,6 @@ fn workspace_header_separates_window_controls_from_the_project_title() {
     };
     let toggle = bounds("toggle-spaces-sidebar");
     let separator = bounds("workspace-header-separator");
-    let folder = bounds("workspace-heading-folder");
     let title = bounds("workspace-heading");
     let files = bounds("file-panel-project");
     let toolbar_divider = bounds("file-toolbar-divider");
@@ -524,10 +523,8 @@ fn workspace_header_separates_window_controls_from_the_project_title() {
     assert!((header.height - toolbar_width).abs() < 0.5);
     assert!(toggle.x + toggle.width <= separator.x);
     assert!((separator.x + separator.width + theme::FILE_PANEL_TOOL_INSET - files.x).abs() < 0.5);
-    assert!(separator.x + separator.width < folder.x);
-    assert!(folder.x + folder.width < title.x);
-    assert!((toggle.center_y() - folder.center_y()).abs() < 0.5);
-    assert!((folder.center_y() - title.center_y()).abs() < 0.5);
+    assert!((title.x - separator.x - separator.width - 16.).abs() < 0.5);
+    assert!((toggle.center_y() - title.center_y()).abs() < 0.5);
     assert!(
         (bounds("nav-settings").center_x() - bounds("deployment-toggle").center_x()).abs() < 0.5
     );

@@ -28,8 +28,9 @@ pub(super) fn title(app: &App) -> Element<'_, Message> {
     } else if let Some(index) = app.workspace.selected_space
         && let Some(space) = app.workspace.spaces.get(index)
     {
+        let title_padding = [4, 6];
         let control = button(heading(short(&space.name, 24)))
-            .padding([4, 6])
+            .padding(title_padding)
             .style(theme::action(app.header_projects.is_some()))
             .on_press(Message::OpenHeaderProjects);
         let space = context_menu::trigger(
@@ -44,7 +45,7 @@ pub(super) fn title(app: &App) -> Element<'_, Message> {
                 .push(context_menu::trigger(
                     container(heading(short(&project.name, 28)))
                         .id("workspace-heading-project")
-                        .padding([4, 0]),
+                        .padding(title_padding),
                     move |point| Message::ProjectMenu(index, path.clone(), point),
                 ));
         }
@@ -87,18 +88,28 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                         .extend(active.then(|| sized_icon(Icon::Check, theme::BLUE, 15.)))
                         .align_y(Alignment::Center)
                         .spacing(8);
-                    container(
-                        context_menu::row(row)
-                            .style(theme::action(active))
-                            .height(theme::HEADER_PROJECT_ROW_HEIGHT)
-                            .on_press(Message::SelectProject(index, project)),
+                    context_menu::trigger(
+                        container(
+                            context_menu::row(row)
+                                .style(theme::action(active))
+                                .height(theme::HEADER_PROJECT_ROW_HEIGHT)
+                                .on_press(Message::SelectProject(index, project)),
+                        )
+                        .id(format!("header-project-{project}")),
+                        move |point| Message::ProjectMenu(index, entry.directory.clone(), point),
                     )
-                    .id(format!("header-project-{project}"))
-                    .into()
                 }));
             let height = (space.projects.len() as f32 * theme::HEADER_PROJECT_ROW_HEIGHT)
                 .min(theme::HEADER_REPOSITORY_MENU_HEIGHT);
-            scrollable(items).height(height).style(theme::scroll).into()
+            context_menu::window_anchor(
+                scrollable(items).height(height).style(theme::scroll).into(),
+                |message, point| match message {
+                    Message::ProjectMenu(space, path, _) => {
+                        Message::ProjectMenu(space, path, point)
+                    }
+                    message => message,
+                },
+            )
         },
         Message::CloseHeaderProjects,
     )

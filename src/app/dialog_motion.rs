@@ -69,9 +69,16 @@ impl App {
                     || self.search_everywhere.dialog.is_some()
                     || self.project_add.is_some()
                     || self.space_draft.is_some()
+                    || self.space_delete_confirmation.is_some()
                     || self.modules.git.git_actions.has_dialog()
             }
             Message::Space(spaces::Message::Cancel) => self.space_draft.is_some(),
+            Message::Space(spaces::Message::CancelDelete) => {
+                self.space_delete_confirmation.is_some()
+            }
+            Message::Space(spaces::Message::ConfirmDelete) => {
+                self.space_delete_confirmation.is_some() && self.can_change_space_membership()
+            }
             Message::Space(spaces::Message::Create) => {
                 self.loaded
                     && !self.picking

@@ -1,7 +1,7 @@
 use super::{App, Message as AppMessage, Navigation};
 use crate::{domain::workspace::ProjectSelection, infrastructure::workspace};
 use iced::{Task, widget::operation};
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ProjectMenuPage {
@@ -47,7 +47,15 @@ pub(crate) struct Draft {
 pub(crate) enum Message {
     New,
     Edit(usize),
-    Delete(usize),
+    RequestDelete(usize),
+    ConfirmDelete,
+    CancelDelete,
+    ArchiveSpace(usize),
+    ArchiveProject(usize, PathBuf),
+    RestoreSpace(usize),
+    RestoreProject(usize, PathBuf),
+    SidebarMenu(Option<iced::Point>),
+    OpenArchive,
     NameChanged(String),
     PickProject(Option<usize>),
     ProjectsPicked(u64, Option<usize>, Vec<PathBuf>),
@@ -143,9 +151,12 @@ impl App {
         }
         self.project_menu = None;
         self.space_menu = None;
+        self.header_projects = self
+            .header_projects
+            .filter(|(space, _)| self.workspace.selected_space == Some(*space));
         self.project_selection = None;
         if let Some(target) = destination {
-            self.collapsed_spaces.remove(&target);
+            self.set_space_collapsed(target, false, Instant::now());
         }
         let load = self.sync_changed_projects(previous);
         Task::batch([load, self.save()])
@@ -179,10 +190,10 @@ impl App {
         self.tabs.menu = None;
         self.space_menu = None;
         self.project_menu = None;
+        self.spaces_sidebar_menu = None;
         self.space_draft = Some(Draft {
-            editing: None,
-            name: String::new(),
             directories,
+            ..Draft::default()
         });
         self.space_request += 1;
         operation::focus("space-name")
@@ -192,6 +203,14 @@ impl App {
         if self.modules.git.git_actions.has_dialog()
             || self.project_add.is_some()
             || self.search_everywhere.dialog.is_some()
+        {
+            return Task::none();
+        }
+        if self.space_delete_confirmation.is_some()
+            && !matches!(
+                message,
+                Message::ConfirmDelete | Message::CancelDelete | Message::Cancel
+            )
         {
             return Task::none();
         }
@@ -219,38 +238,61 @@ impl App {
                 self.space_request += 1;
                 return operation::focus("space-name");
             }
-            Message::Delete(index)
-                if self.loaded
-                    && !self.picking
-                    && self.auth_dialog.is_none()
-                    && !self.modules.git.git_actions.pending
+            Message::RequestDelete(index) if self.can_change_space_membership() => {
+                if index < self.workspace.spaces.len()
                     && self
                         .space_draft
                         .as_ref()
-                        .is_none_or(|draft| draft.editing == Some(index)) =>
-            {
-                let previous = self.workspace.directory().cloned();
-                if !self.workspace.remove_space(index) {
-                    return Task::none();
+                        .is_none_or(|draft| draft.editing == Some(index))
+                {
+                    self.space_menu = None;
+                    self.header_projects = None;
+                    self.space_delete_confirmation = Some(index);
                 }
-                self.project_selection = None;
-                self.space_draft = None;
-                self.space_menu = None;
-                self.project_menu = None;
-                self.space_request += 1;
-                self.collapsed_spaces = self
-                    .collapsed_spaces
-                    .iter()
-                    .filter_map(|&space| {
-                        if space == index {
-                            None
-                        } else {
-                            Some(space - usize::from(space > index))
-                        }
-                    })
-                    .collect();
-                let load = self.sync_changed_projects(previous);
-                return Task::batch([load, self.save()]);
+            }
+            Message::ConfirmDelete => {
+                if let Some(index) = self.space_delete_confirmation {
+                    return self.hide_space(index, false);
+                }
+            }
+            Message::ArchiveSpace(index) => return self.hide_space(index, true),
+            Message::ArchiveProject(index, path) if self.can_change_space_membership() => {
+                let previous = self.workspace.directory().cloned();
+                if self.workspace.archive_project(index, &path) {
+                    return self.finish_membership_change(previous);
+                }
+            }
+            Message::RestoreSpace(index) if self.can_change_space_membership() => {
+                let previous = self.workspace.directory().cloned();
+                if self.workspace.restore_space(index) {
+                    return self.finish_membership_change(previous);
+                }
+            }
+            Message::RestoreProject(index, path) if self.can_change_space_membership() => {
+                let previous = self.workspace.directory().cloned();
+                if self.workspace.restore_project(index, &path) {
+                    return self.finish_membership_change(previous);
+                }
+            }
+            Message::SidebarMenu(point) => {
+                if point.is_none()
+                    || (self.loaded
+                        && !self.picking
+                        && self.space_draft.is_none()
+                        && self.auth_dialog.is_none())
+                {
+                    self.space_menu = None;
+                    self.project_menu = None;
+                    self.header_projects = None;
+                    self.files.menu = None;
+                    self.modules.git.git_actions.close_menu();
+                    self.spaces_sidebar_menu = point;
+                }
+            }
+            Message::OpenArchive => {
+                self.spaces_sidebar_menu = None;
+                self.settings_tab = super::SettingsTab::Archive;
+                return self.open_settings();
             }
             Message::NameChanged(name) => {
                 if let Some(draft) = self.space_draft.as_mut() {
@@ -308,11 +350,9 @@ impl App {
             {
                 if self.workspace.move_space(from, to) {
                     self.project_selection = None;
-                    self.collapsed_spaces = self
-                        .collapsed_spaces
-                        .iter()
-                        .map(|&index| crate::domain::workspace::moved_index(index, from, to))
-                        .collect();
+                    self.remap_space_indices(|index| {
+                        Some(crate::domain::workspace::moved_index(index, from, to))
+                    });
                     self.space_menu = None;
                     self.project_menu = None;
                     return self.save();
@@ -394,6 +434,12 @@ impl App {
                 let load = self.sync_changed_projects(previous);
                 return Task::batch([load, self.save()]);
             }
+            Message::Cancel | Message::CancelDelete if self.space_delete_confirmation.is_some() => {
+                self.space_delete_confirmation = None;
+                if self.space_draft.is_some() {
+                    return operation::focus("space-name");
+                }
+            }
             Message::Cancel if self.space_draft.is_some() => {
                 self.space_draft = None;
                 self.space_request += 1;
@@ -402,6 +448,44 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    pub(super) fn can_change_space_membership(&self) -> bool {
+        self.loaded
+            && !self.picking
+            && self.auth_dialog.is_none()
+            && !self.modules.git.git_actions.pending
+    }
+
+    fn hide_space(&mut self, index: usize, archive: bool) -> Task<AppMessage> {
+        if !self.can_change_space_membership() {
+            return Task::none();
+        }
+        let previous = self.workspace.directory().cloned();
+        let changed = if archive {
+            self.workspace.archive_space(index)
+        } else {
+            self.workspace.remove_space(index)
+        };
+        if !changed {
+            return Task::none();
+        }
+        self.space_draft = None;
+        self.space_delete_confirmation = None;
+        self.space_request += 1;
+        self.remap_space_indices(|space| {
+            (space != index).then(|| space - usize::from(space > index))
+        });
+        self.finish_membership_change(previous)
+    }
+
+    fn finish_membership_change(&mut self, previous: Option<PathBuf>) -> Task<AppMessage> {
+        self.project_selection = None;
+        self.space_menu = None;
+        self.project_menu = None;
+        self.header_projects = None;
+        let load = self.sync_changed_projects(previous);
+        Task::batch([load, self.save()])
     }
 }
 

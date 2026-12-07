@@ -11,6 +11,10 @@ exclusions, and reversible path mappings without external access. Workspace meta
 connections and keys. Each space stores its deployment profiles. Older configurations receive empty
 deployment collections through Serde defaults.
 
+Workspace metadata stores archived spaces separately from active spaces. Each space stores its
+archived projects. The archive preserves project metadata and remembered tabs. Active project lookup
+uses active spaces and projects. Older configurations load with empty archives.
+
 `app/modules/deployment.rs` connects module events to persistence, notifications, settings, and
 source tabs. The right deployment panel uses the shared resize widget with reversed drag direction.
 Remote source tabs retain immutable text snapshots and reuse the existing comparison renderer. The
@@ -536,8 +540,8 @@ macOS, the native window controls align with the center of each window header. T
 toggle stays beside those controls. The right sidebar toggle sits immediately after Settings.
 Settings and deployment windows use a 40-pixel header on macOS and Windows.
 
-A short divider marks the boundary between the header controls and the workspace title. The
-workspace title starts with a folder icon. Settings sits to the right of Refresh.
+A short divider marks the boundary between the header controls and the workspace title. The title
+starts with the space name when a project is open. Settings sits to the right of Refresh.
 
 Windows disables the native title bar and places minimize, maximize, restore, and close controls in
 the application header. The controls sit at the right edge and align with the center of the header.

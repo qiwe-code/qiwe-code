@@ -164,7 +164,14 @@ fn bottom_toolbar_buttons_stay_in_place_when_opening_switching_and_closing_panel
         }
         .into(),
     );
-    let buttons = ["nav-terminal", "nav-docker", "nav-git", "nav-pipelines"];
+    let buttons = [
+        "nav-terminal",
+        "nav-docker",
+        "nav-git",
+        "nav-pipelines",
+        "file-panel-dependencies",
+        "file-panel-problems",
+    ];
     let mut closed_bounds = None;
     for (button, module, opened) in [
         ("nav-terminal", ModuleId::Terminal, true),
@@ -239,6 +246,22 @@ fn bottom_toolbar_buttons_stay_in_place_when_opening_switching_and_closing_panel
             .unwrap()
     });
     assert_eq!(Some(bounds), closed_bounds);
+    drop(ui);
+
+    use crate::domain::workspace::FilePanel;
+    for (button, panel) in [
+        ("file-panel-dependencies", FilePanel::Dependencies),
+        ("file-panel-problems", FilePanel::Problems),
+    ] {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 820.), app.view());
+        ui.click(iced::widget::Id::new(button)).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert!(app.file_panel_visible);
+        assert_eq!(app.file_panel, panel);
+    }
 }
 
 #[test]
