@@ -72,6 +72,18 @@ impl App {
                     || self.space_delete_confirmation.is_some()
                     || self.modules.git.git_actions.has_dialog()
             }
+            Message::ArchiveDelete(spaces::ArchiveDelete::Cancel) => {
+                self.archive_delete_target().is_some()
+            }
+            Message::ArchiveDelete(spaces::ArchiveDelete::Confirm(request)) => self
+                .archive_delete_target()
+                .is_some_and(|(target, ..)| target == *request),
+            Message::WindowShortcut(id, command)
+                if self.windows.settings == Some(*id)
+                    && matches!(**command, Message::DismissDialog) =>
+            {
+                self.archive_delete_target().is_some()
+            }
             Message::Space(spaces::Message::Cancel) => self.space_draft.is_some(),
             Message::Space(spaces::Message::CancelDelete) => {
                 self.space_delete_confirmation.is_some()

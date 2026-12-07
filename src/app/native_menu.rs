@@ -143,6 +143,7 @@ impl App {
             }
             Action::About if !self.modules.deployment.has_dialog() => {
                 self.shortcuts = super::shortcuts::State::default();
+                self.archive_delete_confirmation = None;
                 self.settings_tab = SettingsTab::About;
                 self.update(Message::Navigate(Navigation::Settings))
             }

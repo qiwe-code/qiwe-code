@@ -1,0 +1,205 @@
+//! Render the workspace tool buttons and their visibility menu.
+
+use crate::{
+    app::{
+        App, Message, modules,
+        toolbar::{Event, Item},
+    },
+    domain::workspace::FilePanel,
+    i18n::Key,
+    modules::ModuleId,
+    ui::{
+        context_menu,
+        icons::{Icon, sized_icon},
+        presentation::{IconButton, vertical_divider},
+        reorder,
+        theme::{self, iced},
+        tooltip,
+    },
+};
+use iced::{
+    Element, Length, Size,
+    widget::{Column, column, container, row, scrollable, space, stack, text},
+};
+
+const TOP_TOOLS: [FilePanel; 3] = [
+    FilePanel::Changes,
+    FilePanel::Dependencies,
+    FilePanel::Problems,
+];
+
+const BOTTOM_TOOLS: [(ModuleId, Icon, Key, &str); 5] = [
+    (
+        ModuleId::Terminal,
+        Icon::Terminal,
+        Key::Terminal,
+        "nav-terminal",
+    ),
+    (
+        ModuleId::Kubernetes,
+        Icon::Kubernetes,
+        Key::Kubernetes,
+        "nav-kubernetes",
+    ),
+    (ModuleId::Docker, Icon::Docker, Key::Docker, "nav-docker"),
+    (ModuleId::Git, Icon::Branch, Key::Git, "nav-git"),
+    (
+        ModuleId::Pipelines,
+        Icon::Play,
+        Key::Pipelines,
+        "nav-pipelines",
+    ),
+];
+
+fn file_tool(panel: FilePanel) -> (Icon, Key, &'static str) {
+    match panel {
+        FilePanel::Project => (Icon::Folder, Key::ProjectFiles, "file-panel-project"),
+        FilePanel::Changes => (Icon::Changes, Key::WorkingChanges, "file-panel-changes"),
+        FilePanel::Dependencies => (Icon::Cube, Key::Dependencies, "file-panel-dependencies"),
+        FilePanel::Problems => (Icon::Warning, Key::Problems, "file-panel-problems"),
+    }
+}
+
+fn tool_button<'a>(
+    app: &'a App,
+    info: (Icon, Key, &'static str),
+    active: bool,
+    message: Message,
+) -> Element<'a, Message> {
+    let (icon, label, id) = info;
+    tooltip::view(
+        container(IconButton::Inline(theme::FILE_PANEL_TOOL_SIZE).button(
+            icon,
+            Some(message),
+            active,
+        ))
+        .id(id),
+        text(app.i18n.text(label)).size(12),
+        tooltip::Position::Right,
+    )
+    .into()
+}
+
+fn file_button(app: &App, panel: FilePanel) -> Element<'_, Message> {
+    let (icon, label, id) = file_tool(panel);
+    let active = app.file_panel_visible && app.file_panel == panel;
+    tool_button(
+        app,
+        (icon, if active { Key::HidePanel } else { label }, id),
+        active,
+        Message::ToggleFilePanel(panel),
+    )
+}
+
+pub(super) fn view(app: &App) -> Element<'_, Message> {
+    let displayed = |item: Item| item.available(app) && item.visible(app);
+    let panels: Vec<_> = app
+        .workspace
+        .preferences
+        .file_panels
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, panel)| panel.is_reorderable() && displayed(Item::File(*panel)))
+        .collect();
+    let reorderable =
+        Column::with_children(panels.iter().map(|&(_, panel)| file_button(app, panel)))
+            .spacing(theme::FILE_PANEL_TOOL_INSET)
+            .width(theme::FILE_PANEL_TOOL_SIZE);
+    let reorderable = reorder::fixed_column(reorderable, move |from, to| {
+        Message::MoveFilePanel(panels[from].0, panels[to].0)
+    });
+    let top = column![reorderable]
+        .extend(
+            TOP_TOOLS
+                .into_iter()
+                .filter(|panel| !panel.is_reorderable() && displayed(Item::File(*panel)))
+                .map(|panel| file_button(app, panel)),
+        )
+        .spacing(theme::FILE_PANEL_TOOL_INSET);
+
+    let bottom = BOTTOM_TOOLS
+        .into_iter()
+        .filter(|(module, ..)| displayed(Item::Module(*module)))
+        .map(|(module, icon, label, id)| {
+            tool_button(
+                app,
+                (icon, label, id),
+                app.module_open(module),
+                Message::Module(modules::Event::Toggle(module)),
+            )
+        });
+    let bottom = container(
+        scrollable(column(bottom).spacing(theme::FILE_PANEL_TOOL_INSET))
+            .anchor_bottom()
+            .style(theme::scroll),
+    )
+    .align_bottom(Length::Fill);
+    let buttons = container(column![top, bottom])
+        .id("workspace-toolbar")
+        .width(theme::FILE_PANEL_TOOLBAR_WIDTH - 1.)
+        .height(Length::Fill)
+        .padding(iced::Padding {
+            right: theme::FILE_PANEL_TOOL_INSET - 1.,
+            ..iced::Padding::new(theme::FILE_PANEL_TOOL_INSET)
+        })
+        .style(theme::sidebar);
+    row![
+        context_menu::trigger(buttons, |point| Message::Toolbar(Event::Menu(Some(point)))),
+        container(vertical_divider()).id("file-toolbar-divider"),
+    ]
+    .into()
+}
+
+pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    let layers = stack![base];
+    let Some(point) = app.toolbar_menu else {
+        return layers.into();
+    };
+    layers
+        .push(context_menu::overlay(
+            space().width(Length::Fill).height(Length::Fill).into(),
+            point,
+            Size::new(244., 252.),
+            || {
+                let mut options =
+                    Column::with_children(TOP_TOOLS.into_iter().filter_map(|panel| {
+                        let (icon, label, _) = file_tool(panel);
+                        menu_item(app, Item::File(panel), icon, label)
+                    }));
+                let bottom: Vec<_> = BOTTOM_TOOLS
+                    .into_iter()
+                    .filter_map(|(module, icon, label, _)| {
+                        menu_item(app, Item::Module(module), icon, label)
+                    })
+                    .collect();
+                if !bottom.is_empty() {
+                    options = options.push(context_menu::separator()).extend(bottom);
+                }
+                options.into()
+            },
+            Message::Toolbar(Event::Menu(None)),
+        ))
+        .into()
+}
+
+fn menu_item(app: &App, item: Item, icon: Icon, label: Key) -> Option<Element<'_, Message>> {
+    let key = item.key().filter(|_| item.available(app))?;
+    let check: Element<'_, Message> = if item.visible(app) {
+        container(sized_icon(Icon::Check, theme::BLUE, 16.))
+            .id(format!("toolbar-checked-{key}"))
+            .into()
+    } else {
+        space().width(16).into()
+    };
+    Some(
+        container(
+            context_menu::row(
+                context_menu::icon_label(Some(icon), app.i18n.text(label)).push(check),
+            )
+            .on_press(Message::Toolbar(Event::Toggle(item))),
+        )
+        .id(format!("toolbar-toggle-{key}"))
+        .into(),
+    )
+}

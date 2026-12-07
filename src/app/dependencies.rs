@@ -29,6 +29,7 @@ pub(crate) struct State {
     request: u64,
     file: Option<PathBuf>,
     reader: Option<dependencies::Reader>,
+    fallback_manifest: Option<PathBuf>,
     panel_target: Option<PathBuf>,
     pub graph: Option<Arc<Graph>>,
     pub loading: bool,
@@ -68,7 +69,12 @@ impl State {
                             .is_some_and(|n| files.contains(&n))
                     })
             });
-        if affected || marker {
+        let local_manifest = self
+            .root
+            .as_ref()
+            .is_some_and(|root| path.starts_with(root))
+            && dependencies::is_input(path);
+        if affected || marker || local_manifest {
             self.root = None;
         }
     }
@@ -121,6 +127,9 @@ impl State {
             self.selected = Some(id);
             self.query.clear();
         }
+    }
+    pub(crate) fn has_declared_graph(&self) -> bool {
+        self.fallback_manifest.is_some()
     }
     pub(crate) fn results(&self) -> Vec<&str> {
         let Some(graph) = &self.graph else {
@@ -180,14 +189,20 @@ impl App {
             return task;
         }
         let root = root.expect("visible project");
-        let file = self.preview().path.clone().unwrap_or_else(|| root.clone());
+        let preview = self.preview().path.clone();
+        let file = preview
+            .clone()
+            .filter(|path| path.starts_with(&root))
+            .unwrap_or_else(|| root.clone());
         let packs = &self.editor.packs;
         let state = &mut self.dependencies;
         let same = state.root.as_ref() == Some(&root) && state.packs.ptr_eq(&Arc::downgrade(packs));
         if same
             && (state.file.as_ref() == Some(&file)
                 || state.panel_target.as_ref() == Some(&file)
-                || !file.starts_with(&root))
+                || preview
+                    .as_ref()
+                    .is_some_and(|path| !path.starts_with(&root)))
         {
             return task;
         }
@@ -197,7 +212,8 @@ impl App {
         let cache = same
             .then(|| {
                 Some(dependencies::Model {
-                    reader: state.reader.clone()?,
+                    reader: state.reader.clone(),
+                    fallback_manifest: state.fallback_manifest.clone(),
                     graph: state.graph.clone()?,
                 })
             })
@@ -285,7 +301,9 @@ impl App {
                 state.loading = false;
                 match result {
                     Ok(model) => {
-                        state.reader = model.as_ref().map(|m| m.reader.clone());
+                        state.reader = model.as_ref().and_then(|m| m.reader.clone());
+                        state.fallback_manifest =
+                            model.as_ref().and_then(|m| m.fallback_manifest.clone());
                         state.graph = model.map(|m| m.graph);
                         let member = state
                             .graph
@@ -417,3 +435,6 @@ impl App {
         Task::none()
     }
 }
+
+#[cfg(test)]
+mod tests;

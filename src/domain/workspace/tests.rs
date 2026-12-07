@@ -535,3 +535,40 @@ fn archive_keeps_project_metadata_and_workspace_selection_after_reopening() {
     assert!(restored.spaces[1].archived_projects.is_empty());
     assert!(restored.project().unwrap().pinned);
 }
+
+#[test]
+fn deleting_archive_entries_preserves_active_projects_and_shared_tab_sessions() {
+    let mut workspace = Workspace::default();
+    workspace.create_space("Current".into(), vec!["active".into(), "old".into()]);
+    workspace.create_space("Archived".into(), vec!["active".into(), "nested".into()]);
+    assert!(workspace.archive_project(0, Path::new("old")));
+    assert!(workspace.archive_project(1, Path::new("nested")));
+    assert!(workspace.archive_space(1));
+
+    for path in ["active", "old", "nested"] {
+        workspace.project_tabs.insert(
+            path.into(),
+            ProjectTabs {
+                files: Vec::new(),
+                active: None,
+            },
+        );
+    }
+    assert!(!workspace.delete_archived_project(0, Path::new("active")));
+    assert!(!workspace.delete_archived_space(1));
+    assert!(workspace.delete_archived_project(0, Path::new("old")));
+    assert!(!workspace.project_tabs.contains_key(Path::new("old")));
+    assert!(workspace.delete_archived_space(0));
+    assert!(!workspace.project_tabs.contains_key(Path::new("nested")));
+    assert!(workspace.project_tabs.contains_key(Path::new("active")));
+    assert_eq!(
+        workspace.directory().map(PathBuf::as_path),
+        Some(Path::new("active"))
+    );
+
+    let saved = serde_json::to_vec(&workspace).unwrap();
+    let mut reopened: Workspace = serde_json::from_slice(&saved).unwrap();
+    assert!(!reopened.restore_project(0, Path::new("old")));
+    assert!(!reopened.restore_space(0));
+    assert_eq!(reopened.all_projects(), [(0, 0)]);
+}

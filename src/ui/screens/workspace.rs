@@ -1,10 +1,12 @@
+mod toolbar;
+
 use super::{auth, diff, git, git_actions, pipelines, settings, unified};
 use crate::ui::theme::iced;
 use crate::ui::{ellipsis, tooltip};
 use crate::{
     app::{App, Message, Navigation, Panel, error_key, panel_motion::Slot, spaces},
     domain::modules::Placement,
-    domain::workspace::{DiffView, FilePanel, MarkdownViewMode, Preferences},
+    domain::workspace::{DiffView, MarkdownViewMode, Preferences},
     i18n::{FluentArgs, Key},
     modules::ModuleId,
     ui::{
@@ -92,7 +94,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     };
     let mut body = Row::new().push(left_spaces);
     if app.navigation != Navigation::Settings && app.workspace.directory().is_some() {
-        body = body.push(workspace_toolbar(app));
+        body = body.push(toolbar::view(app));
     }
     let body = body
         .push(center)
@@ -228,7 +230,10 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
                     app,
                     super::file_menu::overlay(
                         app,
-                        pipelines::overlay(app, spaces_sidebar_menu(app, base)),
+                        pipelines::overlay(
+                            app,
+                            toolbar::overlay(app, spaces_sidebar_menu(app, base)),
+                        ),
                     ),
                 ),
             ),
@@ -391,59 +396,6 @@ fn header_controls(app: &App, panel_span: f32) -> Element<'_, Message> {
     )
     .on_press(Message::DragWindow)
     .on_double_click(Message::ToggleWindowMaximized)
-    .into()
-}
-
-fn panel_buttons(app: &App) -> Element<'_, Message> {
-    let buttons = [
-        (
-            ModuleId::Terminal,
-            Icon::Terminal,
-            Key::Terminal,
-            "nav-terminal",
-        ),
-        (
-            ModuleId::Kubernetes,
-            Icon::Kubernetes,
-            Key::Kubernetes,
-            "nav-kubernetes",
-        ),
-        (ModuleId::Docker, Icon::Docker, Key::Docker, "nav-docker"),
-        (ModuleId::Git, Icon::Branch, Key::Git, "nav-git"),
-        (
-            ModuleId::Pipelines,
-            Icon::Play,
-            Key::Pipelines,
-            "nav-pipelines",
-        ),
-    ]
-    .into_iter()
-    .filter(|(id, ..)| id.listed() && app.panel_available(*id))
-    .map(move |(id, symbol, label, widget_id)| {
-        let active = app.module_open(id);
-        tooltip::view(
-            container(IconButton::Inline(theme::FILE_PANEL_TOOL_SIZE).button(
-                symbol,
-                Some(Message::Module(crate::app::modules::Event::Toggle(id))),
-                active,
-            ))
-            .id(widget_id),
-            text(app.i18n.text(label)).size(12),
-            tooltip::Position::Right,
-        )
-        .into()
-    })
-    .chain(
-        [FilePanel::Dependencies, FilePanel::Problems]
-            .into_iter()
-            .map(|panel| file_panel_button(app, panel)),
-    );
-    container(
-        scrollable(column(buttons).spacing(theme::FILE_PANEL_TOOL_INSET))
-            .anchor_bottom()
-            .style(theme::scroll),
-    )
-    .align_bottom(Length::Fill)
     .into()
 }
 
@@ -892,54 +844,6 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
             |offset| Message::Space(spaces::Message::ScrollSpaces(offset)),
         )
     }
-}
-
-fn file_panel_button(app: &App, panel: FilePanel) -> Element<'_, Message> {
-    let (symbol, label, id) = match panel {
-        FilePanel::Problems => (Icon::Warning, Key::Problems, "file-panel-problems"),
-        FilePanel::Project => (Icon::Folder, Key::ProjectFiles, "file-panel-project"),
-        FilePanel::Dependencies => (Icon::Cube, Key::Dependencies, "file-panel-dependencies"),
-        FilePanel::Changes => (Icon::Changes, Key::WorkingChanges, "file-panel-changes"),
-    };
-    let active = app.file_panel_visible && app.file_panel == panel;
-    tooltip::view(
-        container(IconButton::Inline(theme::FILE_PANEL_TOOL_SIZE).button(
-            symbol,
-            Some(Message::ToggleFilePanel(panel)),
-            active,
-        ))
-        .id(id),
-        text(app.i18n.text(if active { Key::HidePanel } else { label })).size(12),
-        tooltip::Position::Right,
-    )
-    .into()
-}
-
-fn workspace_toolbar(app: &App) -> Element<'_, Message> {
-    let git = app.module_enabled(ModuleId::Git);
-    let panels: Vec<_> = app
-        .workspace
-        .preferences
-        .file_panels
-        .iter()
-        .copied()
-        .enumerate()
-        .filter(|(_, panel)| panel.is_reorderable() && (*panel != FilePanel::Changes || git))
-        .collect();
-    let tools = Column::with_children(
-        panels
-            .iter()
-            .map(|&(_, panel)| file_panel_button(app, panel)),
-    )
-    .spacing(theme::FILE_PANEL_TOOL_INSET)
-    .width(theme::FILE_PANEL_TOOL_SIZE);
-    let tools = reorder::fixed_column(tools, move |from, to| {
-        Message::MoveFilePanel(panels[from].0, panels[to].0)
-    });
-    vertical_toolbar(
-        column![tools, panel_buttons(app)].into(),
-        "file-toolbar-divider",
-    )
 }
 
 fn workspace_panes(app: &App) -> Element<'_, Message> {
@@ -2768,24 +2672,6 @@ fn file_part_controls(app: &App) -> Element<'_, Message> {
             .width(Length::Fill),
         )
         .into()
-}
-
-fn vertical_toolbar<'a>(
-    content: Element<'a, Message>,
-    divider_id: &'static str,
-) -> Element<'a, Message> {
-    row![
-        container(content)
-            .width(theme::FILE_PANEL_TOOLBAR_WIDTH - 1.)
-            .height(Length::Fill)
-            .padding(iced::Padding {
-                right: theme::FILE_PANEL_TOOL_INSET - 1.,
-                ..iced::Padding::new(theme::FILE_PANEL_TOOL_INSET)
-            })
-            .style(theme::sidebar),
-        container(vertical_divider()).id(divider_id),
-    ]
-    .into()
 }
 
 pub(super) fn short_path(value: &str, limit: usize) -> String {

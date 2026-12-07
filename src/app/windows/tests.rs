@@ -1230,3 +1230,111 @@ fn terminal_settings_show_custom_fields_in_every_language() {
         }
     }
 }
+
+#[test]
+fn archive_deletion_requires_confirmation_for_projects_and_spaces() {
+    use crate::app::{
+        SettingsTab,
+        spaces::{ArchiveDelete, ArchivedEntry},
+    };
+    use iced::widget::Id;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let file = fixture.path().join("example.txt");
+    std::fs::write(&file, "keep this file").unwrap();
+
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = App::new(Rc::new(I18n::new(language)));
+        app.loaded = true;
+        app.workspace
+            .create_space("Work".into(), vec![fixture.path().into()]);
+        assert!(app.workspace.archive_project(0, fixture.path()));
+        app.workspace
+            .create_space("Old space".into(), vec![fixture.path().into()]);
+        assert!(app.workspace.archive_space(1));
+        let _ = app.open_settings();
+        let id = app.windows.settings.unwrap();
+        let _ = app.update(Message::SelectSettingsTab(SettingsTab::Archive));
+
+        let size = settings_settings().min_size.unwrap();
+        fn render(app: &App) -> iced_test::Simulator<'_, Message, theme::Theme> {
+            iced_test::Simulator::with_size(
+                iced::Settings {
+                    default_font: theme::font(),
+                    ..Default::default()
+                },
+                settings_settings().min_size.unwrap(),
+                app.view_window(app.windows.settings.unwrap()),
+            )
+        }
+        for (action, title, prompt) in [
+            (
+                "delete-archived-project-0-0",
+                Key::DeleteArchivedProject,
+                Key::DeleteArchivedProjectPrompt,
+            ),
+            (
+                "delete-archived-space-0",
+                Key::DeleteArchivedSpace,
+                Key::DeleteArchivedSpacePrompt,
+            ),
+        ] {
+            let mut ui = render(&app);
+            ui.click(Id::new(action)).unwrap();
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            let (request, ..) = app.archive_delete_target().unwrap();
+            let mut ui = render(&app);
+            for key in [title, prompt] {
+                let bounds = ui
+                    .find(app.i18n.text(key))
+                    .unwrap()
+                    .visible_bounds()
+                    .unwrap();
+                assert!(bounds.x >= 0. && bounds.x + bounds.width <= size.width);
+                assert!(bounds.y >= 0. && bounds.y + bounds.height <= size.height);
+            }
+            if title == Key::DeleteArchivedProject {
+                ui.tap_key(iced::keyboard::key::Named::Escape);
+            } else {
+                ui.click(Id::new("archive-delete-cancel")).unwrap();
+            }
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            assert!(app.archive_delete_target().is_none());
+            assert_eq!(app.windows.settings, Some(id));
+            let mut ui = render(&app);
+            ui.click(Id::new(action)).unwrap();
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            let _ = app.update(Message::ArchiveDelete(ArchiveDelete::Confirm(request)));
+            assert!(app.archive_delete_target().is_some());
+
+            let mut ui = render(&app);
+            ui.click(Id::new("archive-delete-confirm")).unwrap();
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            assert!(app.archive_delete_target().is_none());
+            assert!(render(&app).find(Id::new(action)).is_err());
+        }
+        assert!(app.workspace.spaces[0].archived_projects.is_empty());
+        assert!(app.workspace.archived_spaces.is_empty());
+        assert!(render(&app).find(app.i18n.text(Key::ArchiveEmpty)).is_ok());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep this file");
+
+        app.workspace
+            .create_space("Close Settings".into(), Vec::new());
+        assert!(app.workspace.archive_space(1));
+        let _ = app.update(Message::ArchiveDelete(ArchiveDelete::Request(
+            ArchivedEntry::Space(0),
+        )));
+        let (request, ..) = app.archive_delete_target().unwrap();
+        let _ = app.update(Message::Window(Event::Closed(id)));
+        let _ = app.update(Message::ArchiveDelete(ArchiveDelete::Confirm(request)));
+        assert_eq!(app.workspace.archived_spaces.len(), 1);
+    }
+}

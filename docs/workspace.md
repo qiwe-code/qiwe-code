@@ -196,6 +196,10 @@ folders and project settings. Select **Restore** in **Settings → Archive**. QI
 to its original space. Restore its space first if the space is archived. Restored projects retain
 their pins. Restoring an entry keeps the current project open when available.
 
+In **Settings → Archive**, choose **Delete** beside a project or space and confirm the deletion.
+Deleting an archived space removes its project entries from the archive as well. QIWE keeps all
+project folders on disk.
+
 Right-click empty space in the sidebar to switch between **Spaces** and **All projects**. The same
 menu offers **New space** and opens **Archive** in Settings.
 
@@ -249,12 +253,16 @@ A thin divider separates the workspace heading from its content. Another divider
 panel from the source preview. A full-height divider separates the spaces sidebar from the
 workspace. All dividers follow the current appearance.
 
-The file toolbar switches between **Project files** and **Uncommitted files**. Open **Dependencies**
-or **Problems** below **Pipelines** on the left toolbar. **Uncommitted files** includes staged,
-unstaged, and untracked files. Drag **Project files** and **Uncommitted files** to change their
-order. QIWE Code saves the order and opens the first panel after reordering, restarting, or
-selecting another project. **Project files** comes first by default. Missing deleted files open
+The top toolbar buttons open **Project files**, **Uncommitted files**, **Dependencies**, and
+**Problems**. **Uncommitted files** includes staged, unstaged, and untracked files. Drag **Project
+files** and **Uncommitted files** to change their order. QIWE saves the order and opens the first
+visible file tool at startup. **Project files** comes first by default. Missing deleted files open
 their previous committed contents.
+
+Right-click the vertical toolbar to choose its buttons. Check a tool to show its button. Clear the
+check to hide the button and close its open panel. The menu stays open as you make changes. Click
+outside the menu to close it. QIWE keeps **Project files** visible and saves your choices across
+projects and restarts.
 
 QIWE Code checks the opened directory and its immediate subdirectories for Git repositories. It does
 not scan deeper directories or follow child directory links. Linked worktrees are supported. Opening

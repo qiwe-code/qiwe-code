@@ -1,5 +1,8 @@
 use super::{App, Message as AppMessage, Navigation};
-use crate::{domain::workspace::ProjectSelection, infrastructure::workspace};
+use crate::{
+    domain::workspace::{ProjectSelection, Workspace},
+    infrastructure::workspace,
+};
 use iced::{Task, widget::operation};
 use std::{path::PathBuf, time::Instant};
 
@@ -75,7 +78,78 @@ pub(crate) enum Message {
     Cancel,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ArchivedEntry {
+    Space(usize),
+    Project(usize, PathBuf),
+}
+
+impl ArchivedEntry {
+    fn name<'a>(&self, workspace: &'a Workspace) -> Option<&'a str> {
+        match self {
+            Self::Space(index) => Some(&workspace.archived_spaces.get(*index)?.name),
+            Self::Project(index, path) => workspace
+                .spaces
+                .get(*index)?
+                .archived_projects
+                .iter()
+                .find(|project| &project.directory == path)
+                .map(|project| project.name.as_str()),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum ArchiveDelete {
+    Request(ArchivedEntry),
+    Confirm(u64),
+    Cancel,
+}
+
 impl App {
+    pub(crate) fn archive_delete_target(&self) -> Option<(u64, &ArchivedEntry, &str)> {
+        let entry = self.archive_delete_confirmation.as_ref()?;
+        Some((
+            self.archive_delete_request,
+            entry,
+            entry.name(&self.workspace)?,
+        ))
+    }
+
+    pub(super) fn update_archive_delete(&mut self, event: ArchiveDelete) -> Task<AppMessage> {
+        match event {
+            ArchiveDelete::Request(entry)
+                if self.loaded
+                    && self.settings_tab == super::SettingsTab::Archive
+                    && self.archive_delete_target().is_none()
+                    && entry.name(&self.workspace).is_some() =>
+            {
+                self.archive_delete_request += 1;
+                self.archive_delete_confirmation = Some(entry);
+            }
+            ArchiveDelete::Confirm(request)
+                if self.settings_tab == super::SettingsTab::Archive
+                    && self.archive_delete_request == request =>
+            {
+                let Some(entry) = self.archive_delete_confirmation.take() else {
+                    return Task::none();
+                };
+                let deleted = match entry {
+                    ArchivedEntry::Space(index) => self.workspace.delete_archived_space(index),
+                    ArchivedEntry::Project(index, path) => {
+                        self.workspace.delete_archived_project(index, &path)
+                    }
+                };
+                if deleted {
+                    return self.save();
+                }
+            }
+            ArchiveDelete::Cancel => self.archive_delete_confirmation = None,
+            _ => {}
+        }
+        Task::none()
+    }
+
     pub(super) fn toggle_project_selection(&mut self, space: usize, path: PathBuf) {
         if !self
             .workspace
@@ -265,6 +339,7 @@ impl App {
             Message::RestoreSpace(index) if self.can_change_space_membership() => {
                 let previous = self.workspace.directory().cloned();
                 if self.workspace.restore_space(index) {
+                    self.archive_delete_confirmation = None;
                     return self.finish_membership_change(previous);
                 }
             }
@@ -349,6 +424,7 @@ impl App {
                     && self.space_draft.is_none() =>
             {
                 if self.workspace.move_space(from, to) {
+                    self.cancel_archived_project_deletion();
                     self.project_selection = None;
                     self.remap_space_indices(|index| {
                         Some(crate::domain::workspace::moved_index(index, from, to))
@@ -470,6 +546,7 @@ impl App {
         if !changed {
             return Task::none();
         }
+        self.cancel_archived_project_deletion();
         self.space_draft = None;
         self.space_delete_confirmation = None;
         self.space_request += 1;
@@ -477,6 +554,15 @@ impl App {
             (space != index).then(|| space - usize::from(space > index))
         });
         self.finish_membership_change(previous)
+    }
+
+    fn cancel_archived_project_deletion(&mut self) {
+        if matches!(
+            self.archive_delete_confirmation,
+            Some(ArchivedEntry::Project(..))
+        ) {
+            self.archive_delete_confirmation = None;
+        }
     }
 
     fn finish_membership_change(&mut self, previous: Option<PathBuf>) -> Task<AppMessage> {

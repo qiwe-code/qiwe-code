@@ -690,11 +690,12 @@ run. See [workspace behavior](workspace.md) for feature limits and provider auth
 
 ### Project package management
 
-An installed language package reads the project graph and prepares package-manager arguments. The
-dependency panel binds a review to its workspace member. The process layer compares the reviewed
-files, runs the confirmed command, and returns actual changes. The panel reloads its graph after
-completion. Yarn source requests verify the lockfile checksum and extract to a profile-local,
-read-only cache.
+An installed language package reads the resolved project graph and prepares package-manager
+arguments. QIWE can read declared dependencies directly from local manifests when a package reader
+is unavailable. The dependency panel binds a review to its workspace member. The process layer
+compares the reviewed files, runs the confirmed command, and returns actual changes. The panel
+reloads its graph after completion. Yarn source requests verify the lockfile checksum and extract to
+a profile-local, read-only cache.
 
 ### Editable text buffers
 

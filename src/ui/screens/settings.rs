@@ -562,6 +562,9 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
     } else {
         base
     };
+    if selected == SettingsTab::Archive {
+        return archive::overlay(app, base);
+    }
     if selected == SettingsTab::Store && !app.store.pending.is_empty() {
         return crate::ui::store::review(app, base);
     }

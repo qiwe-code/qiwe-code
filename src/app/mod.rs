@@ -34,6 +34,7 @@ pub(crate) mod spaces;
 pub(crate) mod tabs;
 pub(crate) mod text_search;
 pub(crate) mod themes;
+pub(crate) mod toolbar;
 pub(crate) mod updates;
 pub(crate) mod windows;
 
@@ -295,7 +296,10 @@ pub(crate) struct App {
     pub auth_dialog: Option<auth::Dialog>,
     pub space_draft: Option<spaces::Draft>,
     pub space_delete_confirmation: Option<usize>,
+    archive_delete_confirmation: Option<spaces::ArchivedEntry>,
+    archive_delete_request: u64,
     pub spaces_sidebar_menu: Option<iced::Point>,
+    pub toolbar_menu: Option<iced::Point>,
     pub project_add: Option<project_add::Draft>,
     pub line_navigation: Option<line_navigation::Dialog>,
     pub search_everywhere: search_everywhere::State,
@@ -376,6 +380,7 @@ pub(crate) enum Message {
     SelectSettingsTab(SettingsTab),
     Module(modules::Event),
     Space(spaces::Message),
+    ArchiveDelete(spaces::ArchiveDelete),
     ProjectAdd(project_add::Message),
     Git(git_actions::Message),
     BranchSelection(branch_selection::Event),
@@ -415,6 +420,7 @@ pub(crate) enum Message {
     },
     LoadMoreHistory,
     ToggleFolder(PathBuf),
+    Toolbar(toolbar::Event),
     SelectFilePanel(FilePanel),
     ToggleFilePanel(FilePanel),
     ToggleSpacesSidebar,
@@ -599,7 +605,10 @@ impl App {
             auth_dialog: None,
             space_draft: None,
             space_delete_confirmation: None,
+            archive_delete_confirmation: None,
+            archive_delete_request: 0,
             spaces_sidebar_menu: None,
+            toolbar_menu: None,
             project_add: None,
             line_navigation: None,
             search_everywhere: search_everywhere::State::default(),
@@ -734,6 +743,7 @@ impl App {
         if matches!(message, Message::SelectProject(..) | Message::Navigate(_)) {
             self.header_projects = None;
             self.spaces_sidebar_menu = None;
+            self.toolbar_menu = None;
         }
         if self.protect_editor(&message) {
             return self.flush_editor();
@@ -1155,6 +1165,7 @@ impl App {
             #[cfg(target_os = "windows")]
             Message::MenuAbout if !self.modules.deployment.has_dialog() => {
                 self.shortcuts = shortcuts::State::default();
+                self.archive_delete_confirmation = None;
                 self.settings_tab = SettingsTab::About;
                 return self.update(Message::Navigate(Navigation::Settings));
             }
@@ -1189,6 +1200,12 @@ impl App {
             Message::WindowShortcut(id, message) => {
                 if self.windows.is_secondary(id) {
                     return match *message {
+                        Message::DismissDialog
+                            if self.windows.settings == Some(id)
+                                && self.archive_delete_target().is_some() =>
+                        {
+                            self.update_archive_delete(spaces::ArchiveDelete::Cancel)
+                        }
                         Message::DismissDialog if self.editor.pending.is_some() => {
                             self.update_editor(editor::Event::Cancel)
                         }
@@ -1334,6 +1351,7 @@ impl App {
                 return self.refresh_pipeline_overviews(false);
             }
             Message::SelectSettingsTab(tab) => {
+                self.archive_delete_confirmation = None;
                 if tab == SettingsTab::LanguageServers {
                     self.language_server_settings.query.clear();
                     self.language_server_settings.custom_only = false;
@@ -1364,12 +1382,13 @@ impl App {
             Message::Shortcut(event) => return self.update_shortcuts(event),
             Message::Module(event) => return self.update_module(event),
             Message::Space(message) => return self.update_space(message),
+            Message::ArchiveDelete(event) => return self.update_archive_delete(event),
             Message::ProjectAdd(message) => return self.update_project_add(message),
             Message::DismissDialog => {
                 if self.space_delete_confirmation.is_some() {
                     return self.update_space(spaces::Message::CancelDelete);
                 }
-                if self.spaces_sidebar_menu.take().is_some() {
+                if self.toolbar_menu.take().is_some() || self.spaces_sidebar_menu.take().is_some() {
                     return Task::none();
                 }
                 if self.editor.documentation.take().is_some() {
@@ -1492,6 +1511,7 @@ impl App {
             }
             Message::Dependencies(event) => return self.update_dependencies(event),
             Message::RefreshGitRepositories => return self.refresh_git_repositories(),
+            Message::Toolbar(event) => return self.update_toolbar(event),
             Message::SelectFilePanel(panel) => {
                 self.file_panel = panel;
                 self.file_panel_visible = true;
@@ -1534,15 +1554,16 @@ impl App {
                 }
             }
             Message::MoveFilePanel(from, to) => {
-                let panels = &mut self.workspace.preferences.file_panels;
+                let preferences = &mut self.workspace.preferences;
                 if from != to
                     && [from, to].into_iter().all(|index| {
-                        panels
-                            .get(index)
-                            .is_some_and(|panel| panel.is_reorderable())
+                        preferences.file_panels.get(index).is_some_and(|panel| {
+                            panel.is_reorderable()
+                                && preferences.toolbar_item_visible(panel.toolbar_key())
+                        })
                     })
                 {
-                    panels.swap(from, to);
+                    preferences.file_panels.swap(from, to);
                     self.file_panel = self.workspace.preferences.first_file_panel();
                     self.file_panel_visible = true;
                     return self.save();
@@ -2459,6 +2480,7 @@ impl App {
         self.disconnecting = false;
         self.generation += 1;
         if !same_project {
+            self.toolbar_menu = None;
             let has_cluster_shells = self
                 .modules
                 .terminal
@@ -2485,7 +2507,9 @@ impl App {
             self.modules.docker.reset();
             self.modules.pipelines.query.clear();
             self.modules.pipelines.job_query.clear();
-            self.file_panel = self.workspace.preferences.first_file_panel();
+            if !self.file_panel_visible || self.file_panel != FilePanel::Dependencies {
+                self.file_panel = self.workspace.preferences.first_file_panel();
+            }
             self.file_panel_visible = true;
             self.collapsed_worktree_folders.clear();
             self.reset_jobs();

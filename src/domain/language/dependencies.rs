@@ -127,7 +127,39 @@ pub(crate) struct Target {
     pub character: u32,
 }
 
+impl Package {
+    pub(crate) fn declared(name: String, version: String, origin: Origin) -> Self {
+        Self {
+            name,
+            version,
+            installed: None,
+            installed_version: None,
+            platform_status: None,
+            interpreter: None,
+            source_kind: None,
+            origin,
+            manifest: None,
+            source_roots: Vec::new(),
+            source: None,
+            build_targets: Vec::new(),
+            active_features: None,
+            archive: None,
+            locked: None,
+            dependencies: Vec::new(),
+        }
+    }
+}
+
 impl Graph {
+    pub(crate) fn declared() -> Self {
+        Self {
+            schema: 1,
+            manages_dependencies: false,
+            members: Vec::new(),
+            packages: BTreeMap::new(),
+        }
+    }
+
     pub(crate) fn read(bytes: &[u8]) -> Option<Self> {
         let graph: Self = serde_json::from_slice(bytes).ok()?;
         (graph.schema == 1

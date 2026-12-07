@@ -5071,12 +5071,39 @@
         "id": "dependencies-and-problems-toolbar",
         "category": "changed",
         "text": {
-          "en": "Dependencies and Problems appear below Pipelines on the left toolbar.",
-          "ru": "Кнопки Dependencies и Problems теперь находятся под Pipelines на левой панели.",
-          "es": "Dependencias y Problemas aparecen debajo de Pipelines en la barra izquierda."
+          "en": "Dependencies and Problems appear under Uncommitted files. Right-click the toolbar to choose which buttons appear.",
+          "ru": "Зависимости и проблемы находятся под незакоммиченными файлами. Чтобы выбрать кнопки, нажмите правой кнопкой на панели инструментов.",
+          "es": "Dependencias y Problemas aparecen debajo de Archivos sin confirmar. Haz clic derecho en la barra para elegir los botones visibles."
         },
         "sources": [
-          "src/ui/screens/workspace.rs"
+          "src/ui/screens/workspace/toolbar.rs"
+        ]
+      },
+      {
+        "id": "archive-entry-deletion",
+        "category": "added",
+        "text": {
+          "en": "Delete archived projects and spaces from Settings after confirmation. Project folders stay on disk.",
+          "ru": "Удаляйте архивные проекты и пространства из настроек после подтверждения. Папки проектов остаются на диске.",
+          "es": "Elimina proyectos y espacios archivados desde Ajustes después de confirmar. Las carpetas permanecen en el disco."
+        },
+        "sources": [
+          "src/ui/screens/settings/archive.rs",
+          "src/domain/workspace.rs"
+        ]
+      },
+      {
+        "id": "dependency-panel-local-manifests",
+        "category": "changed",
+        "text": {
+          "en": "Dependencies reads local manifests for Rust, Go, PHP, JavaScript, TypeScript, and Python. The panel follows project switches. Package rows show versions beside names.",
+          "ru": "Панель зависимостей читает локальные манифесты Rust, Go, PHP, JavaScript, TypeScript и Python. Панель обновляется при смене проекта. Версии отображаются рядом с названиями пакетов.",
+          "es": "Dependencias lee manifiestos locales de Rust, Go, PHP, JavaScript, TypeScript y Python. El panel sigue el proyecto activo. Las versiones aparecen junto a los nombres."
+        },
+        "sources": [
+          "src/infrastructure/language_server/dependencies/manifest/mod.rs",
+          "src/app/dependencies.rs",
+          "src/ui/screens/dependencies.rs"
         ]
       },
       {

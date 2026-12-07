@@ -153,6 +153,8 @@ pub(crate) struct Preferences {
     pub collapse_unchanged: bool,
     pub diff_view: DiffView,
     pub file_panels: Vec<FilePanel>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_toolbar_items: BTreeSet<String>,
     pub file_panel_width: f32,
     pub registries: Vec<super::images::Registry>,
     pub disabled_modules: BTreeSet<String>,
@@ -221,8 +223,12 @@ impl Preferences {
         self.file_panels
             .iter()
             .copied()
-            .find(|panel| panel.is_reorderable())
+            .find(|panel| panel.is_reorderable() && self.toolbar_item_visible(panel.toolbar_key()))
             .unwrap_or(FilePanel::Project)
+    }
+
+    pub(crate) fn toolbar_item_visible(&self, key: Option<&str>) -> bool {
+        key.is_none_or(|key| !self.hidden_toolbar_items.contains(key))
     }
 
     pub(crate) const DEFAULT_FILE_PANEL_WIDTH: f32 = 280.;
@@ -246,6 +252,15 @@ pub(crate) enum FilePanel {
 }
 
 impl FilePanel {
+    pub(crate) fn toolbar_key(self) -> Option<&'static str> {
+        match self {
+            Self::Project => None,
+            Self::Changes => Some("changes"),
+            Self::Dependencies => Some("dependencies"),
+            Self::Problems => Some("problems"),
+        }
+    }
+
     pub(crate) fn is_reorderable(self) -> bool {
         matches!(self, Self::Project | Self::Changes)
     }
@@ -304,6 +319,7 @@ impl Default for Preferences {
                 FilePanel::Dependencies,
                 FilePanel::Problems,
             ],
+            hidden_toolbar_items: BTreeSet::new(),
             file_panel_width: Self::DEFAULT_FILE_PANEL_WIDTH,
             registries: vec![Default::default()],
             disabled_modules: BTreeSet::new(),
@@ -640,6 +656,28 @@ impl Workspace {
         };
         space.projects.push(project);
         self.normalize();
+        true
+    }
+
+    pub(crate) fn delete_archived_space(&mut self, index: usize) -> bool {
+        if index >= self.archived_spaces.len() {
+            return false;
+        }
+        self.archived_spaces.remove(index);
+        self.prune_project_tabs();
+        true
+    }
+
+    pub(crate) fn delete_archived_project(&mut self, space: usize, path: &Path) -> bool {
+        if self
+            .spaces
+            .get_mut(space)
+            .and_then(|space| space.take_archived_project(path))
+            .is_none()
+        {
+            return false;
+        }
+        self.prune_project_tabs();
         true
     }
 

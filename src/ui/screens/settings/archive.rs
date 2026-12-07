@@ -1,14 +1,17 @@
-//! List archived spaces and projects and restore them to the Spaces sidebar.
+//! List archived spaces and projects and offer restoration or confirmed deletion.
 
 use super::group_heading;
 use crate::{
-    app::{App, Message, spaces},
+    app::{
+        App, Message,
+        spaces::{self, ArchiveDelete, ArchivedEntry},
+    },
     i18n::Key,
-    ui::{ellipsis, theme},
+    ui::{ellipsis, modal, theme},
 };
 use theme::iced::{
     Alignment, Element, Length,
-    widget::{column, container, row, text},
+    widget::{column, container, row, space, stack, text},
 };
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
@@ -20,8 +23,9 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
                 app,
                 &space.name,
                 None,
-                format!("restore-space-{index}"),
+                format!("space-{index}"),
                 spaces::Message::RestoreSpace(index),
+                ArchivedEntry::Space(index),
             ));
         }
         content = content.push(entries);
@@ -39,8 +43,9 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
                     app,
                     &project.name,
                     Some(&space.name),
-                    format!("restore-project-{index}-{project_index}"),
+                    format!("project-{index}-{project_index}"),
                     spaces::Message::RestoreProject(index, project.directory.clone()),
+                    ArchivedEntry::Project(index, project.directory.clone()),
                 ));
             }
         }
@@ -64,6 +69,7 @@ fn entry<'a>(
     space: Option<&str>,
     id: String,
     restore: spaces::Message,
+    target: ArchivedEntry,
 ) -> Element<'a, Message> {
     let mut label = column![ellipsis::text(title.to_owned(), 14.)]
         .spacing(4)
@@ -78,7 +84,12 @@ fn entry<'a>(
                 theme::text_button(app.i18n.text(Key::RestoreArchived))
                     .on_press(Message::Space(restore)),
             )
-            .id(id),
+            .id(format!("restore-{id}")),
+            container(
+                theme::text_button(app.i18n.text(Key::DeleteArchived))
+                    .on_press(Message::ArchiveDelete(ArchiveDelete::Request(target))),
+            )
+            .id(format!("delete-archived-{id}")),
         ]
         .spacing(12)
         .align_y(Alignment::Center),
@@ -86,4 +97,50 @@ fn entry<'a>(
     .padding([8, 12])
     .style(theme::tooltip)
     .into()
+}
+
+pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    let layers = stack![base];
+    let Some((request, target, name)) = app.archive_delete_target() else {
+        return layers.into();
+    };
+    let (title, prompt) = match target {
+        ArchivedEntry::Space(_) => (Key::DeleteArchivedSpace, Key::DeleteArchivedSpacePrompt),
+        ArchivedEntry::Project(..) => {
+            (Key::DeleteArchivedProject, Key::DeleteArchivedProjectPrompt)
+        }
+    };
+    let cancel = Message::ArchiveDelete(ArchiveDelete::Cancel);
+    let content = modal::content(app.i18n.text(title))
+        .push(ellipsis::text_with_font(name, 16., theme::semibold()))
+        .push(
+            text(app.i18n.text(prompt))
+                .size(14)
+                .style(theme::MUTED.text()),
+        )
+        .push(
+            modal::actions()
+                .push(
+                    container(
+                        theme::text_button(app.i18n.text(Key::Cancel)).on_press(cancel.clone()),
+                    )
+                    .id("archive-delete-cancel"),
+                )
+                .push(
+                    container(
+                        theme::text_button(app.i18n.text(Key::DeleteArchived))
+                            .style(theme::danger)
+                            .on_press(Message::ArchiveDelete(ArchiveDelete::Confirm(request))),
+                    )
+                    .id("archive-delete-confirm"),
+                ),
+        );
+    layers
+        .push(modal::overlay(
+            space().width(Length::Fill).height(Length::Fill).into(),
+            content.into(),
+            440.,
+            cancel,
+        ))
+        .into()
 }

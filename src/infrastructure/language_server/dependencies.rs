@@ -1,6 +1,9 @@
-//! Run a signed package's project reader from the nearest matching local manifest.
+//! Read dependency graphs from signed adapters or local project manifests.
 
 pub(crate) mod management;
+mod manifest;
+
+pub(crate) use manifest::is_input;
 
 use super::routing::Installed;
 use crate::{
@@ -24,7 +27,8 @@ pub(crate) struct Reader {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Model {
-    pub reader: Reader,
+    pub reader: Option<Reader>,
+    pub fallback_manifest: Option<PathBuf>,
     pub graph: Arc<Graph>,
 }
 
@@ -43,6 +47,25 @@ pub(crate) async fn read(
             .filter(|p| p.starts_with(root))
             .unwrap_or(root)
     };
+    let fallback = {
+        let root = root.to_owned();
+        let start = start.to_owned();
+        let file = file.to_owned();
+        tokio::task::spawn_blocking(move || manifest::find(&root, &start, &file))
+            .await
+            .map_err(|_| Failure::Read)?
+    };
+    if let (Some(manifest), Some(cache)) = (&fallback, &cached)
+        && cache.fallback_manifest.as_ref() == Some(&manifest.path)
+    {
+        return Ok(cached);
+    }
+    let start = fallback
+        .as_ref()
+        .and_then(|manifest| manifest.path.parent())
+        .filter(|_| file == root)
+        .unwrap_or(start);
+    let manifest = fallback.as_ref();
     let routes: Vec<_> = packs
         .iter()
         .filter(|pack| pack.enabled)
@@ -57,6 +80,12 @@ pub(crate) async fn read(
                         .file_name()
                         .and_then(|n| n.to_str())
                         .is_some_and(|n| names.contains(&n));
+                if let Some(manifest) = manifest
+                    && manifest.ecosystem.adapter() != adapter
+                    && (manifest.preferred(file) || !preferred)
+                {
+                    return None;
+                }
                 Some((preferred, names, adapter, pack, &route.server))
             })
         })
@@ -112,14 +141,40 @@ pub(crate) async fn read(
             }
         }
     }
-    let Some(reader) = selected else {
-        return Ok(None);
-    };
-    if let Some(cached) = cached
-        && cached.reader == reader
-    {
-        return Ok(Some(cached));
+    let mut error = None;
+    if let Some(reader) = selected {
+        if let Some(cache) = &cached
+            && cache.reader.as_ref() == Some(&reader)
+        {
+            return Ok(cached);
+        }
+        match read_adapter(root, &reader).await {
+            Ok(graph) => {
+                return Ok(Some(Model {
+                    reader: Some(reader),
+                    fallback_manifest: None,
+                    graph: Arc::new(graph),
+                }));
+            }
+            Err(err) => error = Some(err),
+        }
     }
+    if let Some(manifest) = fallback {
+        let root = root.to_owned();
+        let path = manifest.path.clone();
+        let graph = tokio::task::spawn_blocking(move || manifest::graph(&root, manifest))
+            .await
+            .map_err(|_| Failure::Read)??;
+        return Ok(Some(Model {
+            reader: None,
+            fallback_manifest: Some(path),
+            graph: Arc::new(graph),
+        }));
+    }
+    error.map_or(Ok(None), Err)
+}
+
+async fn read_adapter(root: &Path, reader: &Reader) -> Result<Graph, Failure> {
     if !reader.executable.is_absolute() {
         return Err(Failure::MissingTool);
     }
@@ -150,11 +205,7 @@ pub(crate) async fn read(
     )
     .await?;
     Graph::read(&bytes)
-        .map(|graph| Model {
-            reader,
-            graph: Arc::new(graph),
-        })
-        .map(Some)
+        .filter(|graph| !graph.members.is_empty())
         .ok_or(Failure::Read)
 }
 

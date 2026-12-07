@@ -36,10 +36,11 @@ build scripts. Each target shows its Rust edition and required features. Resolve
 their active features. Change **Cargo features** in the project's language server settings to
 refresh the selection.
 
-Open **Dependencies** below **Pipelines** on the left toolbar. The shortcut is
+Open **Dependencies** below **Uncommitted files** at the top of the left toolbar. The shortcut is
 Command+Option+Shift+D on macOS and Ctrl+Alt+Shift+D on Windows and Linux. Choose a workspace member
 to see its direct dependencies. Select a package to inspect its version, consumers, and a path from
-the selected member. Use the search field to find a reachable package by name or version.
+the selected member. Package rows show versions beside names. Each section shows its dependency
+count. Use the search field to find a reachable package by name or version.
 
 Use **Show package for symbol** in the editor to inspect an imported symbol's package. Its default
 shortcut is Command+Option+P on macOS and Ctrl+Alt+P on Windows and Linux. The editor asks the
@@ -47,11 +48,21 @@ language server for the declaration in the current document. When several packag
 returned declarations, choose one in the sidebar. **Open source** opens the installed package. Use
 **Back** to restore the caller's cursor.
 
-Install the official Rust, Go, PHP, or TypeScript package for the corresponding project. The
-TypeScript package also serves JavaScript. The sidebar reads local package information. Cargo and Go
-require their project toolchains. Composer uses the project lockfile and installation metadata. npm
-uses the package lock and consumer-specific package directories. The sidebar marks missing installed
-sources and shows differences between recorded and installed versions where available.
+QIWE can read local dependency declarations for Rust, Go, PHP, JavaScript, TypeScript, and Python.
+Open the panel before opening a file to inspect the project. In a mixed repository, open a source
+file or manifest to inspect its language's dependencies. An open Dependencies panel follows project
+switches.
+
+QIWE reads Cargo manifests, Go modules, Composer manifests, and Node package manifests. Python
+support reads `pyproject.toml`, `Pipfile`, and requirements files. QIWE shows versions from local
+lockfiles or installed packages when it can identify a version. The panel labels this view as
+declared dependencies.
+
+Install an official Rust, Go, PHP, or TypeScript package to inspect the resolved dependency graph
+and use supported package management actions. The TypeScript package also serves JavaScript. Cargo
+and Go use their project toolchains. Composer reads the project lockfile and installation metadata.
+The resolved view marks missing sources and differences between recorded and installed versions when
+available.
 
 The Rust profile locates standard library sources supplied by the selected toolchain's `rust-src`
 component. The Go profile lists imported standard packages from the active build. The Composer

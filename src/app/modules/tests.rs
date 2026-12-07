@@ -165,12 +165,13 @@ fn bottom_toolbar_buttons_stay_in_place_when_opening_switching_and_closing_panel
         .into(),
     );
     let buttons = [
+        "file-panel-changes",
+        "file-panel-dependencies",
+        "file-panel-problems",
         "nav-terminal",
         "nav-docker",
         "nav-git",
         "nav-pipelines",
-        "file-panel-dependencies",
-        "file-panel-problems",
     ];
     let mut closed_bounds = None;
     for (button, module, opened) in [
@@ -197,7 +198,7 @@ fn bottom_toolbar_buttons_stay_in_place_when_opening_switching_and_closing_panel
                 .unwrap()
         });
         assert_eq!(&bounds, closed_bounds.get_or_insert(bounds));
-        let terminal = bounds[0];
+        let changes = bounds[0];
         for pair in bounds.windows(2) {
             assert_eq!(pair[0].x, pair[1].x);
             assert!(pair[0].y + pair[0].height <= pair[1].y);
@@ -212,8 +213,8 @@ fn bottom_toolbar_buttons_stay_in_place_when_opening_switching_and_closing_panel
             .unwrap()
             .visible_bounds()
             .unwrap();
-        assert_eq!(files.x, terminal.x);
-        assert!(files.y + files.height <= terminal.y);
+        assert_eq!(files.x, changes.x);
+        assert!(files.y + files.height <= changes.y);
         let last = bounds.last().unwrap();
         assert!(
             (rail.y + rail.height - last.y - last.height - crate::ui::theme::FILE_PANEL_TOOL_INSET)
@@ -1171,4 +1172,93 @@ async fn live_docker_terminal_opens_the_named_container_and_reads_its_hostname()
         screen.contains(&id[..12]),
         "Container hostname missing from {screen:?}"
     );
+}
+
+#[test]
+fn toolbar_context_menu_can_hide_and_restore_buttons_before_dismissal() {
+    use crate::domain::workspace::{FilePanel, Workspace};
+    use iced::{Event as Input, Point, mouse, widget::Id};
+
+    fn render(app: &App) -> iced_test::Simulator<'_, Message, crate::ui::theme::Theme> {
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 760.), app.view())
+    }
+    fn click(app: &mut App, name: &'static str) {
+        let mut ui = render(app);
+        ui.click(Id::new(name)).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+    }
+
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.loaded = true;
+        app.save_blocked = true;
+        app.i18n = Rc::new(I18n::new(language));
+        let _ = app.update(Message::ToggleFilePanel(FilePanel::Dependencies));
+        let _ = app.update_module(Event::Toggle(ModuleId::Git));
+        let mut ui = render(&app);
+        let toolbar = ui
+            .find(Id::new("workspace-toolbar"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        ui.point_at(toolbar.center());
+        ui.simulate([Input::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Right,
+        ))]);
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        let menu = app
+            .toolbar_menu
+            .expect("right-click opens the toolbar menu");
+        let mut ui = render(&app);
+        assert!(ui.find(Id::new("toolbar-toggle-project")).is_err());
+        assert!(ui.find(Id::new("toolbar-toggle-pipelines")).is_err());
+        assert!(ui.find(Id::new("toolbar-toggle-changes")).is_ok());
+        assert!(ui.find(Id::new("toolbar-toggle-problems")).is_ok());
+        assert!(ui.find(Id::new("toolbar-toggle-terminal")).is_ok());
+        assert!(ui.find(Id::new("toolbar-toggle-docker")).is_ok());
+        assert!(ui.find(Id::new("toolbar-checked-dependencies")).is_ok());
+        drop(ui);
+
+        click(&mut app, "toolbar-toggle-dependencies");
+        click(&mut app, "toolbar-toggle-git");
+        assert_eq!(app.toolbar_menu, Some(menu));
+        assert!(!app.file_panel_visible);
+        assert!(!app.module_open(ModuleId::Git));
+        assert!(app.module_enabled(ModuleId::Git));
+        let mut ui = render(&app);
+        assert!(ui.find(Id::new("file-panel-project")).is_ok());
+        assert!(ui.find(Id::new("file-panel-dependencies")).is_err());
+        assert!(ui.find(Id::new("nav-git")).is_err());
+        assert!(ui.find(Id::new("toolbar-checked-dependencies")).is_err());
+        drop(ui);
+
+        click(&mut app, "toolbar-toggle-dependencies");
+        assert_eq!(app.toolbar_menu, Some(menu));
+        assert!(!app.file_panel_visible);
+        let mut ui = render(&app);
+        assert!(ui.find(Id::new("file-panel-dependencies")).is_ok());
+        assert!(ui.find(Id::new("toolbar-checked-dependencies")).is_ok());
+        ui.point_at(Point::new(1040., 650.));
+        ui.simulate(iced_test::simulator::click());
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert!(app.toolbar_menu.is_none());
+
+        let mut reopened: Workspace =
+            serde_json::from_value(serde_json::to_value(&app.workspace).unwrap()).unwrap();
+        reopened.normalize();
+        let mut next = super::tests::app();
+        let _ = next.update(Message::Loaded(Ok((reopened, None))));
+        assert!(render(&next).find(Id::new("nav-git")).is_err());
+        assert!(
+            render(&next)
+                .find(Id::new("file-panel-dependencies"))
+                .is_ok()
+        );
+    }
 }

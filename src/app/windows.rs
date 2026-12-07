@@ -329,6 +329,7 @@ impl App {
             }
             Event::Closed(id) if self.windows.settings == Some(id) => {
                 self.windows.settings = None;
+                self.archive_delete_confirmation = None;
                 self.window_zoom_preview = None;
                 self.shortcuts = super::shortcuts::State::default();
             }
