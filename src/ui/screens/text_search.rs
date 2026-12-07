@@ -18,6 +18,9 @@ use std::path::Path;
 
 pub(crate) const RESULTS_ID: &str = "project-search-results";
 pub(crate) const RESULT_HEIGHT: f32 = 27.;
+pub(crate) const PREVIEW_ID: &str = "project-search-preview";
+pub(crate) const PREVIEW_LINE_HEIGHT: f32 = 19.;
+pub(crate) const PREVIEW_VISIBLE_ROWS: usize = 5;
 fn message(event: Event) -> Message {
     Message::TextSearch(event)
 }
@@ -295,10 +298,10 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
 
     let mut popup = column![heading, controls(app, search, true), filters].spacing(8);
     if !search.busy && search.error.is_none() {
-        if let Some(hit) = search.results.hits.get(search.selected) {
+        if !search.results.hits.is_empty() {
             popup = popup.push(results(app, search));
             if let Some(preview) = &search.preview {
-                popup = popup.push(preview_view(app, preview, &search.root, hit));
+                popup = popup.push(preview_view(app, preview, &search.root));
             }
             let mut actions = modal::actions();
             if !app.text_search.pinned {
@@ -357,12 +360,14 @@ fn results<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
                     container(colored_source(app, snippet, 18.))
                         .width(Length::FillPortion(3))
                         .clip(true),
-                    container(ellipsis::text(location(&search.root, hit), 12.))
-                        .width(Length::FillPortion(2))
-                        .style(
-                            |theme| container::Style::default().color(theme::MUTED.resolve(theme))
-                        )
+                    container(ellipsis::text(
+                        location(&search.root, &hit.path, hit.found.line),
+                        12.
+                    ))
+                    .width(Length::FillPortion(2))
+                    .style(|theme| container::Style::default().color(theme::MUTED.resolve(theme)))
                 ]
+                .height(Length::Fill)
                 .align_y(iced::Alignment::Center)
                 .spacing(12),
             )
@@ -385,9 +390,7 @@ fn preview_view<'a>(
     app: &'a App,
     preview: &'a source::Preview,
     root: &Path,
-    hit: &crate::infrastructure::text_search::Hit,
 ) -> Element<'a, Message> {
-    const LINE_HEIGHT: f32 = 19.;
     let end = preview.first_line + preview.line_count;
     let gutter_width = (end.saturating_sub(1).ilog10() + 1) as f32 * 8.;
     let numbers = column((preview.first_line..end).map(|line| {
@@ -397,11 +400,11 @@ fn preview_view<'a>(
             ))
             .size(12)
             .width(gutter_width)
-            .height(LINE_HEIGHT)
+            .height(PREVIEW_LINE_HEIGHT)
             .align_x(iced::alignment::Horizontal::Right)
             .align_y(iced::alignment::Vertical::Center)
             .style(
-                if line == hit.found.line {
+                if line == preview.selected_line {
                     theme::TEXT
                 } else {
                     theme::MUTED
@@ -410,10 +413,14 @@ fn preview_view<'a>(
             )
             .into()
     }));
-    let source = row![numbers, colored_source(app, &preview.code, LINE_HEIGHT)].spacing(12);
+    let source = row![
+        numbers,
+        colored_source(app, &preview.code, PREVIEW_LINE_HEIGHT)
+    ]
+    .spacing(12);
     let header = row![
         icons::sized_icon(icons::Icon::Code, theme::MUTED, 15.),
-        ellipsis::text(location(root, hit), 12.),
+        ellipsis::text(location(root, &preview.path, preview.selected_line), 12.),
     ]
     .align_y(iced::Alignment::Center)
     .spacing(6);
@@ -425,9 +432,13 @@ fn preview_view<'a>(
             ..iced::widget::rule::default(theme.native())
         }),
         scrollable(container(source).padding([5, 8]))
-            .direction(scrollable::Direction::Horizontal(
-                scrollable::Scrollbar::default()
-            ))
+            .id(PREVIEW_ID)
+            .width(Length::Fill)
+            .height(PREVIEW_LINE_HEIGHT * PREVIEW_VISIBLE_ROWS as f32 + 10.)
+            .direction(scrollable::Direction::Both {
+                horizontal: scrollable::Scrollbar::default(),
+                vertical: scrollable::Scrollbar::default(),
+            })
             .style(theme::scroll)
     ])
     .width(Length::Fill)
@@ -435,9 +446,9 @@ fn preview_view<'a>(
     .into()
 }
 
-fn location(root: &Path, hit: &crate::infrastructure::text_search::Hit) -> String {
-    let path = hit.path.strip_prefix(root).unwrap_or(&hit.path);
-    format!("{}:{}", path.display(), hit.found.line)
+fn location(root: &Path, path: &Path, line: usize) -> String {
+    let path = path.strip_prefix(root).unwrap_or(path);
+    format!("{}:{line}", path.display())
 }
 
 fn colored_source<'a>(

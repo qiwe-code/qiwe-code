@@ -3553,7 +3553,12 @@ export function App() {
         excerpt.push(line);
     }
     search.preview = Some(std::sync::Arc::new(
-        crate::ui::screens::text_search::source::Preview::new(&hit.path, excerpt, &pattern),
+        crate::ui::screens::text_search::source::Preview::new(
+            hit.path.clone(),
+            hit.found.line,
+            excerpt,
+            &pattern,
+        ),
     ));
     capture(&app, "search-en", (1440., 920.));
     app.text_search.project = None;

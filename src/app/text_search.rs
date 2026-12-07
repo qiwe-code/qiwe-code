@@ -4,7 +4,9 @@ use crate::{
     domain::text_search::{self, Excerpt, Options},
     i18n::Key,
     infrastructure::text_search::{Request, Results},
-    ui::screens::text_search::{RESULT_HEIGHT, RESULTS_ID, source},
+    ui::screens::text_search::{
+        PREVIEW_ID, PREVIEW_LINE_HEIGHT, PREVIEW_VISIBLE_ROWS, RESULT_HEIGHT, RESULTS_ID, source,
+    },
 };
 use iced::{
     Task,
@@ -92,7 +94,7 @@ impl Search {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    Preview(u64, usize, Option<Arc<source::Preview>>),
+    Preview(u64, usize, CancellationToken, Option<Arc<source::Preview>>),
     Reveal(u64, u64, u8),
     Page(
         u64,
@@ -133,7 +135,9 @@ impl App {
     }
     pub(super) fn update_text_search(&mut self, event: Event) -> Task<Message> {
         match event {
-            Event::Preview(serial, index, value) if serial == self.text_search.serial => {
+            Event::Preview(serial, index, cancelled, value)
+                if serial == self.text_search.serial && !cancelled.is_cancelled() =>
+            {
                 if let Some(search) = self
                     .text_search
                     .project
@@ -141,6 +145,9 @@ impl App {
                     .filter(|search| search.selected == index)
                 {
                     search.preview = value;
+                    if let Some(preview) = &search.preview {
+                        return scroll_to_preview_match(preview);
+                    }
                 }
             }
             Event::Reveal(id, serial, attempts)
@@ -485,7 +492,6 @@ impl App {
         let Some(search) = &mut self.text_search.project else {
             return Task::none();
         };
-        search.preview = None;
         search.prepare_results();
         let Some(hit) = search.results.hits.get(search.selected) else {
             return Task::none();
@@ -508,6 +514,7 @@ impl App {
                 }
                 _ => None,
             });
+        let completion = cancelled.clone();
         let load = Task::perform(
             async move {
                 let from_disk = if buffer.is_none() {
@@ -538,13 +545,15 @@ impl App {
                         None => from_disk?,
                     };
                     (!excerpt.source.is_empty())
-                        .then(|| Arc::new(source::Preview::new(&path, excerpt, &pattern)))
+                        .then(|| Arc::new(source::Preview::new(path, line, excerpt, &pattern)))
                 })
                 .await
                 .ok()
                 .flatten()
             },
-            move |value| Message::TextSearch(Event::Preview(serial, index, value)),
+            move |value| {
+                Message::TextSearch(Event::Preview(serial, index, completion.clone(), value))
+            },
         );
         if reveal {
             let offset = index.saturating_sub(search.snippet_window.start + 2);
@@ -576,10 +585,10 @@ impl App {
         let serial = self.text_search.serial;
         if let Some(search) = self.search_mut(project) {
             search.error = None;
+            search.preview = None;
             if search.query.is_empty() {
                 search.busy = false;
                 search.results = Results::default();
-                search.preview = None;
                 search.snippet_window = 0..0;
                 return Task::none();
             }
@@ -761,6 +770,20 @@ impl App {
         }
         Task::none()
     }
+}
+
+fn scroll_to_preview_match(preview: &source::Preview) -> Task<Message> {
+    let offset = preview
+        .selected_line
+        .saturating_sub(preview.first_line + PREVIEW_VISIBLE_ROWS / 2)
+        .min(preview.line_count.saturating_sub(PREVIEW_VISIBLE_ROWS));
+    operation::scroll_to(
+        PREVIEW_ID,
+        operation::AbsoluteOffset {
+            x: 0.,
+            y: offset as f32 * PREVIEW_LINE_HEIGHT,
+        },
+    )
 }
 
 impl State {

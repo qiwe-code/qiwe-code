@@ -49,7 +49,7 @@ fn preview_keeps_line_numbers_out_of_source_highlights() {
     excerpt.push("let value = 42;");
     excerpt.push("    // comment");
     let pattern = text_search::compile("42", &text_search::Options::default()).unwrap();
-    let preview = Preview::new(Path::new("source.rs"), excerpt, &pattern);
+    let preview = Preview::new(PathBuf::from("source.rs"), 41, excerpt, &pattern);
     assert_eq!((preview.first_line, preview.line_count), (41, 2));
     let value: String = preview
         .code

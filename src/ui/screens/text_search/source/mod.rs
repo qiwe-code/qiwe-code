@@ -4,7 +4,10 @@ use crate::{
     domain::text_search::{Excerpt, Match},
     ui::{code, theme::Tone},
 };
-use std::{ops::Range, path::Path};
+use std::{
+    ops::Range,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug)]
 pub(crate) struct Snippet {
@@ -42,19 +45,29 @@ impl Snippet {
 
 #[derive(Debug)]
 pub(crate) struct Preview {
+    pub path: PathBuf,
+    pub selected_line: usize,
     pub first_line: usize,
     pub line_count: usize,
     pub code: Snippet,
 }
 
 impl Preview {
-    pub(crate) fn new(path: &Path, excerpt: Excerpt, pattern: &regex::Regex) -> Self {
+    pub(crate) fn new(
+        path: PathBuf,
+        selected_line: usize,
+        excerpt: Excerpt,
+        pattern: &regex::Regex,
+    ) -> Self {
         let source = excerpt.source.strip_suffix('\n').unwrap_or(&excerpt.source);
+        let colors = code::snippets::colored_line(&code::syntax_for(&path), source);
         Self {
+            path,
+            selected_line,
             first_line: excerpt.first_line,
             line_count: source.split('\n').count(),
             code: Snippet {
-                colors: code::snippets::colored_line(&code::syntax_for(path), source),
+                colors,
                 matches: pattern
                     .find_iter(source)
                     .filter(|found| !found.is_empty())

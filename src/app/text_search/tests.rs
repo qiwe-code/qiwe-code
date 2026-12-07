@@ -202,7 +202,7 @@ fn clicking_the_selected_result_keeps_its_preview() {
     let pattern = text_search::compile("кот", &Options::default()).unwrap();
     let mut excerpt = Excerpt::new(0);
     excerpt.push("кот кот");
-    let preview = Arc::new(source::Preview::new(&path, excerpt, &pattern));
+    let preview = Arc::new(source::Preview::new(path.clone(), 1, excerpt, &pattern));
     let search = app.text_search.project.as_mut().unwrap();
     search.query = "кот".into();
     search.results.hits = text_search::matches("кот кот", &pattern, 10)
@@ -219,4 +219,89 @@ fn clicking_the_selected_result_keeps_its_preview() {
     let search = app.text_search.project.as_ref().unwrap();
     assert_eq!(search.selected, 0);
     assert!(Arc::ptr_eq(search.preview.as_ref().unwrap(), &preview));
+}
+
+#[test]
+fn preview_stays_in_place_when_a_different_result_loads() {
+    use crate::infrastructure::text_search::Hit;
+    use crate::ui::screens::text_search::PREVIEW_ID;
+
+    let mut app = editor_app(Language::English);
+    let _ = app.update_text_search(Event::Open(true));
+    let pattern = text_search::compile("word", &Options::default()).unwrap();
+    let paths = [
+        PathBuf::from("project/first.rs"),
+        PathBuf::from("project/second.rs"),
+    ];
+    let search = app.text_search.project.as_mut().unwrap();
+    search.query = "word".into();
+    let found = text_search::matches("word", &pattern, 1).remove(0);
+    search.results.hits = paths
+        .iter()
+        .map(|path| Hit {
+            path: path.clone(),
+            found: found.clone(),
+        })
+        .collect();
+    search.prepare_results();
+
+    let preview = |path: PathBuf, rows: usize| {
+        let mut excerpt = Excerpt::new(0);
+        for _ in 0..rows {
+            excerpt.push("word");
+        }
+        Arc::new(source::Preview::new(path, 1, excerpt, &pattern))
+    };
+    let bounds = |app: &App| {
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view())
+            .find(iced::widget::Id::from(PREVIEW_ID))
+            .unwrap()
+            .visible_bounds()
+            .unwrap()
+    };
+    let serial = app.text_search.serial;
+    let _ = app.update_text_search(Event::Preview(
+        serial,
+        0,
+        CancellationToken::new(),
+        Some(preview(paths[0].clone(), 1)),
+    ));
+    let initial = bounds(&app);
+    let _ = app.update_text_search(Event::Select(1));
+    assert_eq!(bounds(&app), initial);
+    assert_eq!(
+        app.text_search
+            .project
+            .as_ref()
+            .unwrap()
+            .preview
+            .as_ref()
+            .unwrap()
+            .path,
+        paths[0],
+    );
+
+    let obsolete = CancellationToken::new();
+    obsolete.cancel();
+    let _ = app.update_text_search(Event::Preview(serial, 1, obsolete, None));
+    assert_eq!(bounds(&app), initial);
+
+    let _ = app.update_text_search(Event::Preview(
+        serial,
+        1,
+        CancellationToken::new(),
+        Some(preview(paths[1].clone(), 9)),
+    ));
+    assert_eq!(bounds(&app), initial);
+    assert_eq!(
+        app.text_search
+            .project
+            .as_ref()
+            .unwrap()
+            .preview
+            .as_ref()
+            .unwrap()
+            .path,
+        paths[1],
+    );
 }

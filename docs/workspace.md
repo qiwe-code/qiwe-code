@@ -379,8 +379,9 @@ Press Shift+Command+F on macOS or Ctrl+Shift+F on Windows and Linux to open **Fi
 a query to search the selected project. Add a folder or file mask to narrow the results. Each result
 shows a source line and its location relative to the project. The results and preview use the
 editor's syntax colors and highlight matches. Select a result to preview nearby lines. Double-click
-a result or press Enter to open its file at the match. Press Command+F on macOS or Ctrl+F on Windows
-and Linux to find text in the current file.
+a result or press Enter to open its file at the match. The preview keeps its size when you select
+another result. Scroll to see more lines. Press Command+F on macOS or Ctrl+F on Windows and Linux to
+find text in the current file.
 
 Side-by-side comparisons use the selected source column, defaulting to the current version when it
 exists. Deleted files default to their previous version. Unified comparisons prefer current source

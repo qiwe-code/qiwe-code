@@ -5124,9 +5124,9 @@
         "id": "compact-source-search",
         "category": "changed",
         "text": {
-          "en": "Find in Files uses less space, including when there are no matches. Results and previews show syntax colors.",
-          "ru": "Поиск по файлам занимает меньше места, в том числе без совпадений. Результаты и предпросмотр используют подсветку синтаксиса.",
-          "es": "Buscar en archivos ocupa menos espacio, incluso sin coincidencias. Los resultados y las vistas previas muestran colores de sintaxis."
+          "en": "Find in Files uses less space. Results and previews show syntax colors. The preview keeps its size when you select another match.",
+          "ru": "Поиск по файлам занимает меньше места. Результаты и предпросмотр используют подсветку синтаксиса. Предпросмотр сохраняет размер при выборе другого совпадения.",
+          "es": "Buscar en archivos ocupa menos espacio. Los resultados y las vistas previas muestran colores de sintaxis. La vista previa conserva su tamaño al seleccionar otra coincidencia."
         },
         "sources": [
           "src/ui/screens/text_search.rs",

@@ -782,7 +782,8 @@ participating editor history entry identifies the group for linked undo and redo
 identifiers reject obsolete completions. Project changes cancel searches. `ui/screens/text_search`
 renders file controls, compact results, and contextual previews. The results reuse the editor's
 syntax colors. The preview prepares syntax on a worker and renders line numbers outside source text.
-Before moving the editor cursor, the app checks match positions against the current line. Editor
-replacements reuse document undo history and conflict-checked autosave. The serialized Search
-shortcut now opens file search. Double Shift retains search everywhere. A conflicting legacy
-assignment disables the new default and shows a settings warning.
+The previous preview stays visible while the next excerpt loads. Before moving the editor cursor,
+the app checks match positions against the current line. Editor replacements reuse document undo
+history and conflict-checked autosave. The serialized Search shortcut now opens file search. Double
+Shift retains search everywhere. A conflicting legacy assignment disables the new default and shows
+a settings warning.
