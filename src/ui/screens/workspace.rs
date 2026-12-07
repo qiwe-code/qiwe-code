@@ -1,6 +1,6 @@
 use super::{auth, diff, git, git_actions, pipelines, settings, unified};
 use crate::ui::theme::iced;
-use crate::ui::tooltip;
+use crate::ui::{ellipsis, tooltip};
 use crate::{
     app::{App, Message, Navigation, Panel, error_key, panel_motion::Slot, spaces},
     domain::modules::Placement,
@@ -157,6 +157,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         crate::app::modules::docker_message,
     );
     let base = super::header_repositories::overlay(app, base);
+    let base = super::header_projects::overlay(app, base);
     let base = super::tab_menu::overlay(app, base);
     let base =
         crate::modules::terminal::tab_menu(&app.modules.terminal, &app.i18n, base, |event| {
@@ -256,36 +257,12 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 
 fn header(app: &App) -> Element<'_, Message> {
     let is_settings = app.navigation == Navigation::Settings;
-    let selected_space = app
-        .workspace
-        .selected_space
-        .and_then(|index| app.workspace.spaces.get(index));
-    let title = if is_settings {
-        app.i18n.text(Key::Settings)
-    } else if let Some(space) = selected_space {
-        app.workspace
-            .project()
-            .map(|project| format!("{} • {}", short(&space.name, 24), short(&project.name, 28)))
-            .unwrap_or_else(|| short(&space.name, 42))
-    } else {
-        app.i18n.text(Key::Workspace)
-    };
     let mut title_row = Row::new().spacing(10).align_y(Alignment::Center);
     if !is_settings {
         title_row = title_row
             .push(container(icon(Icon::Folder, theme::MUTED)).id("workspace-heading-folder"));
     }
-    let title = title_row.push(
-        container(
-            text(title)
-                .size(18)
-                .wrapping(text::Wrapping::None)
-                .font(theme::semibold()),
-        )
-        .id("workspace-heading")
-        .clip(true)
-        .width(Length::Fill),
-    );
+    let title = title_row.push(super::header_projects::title(app));
     #[cfg(target_os = "windows")]
     let title = container(
         row![super::menu_bar::header_prefix(app), title]
@@ -524,43 +501,173 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     } else {
         tooltip::Position::Right
     };
-    let navigation: Element<'_, Message> = {
-        container(
-            row![
-                container(
-                    text(
-                        app.project_selection
-                            .as_ref()
-                            .map(|set| selection_count(app, set.len()))
-                            .unwrap_or_else(|| app.i18n.text(Key::Spaces))
-                    )
-                    .size(14)
-                    .font(theme::semibold())
-                    .style(theme::MUTED.text())
-                )
+    let title = app
+        .project_selection
+        .as_ref()
+        .map(|set| selection_count(app, set.len()))
+        .unwrap_or_else(|| {
+            app.i18n.text(if app.show_all_projects {
+                Key::AllProjects
+            } else {
+                Key::Spaces
+            })
+        });
+    let action = |id, icon, key, message, selected| {
+        let size = if icon == Icon::Plus {
+            IconButton::Inline(theme::SPACE_ACTION_SIZE)
+        } else {
+            IconButton::Compact
+        };
+        tooltip::view(
+            container(size.button(icon, message, selected)).id(id),
+            text(app.i18n.text(key)).size(12),
+            tooltip::Position::Bottom,
+        )
+    };
+    let can_edit = app.loaded && !app.picking;
+    let has_spaces = !app.workspace.spaces.is_empty();
+    let navigation = container(
+        row![
+            container(ellipsis::text_with_font(title, 14., theme::semibold()))
+                .style(|theme| container::Style::default().color(theme::MUTED.resolve(theme)))
                 .id("spaces-heading")
                 .width(Length::Fill),
-                tooltip::view(
-                    container(
-                        IconButton::Inline(theme::SPACE_ACTION_SIZE).button(
-                            Icon::Plus,
-                            (app.loaded && !app.picking)
-                                .then_some(Message::Space(crate::app::spaces::Message::New)),
-                            false
-                        )
-                    )
-                    .id("new-space"),
-                    text(app.i18n.text(Key::NewSpace)).size(12),
-                    tooltip_side,
-                ),
-            ]
-            .align_y(Alignment::Center)
-            .spacing(8)
-            .height(28),
-        )
-        .padding(iced::padding::left(8).vertical(4))
-        .into()
+            action(
+                "toggle-all-projects",
+                Icon::List,
+                if app.show_all_projects {
+                    Key::Spaces
+                } else {
+                    Key::AllProjects
+                },
+                can_edit.then_some(Message::ToggleAllProjects),
+                app.show_all_projects,
+            ),
+            action(
+                "collapse-all-spaces",
+                Icon::CollapseLines,
+                Key::CollapseAllSpaces,
+                (can_edit
+                    && has_spaces
+                    && (app.show_all_projects
+                        || app.collapsed_spaces.len() < app.workspace.spaces.len()))
+                .then_some(Message::SetAllSpacesCollapsed(true)),
+                false,
+            ),
+            action(
+                "expand-all-spaces",
+                Icon::ExpandLines,
+                Key::ExpandAllSpaces,
+                (can_edit
+                    && has_spaces
+                    && (app.show_all_projects || !app.collapsed_spaces.is_empty()))
+                .then_some(Message::SetAllSpacesCollapsed(false)),
+                false,
+            ),
+            action(
+                "new-space",
+                Icon::Plus,
+                Key::NewSpace,
+                can_edit.then_some(Message::Space(spaces::Message::New)),
+                false,
+            ),
+        ]
+        .align_y(Alignment::Center)
+        .spacing(3)
+        .height(28),
+    )
+    .padding(iced::padding::left(8).vertical(4));
+    let (browser, id) = if app.show_all_projects {
+        (all_projects(app), "all-projects-browser")
+    } else {
+        (space_groups(app, tooltip_side), "project-browser")
     };
+    let browser = context_menu::window_anchor(
+        scrollable(browser)
+            .id(id)
+            .width(Length::Fill)
+            .spacing(theme::SIDEBAR_SCROLL_GAP)
+            .style(theme::scroll)
+            .height(Length::Fill)
+            .into(),
+        |message, point| match message {
+            Message::SpaceMenu(space, _) => Message::SpaceMenu(space, point),
+            Message::ProjectMenu(space, path, _) => Message::ProjectMenu(space, path, point),
+            message => message,
+        },
+    );
+    let sidebar = column![navigation, space().height(8), browser,];
+    container(sidebar)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(iced::Padding {
+            top: 8.,
+            right: 12.,
+            bottom: 12.,
+            left: 12.,
+        })
+        .style(theme::sidebar)
+        .into()
+}
+
+fn can_reorder_projects(app: &App) -> bool {
+    !app.picking
+        && app.space_draft.is_none()
+        && app.project_add.is_none()
+        && app.auth_dialog.is_none()
+        && !app.modules.git.git_actions.has_dialog()
+}
+
+fn all_projects(app: &App) -> Element<'_, Message> {
+    let projects = app.workspace.all_projects();
+    if projects.is_empty() {
+        return container(
+            text(app.i18n.text(Key::NoProjects))
+                .size(13)
+                .style(theme::MUTED.text()),
+        )
+        .padding([12, 8])
+        .into();
+    }
+    let pinned = projects
+        .iter()
+        .take_while(|&&(space, project)| app.workspace.spaces[space].projects[project].pinned)
+        .count();
+    let section = |entries: &[(usize, usize)], start| -> Element<'_, Message> {
+        let rows = Column::with_children(
+            entries
+                .iter()
+                .map(|&(space, project)| project_entry(app, space, project)),
+        )
+        .spacing(2)
+        .width(Length::Fill);
+        if can_reorder_projects(app) && entries.len() > 1 {
+            reorder::column(
+                rows,
+                0.,
+                move |from, to| {
+                    Message::Space(spaces::Message::MoveInAllProjects(start + from, start + to))
+                },
+                |offset| Message::Space(spaces::Message::ScrollSpaces(offset)),
+            )
+        } else {
+            rows.into()
+        }
+    };
+    column![
+        section(&projects[..pinned], 0),
+        section(&projects[pinned..], pinned)
+    ]
+    .spacing(if pinned > 0 && pinned < projects.len() {
+        6
+    } else {
+        0
+    })
+    .width(Length::Fill)
+    .into()
+}
+
+fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Message> {
     let pinned: Vec<_> = app
         .workspace
         .spaces
@@ -612,11 +719,14 @@ fn sidebar(app: &App) -> Element<'_, Message> {
             .count();
         let heading = button(
             row![
-                text(short(&group.name, 22))
-                    .size(13)
-                    .font(theme::semibold())
-                    .wrapping(text::Wrapping::None)
-                    .width(Length::Fill),
+                container(
+                    text(short(&group.name, 22))
+                        .size(13)
+                        .font(theme::semibold())
+                        .wrapping(text::Wrapping::None)
+                )
+                .id(format!("space-name-{space_index}"))
+                .width(Length::Fill),
                 container(text(count).size(12).style(theme::FAINT.text()))
                     .id(format!("space-project-count-{space_index}")),
             ]
@@ -727,7 +837,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
             .push(container(add).padding(iced::padding::left(theme::SPACE_PROJECT_INDENT)));
         groups = groups.push(group_body);
     }
-    let browser: Element<'_, Message> = if app.workspace.spaces.is_empty() {
+    if app.workspace.spaces.is_empty() {
         container(
             text(app.i18n.text(Key::NoSpaces))
                 .size(13)
@@ -736,12 +846,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         .id("spaces-empty-message")
         .padding([12, 8])
         .into()
-    } else if app.picking
-        || app.space_draft.is_some()
-        || app.project_add.is_some()
-        || app.auth_dialog.is_some()
-        || app.modules.git.git_actions.has_dialog()
-    {
+    } else if !can_reorder_projects(app) {
         groups.into()
     } else {
         reorder::groups(
@@ -787,28 +892,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
             },
             |offset| Message::Space(spaces::Message::ScrollSpaces(offset)),
         )
-    };
-    let sidebar = column![
-        navigation,
-        space().height(8),
-        scrollable(browser)
-            .id("project-browser")
-            .width(Length::Fill)
-            .spacing(theme::SIDEBAR_SCROLL_GAP)
-            .style(theme::scroll)
-            .height(Length::Fill),
-    ];
-    container(sidebar)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(iced::Padding {
-            top: 8.,
-            right: 12.,
-            bottom: 12.,
-            left: 12.,
-        })
-        .style(theme::sidebar)
-        .into()
+    }
 }
 
 fn workspace_toolbar(app: &App) -> Element<'_, Message> {
@@ -1159,19 +1243,39 @@ fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element
         .project_selection
         .as_ref()
         .map(|set| set.contains(space_index, &project.directory));
-    let mut title = column![text(short(&project.name, 20)).size(13)];
-    if project.pinned {
-        title = title.push(
+    let title: Element<'_, Message> = if app.show_all_projects {
+        row![
+            container(ellipsis::compact_text(project.name.as_str(), 13.)).max_width(96),
+            text("•").size(11).style(theme::FAINT.text()),
+            container(ellipsis::text(group.name.as_str(), 11.))
+                .style(|theme| container::Style::default().color(theme::MUTED.resolve(theme))),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into()
+    } else {
+        column![
+            container(text(short(&project.name, 20)).size(13))
+                .id(format!("space-project-name-{space_index}-{project_index}"))
+        ]
+        .extend(project.pinned.then(|| {
             text(short(&group.name, 24))
                 .size(11)
-                .style(theme::FAINT.text()),
-        );
-    }
+                .style(theme::FAINT.text())
+                .into()
+        }))
+        .width(Length::Fill)
+        .into()
+    };
     let mut contents = Row::new().spacing(7).align_y(Alignment::Center);
     if marked == Some(true) {
         contents = contents.push(icon(Icon::Check, theme::BLUE));
     }
-    contents = contents.push(title.width(Length::Fill));
+    if app.show_all_projects && project.pinned {
+        contents = contents.push(sized_icon(Icon::Pin, theme::FAINT, 13.));
+    }
+    contents = contents.push(title);
     if app.project_has_changes(&project.directory) {
         contents = contents.push(tooltip::view(
             container(sized_icon(
@@ -1196,7 +1300,11 @@ fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element
                     Message::SelectProject(space_index, project_index)
                 }),
         )
-        .id(format!("space-project-{space_index}-{project_index}"))
+        .id(if app.show_all_projects {
+            format!("all-project-{space_index}-{project_index}")
+        } else {
+            format!("space-project-{space_index}-{project_index}")
+        })
         .width(Length::Fill),
         text(project.directory.to_string_lossy().into_owned()).size(12),
         tooltip::Position::Right,

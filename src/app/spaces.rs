@@ -53,6 +53,7 @@ pub(crate) enum Message {
     ProjectsPicked(u64, Option<usize>, Vec<PathBuf>),
     RemoveProject(usize),
     MoveProject(Option<usize>, usize, usize),
+    MoveInAllProjects(usize, usize),
     MoveSpace(usize, usize),
     DropProject {
         source: usize,
@@ -174,6 +175,7 @@ impl App {
 
     pub(super) fn open_space(&mut self, directories: Vec<PathBuf>) -> Task<AppMessage> {
         self.repository_menu = None;
+        self.header_projects = None;
         self.tabs.menu = None;
         self.space_menu = None;
         self.project_menu = None;
@@ -318,9 +320,24 @@ impl App {
             }
             Message::ScrollSpaces(offset) => {
                 return operation::scroll_by(
-                    "project-browser",
+                    if self.show_all_projects {
+                        "all-projects-browser"
+                    } else {
+                        "project-browser"
+                    },
                     operation::AbsoluteOffset { x: 0., y: offset },
                 );
+            }
+            Message::MoveInAllProjects(from, to)
+                if self.loaded
+                    && self.show_all_projects
+                    && !self.picking
+                    && self.space_draft.is_none()
+                    && self.auth_dialog.is_none() =>
+            {
+                if self.workspace.move_in_all_projects(from, to) {
+                    return self.save();
+                }
             }
             Message::MoveProject(space, from, to)
                 if self.loaded && !self.picking && self.auth_dialog.is_none() =>

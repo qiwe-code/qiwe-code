@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn the_all_projects_order_survives_space_changes_and_reopening() {
+    let mut workspace = Workspace::default();
+    workspace.create_space("Work".into(), vec!["web".into(), "api".into()]);
+    workspace.create_space("Home".into(), vec!["web".into(), "docs".into()]);
+    workspace.spaces[1].projects[1].pinned = true;
+    workspace.select_project(0, 1);
+
+    assert_eq!(workspace.all_projects(), [(1, 1), (0, 1), (1, 0), (0, 0)]);
+    assert!(!workspace.move_in_all_projects(0, 1));
+    assert!(!workspace.move_in_all_projects(1, 99));
+    assert!(workspace.move_in_all_projects(3, 1));
+    assert_eq!(workspace.all_projects(), [(1, 1), (0, 0), (0, 1), (1, 0)]);
+    assert_eq!(workspace.spaces[0].projects[0].name, "web");
+    assert_eq!(workspace.directory(), Some(&PathBuf::from("api")));
+
+    assert!(workspace.move_project(0, 0, 1));
+    assert!(workspace.move_space(0, 1));
+    assert!(workspace.move_or_remove_projects(
+        &ProjectSelection::single(1, "api".into()),
+        Some(0),
+        None,
+    ));
+    assert!(workspace.add_project(1, "admin".into()));
+    let stored = serde_json::to_vec(&workspace).unwrap();
+    let restored: Workspace = serde_json::from_slice(&stored).unwrap();
+    assert_eq!(
+        restored.all_projects(),
+        [(0, 1), (1, 0), (0, 2), (0, 0), (1, 1)]
+    );
+}
+
+#[test]
 fn file_panel_width_restores_and_normalizes_legacy_preferences() {
     let mut legacy: Workspace = serde_json::from_str(r#"{"spaces":[],"preferences":{}}"#).unwrap();
     legacy.normalize();

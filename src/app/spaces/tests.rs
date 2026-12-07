@@ -79,7 +79,7 @@ fn sidebar_indents_projects_and_the_add_project_button_under_the_space() {
     let space = bounds(Id::new("space-group-0"));
     let project = bounds(Id::new("space-project-0-0"));
     let add = bounds(add_project_id(0, false));
-    let name = ui.find("dashboard").unwrap().visible_bounds().unwrap();
+    let name = bounds(Id::new("space-project-name-0-0"));
 
     assert!((project.x - space.x - 14.).abs() < 0.1);
     assert!((project.x - add.x).abs() < 0.1);
@@ -1145,6 +1145,152 @@ fn context_click_on_an_unselected_project_does_not_remove_the_group() {
     assert_eq!(app.workspace.directory(), Some(&api));
 }
 
+#[test]
+fn sidebar_switches_views_collapses_spaces_and_shares_project_pins() {
+    use crate::i18n::Key;
+    use iced::{Event, Point, mouse, widget::Id};
+
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = state(language);
+        app.workspace
+            .create_space("Work".into(), vec!["alpha".into(), "gamma".into()]);
+        app.workspace
+            .create_space("Home".into(), vec!["beta".into()]);
+        app.workspace.preferences.spaces_sidebar_width =
+            crate::domain::workspace::Preferences::MIN_SPACES_SIDEBAR_WIDTH;
+        let click = |app: &mut App, id| {
+            let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+            ui.click(Id::new(id)).unwrap();
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+        };
+        click(&mut app, "collapse-all-spaces");
+        assert_eq!(app.collapsed_spaces.len(), 2);
+        assert_eq!(app.workspace.directory(), Some(&PathBuf::from("beta")));
+        click(&mut app, "toggle-all-projects");
+        assert!(app.show_all_projects);
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        assert!(ui.find(Id::new("space-group-0")).is_err());
+        let first = ui.find(Id::new("all-project-0-0")).unwrap().bounds();
+        let last = ui.find(Id::new("all-project-0-1")).unwrap().bounds();
+        let drop = Point::new(last.center_x(), last.y + last.height - 1.);
+        ui.point_at(first.center());
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        ui.point_at(drop);
+        ui.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: drop }),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(
+                messages.as_slice(),
+                [AppMessage::Space(Message::MoveInAllProjects(0, 2))]
+            ),
+            "{messages:?}"
+        );
+        for message in messages {
+            let _ = app.update(message);
+        }
+        assert_eq!(app.workspace.all_projects(), [(1, 0), (0, 1), (0, 0)]);
+
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        let row = ui.find(Id::new("all-project-0-0")).unwrap().bounds();
+        ui.point_at(row.center());
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Right,
+        ))]);
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        ui.click(app.i18n.text(Key::PinProject)).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert_eq!(app.workspace.all_projects()[0], (0, 0));
+
+        click(&mut app, "expand-all-spaces");
+        assert!(!app.show_all_projects);
+        assert!(app.collapsed_spaces.is_empty());
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        let pinned = ui.find(Id::new("space-project-0-0")).unwrap().bounds();
+        let group = ui.find(Id::new("space-group-0")).unwrap().bounds();
+        assert!(pinned.y < group.y);
+        assert_eq!(app.workspace.spaces[0].projects[0].name, "alpha");
+    }
+}
+
+#[test]
+fn header_opens_the_space_project_list_and_both_sidebar_menus() {
+    use crate::i18n::Key;
+    use iced::{Event, keyboard::key::Named, mouse, widget::Id};
+
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = state(language);
+        app.workspace
+            .create_space("Work".into(), vec!["api".into(), "web".into()]);
+        app.workspace
+            .create_space("Home".into(), vec!["docs".into()]);
+        app.workspace.select_project(0, 0);
+        app.workspace.spaces[0].projects[1].pinned = true;
+        let size = (1080., 720.);
+        let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+        let control = Id::new("workspace-heading-space");
+        let anchor = ui.find(control.clone()).unwrap().visible_bounds().unwrap();
+        ui.click(control.clone()).unwrap();
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(messages.as_slice(), [AppMessage::OpenHeaderProjects]),
+            "{messages:?}"
+        );
+        for message in messages {
+            let _ = app.update(message);
+        }
+        let _ = app.update(AppMessage::HeaderProjectsAnchor(0, Some(anchor)));
+        let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+        let pinned = ui.find(Id::new("header-project-1")).unwrap().bounds();
+        assert!(pinned.y >= anchor.y + anchor.height);
+        assert!(ui.find(Id::new("header-project-2")).is_err());
+        ui.tap_key(Named::Escape);
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert!(app.header_projects.is_none());
+
+        let _ = app.update(AppMessage::HeaderProjectsAnchor(0, Some(anchor)));
+        let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+        ui.click(Id::new("header-project-1")).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert!(app.header_projects.is_none());
+        assert_eq!(app.workspace.directory(), Some(&PathBuf::from("web")));
+
+        for (id, key) in [
+            (control, Key::EditSpace),
+            (Id::new("workspace-heading-project"), Key::UnpinProject),
+        ] {
+            let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+            let bounds = ui.find(id).unwrap().visible_bounds().unwrap();
+            ui.point_at(bounds.center());
+            ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Right,
+            ))]);
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+            assert!(ui.find(app.i18n.text(key)).is_ok());
+            drop(ui);
+            let _ = app.update(AppMessage::DismissDialog);
+        }
+    }
+}
+
 fn reveal_space_settings(ui: &mut iced_test::Simulator<AppMessage, iced::Theme>) {
     use iced::{Event, mouse, widget::Id, window};
     let heading = ui
@@ -1199,7 +1345,11 @@ fn space_actions_slide_in_and_leave_no_gap_when_hidden() {
         .unwrap()
         .visible_bounds()
         .unwrap();
-    let idle_name = ui.find("Team").unwrap().visible_bounds().unwrap();
+    let idle_name = ui
+        .find(Id::new("space-name-0"))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
     let idle_count = count(&mut ui);
     assert!((heading.x + heading.width - idle_count.x - idle_count.width - 8.).abs() < 1.);
 
@@ -1220,7 +1370,11 @@ fn space_actions_slide_in_and_leave_no_gap_when_hidden() {
     let open_gear = gear(&mut ui);
     assert!((plus.center_x() - open_gear.center_x()).abs() < 0.1);
     let open_arrow = arrow(&mut ui).unwrap();
-    let open_name = ui.find("Team").unwrap().visible_bounds().unwrap();
+    let open_name = ui
+        .find(Id::new("space-name-0"))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
     assert!(open_arrow.x >= heading.x);
     assert!(open_name.x > idle_name.x);
     assert!(open_count.x < idle_count.x);

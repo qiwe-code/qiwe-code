@@ -5014,6 +5014,44 @@
     "publishedAt": null,
     "tags": [],
     "source": null,
-    "items": []
+    "items": [
+      {
+        "id": "all-projects-and-space-controls",
+        "category": "added",
+        "text": {
+          "en": "Collapse or expand all spaces at once. Reorder projects independently in All projects and share pins across both views.",
+          "ru": "Сворачивайте и разворачивайте все пространства сразу. Настраивайте порядок в списке «Все проекты». Закреплённые проекты видны в обоих списках.",
+          "es": "Contrae o expande todos los espacios a la vez. Ordena los proyectos en una lista independiente. Ambas vistas comparten los proyectos fijados."
+        },
+        "sources": [
+          "src/ui/screens/workspace.rs",
+          "src/domain/workspace.rs"
+        ]
+      },
+      {
+        "id": "workspace-header-project-switcher",
+        "category": "added",
+        "text": {
+          "en": "Click the space name in the header to switch projects. Right-click the space or project name for its context menu.",
+          "ru": "Нажмите название пространства в шапке, чтобы переключить проект. Нажмите правой кнопкой на название пространства или проекта, чтобы открыть меню.",
+          "es": "Haz clic en el nombre del espacio en la cabecera para cambiar de proyecto. Haz clic derecho en el espacio o proyecto para abrir su menú."
+        },
+        "sources": [
+          "src/ui/screens/header_projects.rs"
+        ]
+      },
+      {
+        "id": "serde-json-security-update",
+        "category": "maintenance",
+        "text": {
+          "en": "Updated JSON parsing to address two security issues.",
+          "ru": "Обновили библиотеку JSON, чтобы устранить две уязвимости.",
+          "es": "Actualizamos el analizador de JSON para corregir dos problemas de seguridad."
+        },
+        "sources": [
+          "Cargo.lock"
+        ]
+      }
+    ]
   }
 ]

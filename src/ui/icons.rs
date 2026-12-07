@@ -26,6 +26,7 @@ pub(crate) enum Icon {
     Warning,
     CollapseLines,
     ExpandLines,
+    List,
     MarkdownSource,
     MarkdownSplit,
     Image,
@@ -89,6 +90,7 @@ impl Icon {
             Self::Warning => "warning",
             Self::CollapseLines => "collapse-lines",
             Self::ExpandLines => "expand-lines",
+            Self::List => "list",
             Self::MarkdownSource => "markdown-source",
             Self::MarkdownSplit => "markdown-split",
             Self::Image => "image",
@@ -557,6 +559,12 @@ impl Drawing {
                 line(&[(7., 4.), (10., 1.), (13., 4.)]);
                 line(&[(10., 14.), (10., 19.)]);
                 line(&[(7., 16.), (10., 19.), (13., 16.)]);
+            }
+            Icon::List => {
+                for y in [5., 10., 15.] {
+                    line(&[(3., y), (4., y)]);
+                    line(&[(8., y), (17., y)]);
+                }
             }
             Icon::Back => {
                 line(&[(9., 4.), (3., 10.), (9., 16.)]);

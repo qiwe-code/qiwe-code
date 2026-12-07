@@ -18,6 +18,8 @@ pub(crate) struct Project {
     pub directory: PathBuf,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_projects_order: Option<usize>,
 }
 
 impl Project {
@@ -38,6 +40,7 @@ impl Project {
             name,
             directory,
             pinned: false,
+            all_projects_order: None,
         }
     }
 }
@@ -306,6 +309,55 @@ pub(crate) struct Workspace {
 }
 
 impl Workspace {
+    pub(crate) fn all_projects(&self) -> Vec<(usize, usize)> {
+        let mut entries: Vec<_> = self
+            .spaces
+            .iter()
+            .enumerate()
+            .flat_map(|(space, group)| {
+                group
+                    .projects
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, project)| {
+                        (
+                            (
+                                !project.pinned,
+                                project.all_projects_order.unwrap_or(usize::MAX),
+                                &project.name,
+                                &group.name,
+                                &project.directory,
+                            ),
+                            (space, index),
+                        )
+                    })
+            })
+            .collect();
+        entries.sort_by_key(|&(key, _)| key);
+        entries.into_iter().map(|(_, indices)| indices).collect()
+    }
+
+    pub(crate) fn move_in_all_projects(&mut self, from: usize, to: usize) -> bool {
+        let mut order = self.all_projects();
+        let Some((&(space, project), &(target_space, target_project))) =
+            order.get(from).zip(order.get(to))
+        else {
+            return false;
+        };
+        if from == to
+            || self.spaces[space].projects[project].pinned
+                != self.spaces[target_space].projects[target_project].pinned
+        {
+            return false;
+        }
+        let entry = order.remove(from);
+        order.insert(to, entry);
+        for (position, (space, project)) in order.into_iter().enumerate() {
+            self.spaces[space].projects[project].all_projects_order = Some(position);
+        }
+        true
+    }
+
     pub(crate) fn project(&self) -> Option<&Project> {
         self.spaces
             .get(self.selected_space?)?

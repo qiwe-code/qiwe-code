@@ -142,7 +142,16 @@ destination expands after the move. You can also drag pinned projects and select
 spaces. A space accepts each project folder once. Sidebar changes save immediately and survive
 restarts. Moving projects preserves their folders, open file tabs, and loaded history.
 
-The **Spaces** heading and its add button stay fixed above the scrolling project list.
+The **Spaces** heading and its buttons stay fixed above the scrolling project list. Use the list
+button to switch between **Spaces** and **All projects**. **All projects** shows each project beside
+its space name. Drag rows to set a separate order that survives restarts. Projects without a saved
+position appear by name after projects with a saved position in the same group. Pinned projects stay
+above the other projects. Use the project context menu in either view to change its pin.
+
+Use the two arrow buttons to collapse or expand all spaces. Both buttons return to the grouped view.
+Click the space name in the header to switch to any project in that space, including pinned
+projects. Press Escape or click outside to close the list. Right-click the space or project name in
+the header to open its sidebar context menu.
 
 Right-click a project and choose **Pin project**. Pinned projects appear before space groups in a
 separate **Pinned** group. Each row identifies its space. The project retains its space membership

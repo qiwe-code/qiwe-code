@@ -275,6 +275,7 @@ pub(crate) struct App {
     pub project_modifiers: keyboard::Modifiers,
     pub project_menu: Option<(usize, PathBuf, iced::Point)>,
     pub space_menu: Option<(usize, spaces::Menu)>,
+    pub header_projects: Option<(usize, iced::Point)>,
     pub repository_menu: Option<iced::Point>,
     #[cfg(target_os = "windows")]
     pub(crate) menu_bar: Option<(menu_bar::Menu, iced::Point)>,
@@ -288,6 +289,7 @@ pub(crate) struct App {
     copied_path: Option<PathBuf>,
     pub editor: editor::State,
     pub collapsed_spaces: BTreeSet<usize>,
+    pub show_all_projects: bool,
     pub auth_dialog: Option<auth::Dialog>,
     pub space_draft: Option<spaces::Draft>,
     pub project_add: Option<project_add::Draft>,
@@ -375,6 +377,9 @@ pub(crate) enum Message {
     BranchSelection(branch_selection::Event),
     ProjectMenu(usize, PathBuf, iced::Point),
     SpaceMenu(usize, iced::Point),
+    OpenHeaderProjects,
+    HeaderProjectsAnchor(usize, Option<iced::Rectangle>),
+    CloseHeaderProjects,
     OpenSpaceAddMenu(usize),
     SpaceAddAnchor(usize, Option<iced::Point>, Option<iced::Rectangle>),
     CloseSpaceAddMenu(usize),
@@ -394,6 +399,8 @@ pub(crate) enum Message {
     FinishDialogDismissal(u64),
     SelectProject(usize, usize),
     ToggleSpace(usize),
+    SetAllSpacesCollapsed(bool),
+    ToggleAllProjects,
     Refresh,
     RefreshGitRepositories,
     RepositoryLoaded(u64, u64, Result<RepositorySet, Failure>),
@@ -570,6 +577,7 @@ impl App {
             project_modifiers: keyboard::Modifiers::empty(),
             project_menu: None,
             space_menu: None,
+            header_projects: None,
             repository_menu: None,
             #[cfg(target_os = "windows")]
             menu_bar: None,
@@ -583,6 +591,7 @@ impl App {
             copied_path: None,
             editor: editor::State::default(),
             collapsed_spaces: BTreeSet::new(),
+            show_all_projects: false,
             auth_dialog: None,
             space_draft: None,
             project_add: None,
@@ -716,6 +725,9 @@ impl App {
             self.notifications.error(Key::FileBusy, None);
             return Task::none();
         }
+        if matches!(message, Message::SelectProject(..) | Message::Navigate(_)) {
+            self.header_projects = None;
+        }
         if self.protect_editor(&message) {
             return self.flush_editor();
         }
@@ -807,6 +819,10 @@ impl App {
                             | crate::modules::terminal::Event::Focus(_)
                     ))
                     | Message::SelectProject(_, _)
+                    | Message::OpenHeaderProjects
+                    | Message::HeaderProjectsAnchor(..)
+                    | Message::SetAllSpacesCollapsed(_)
+                    | Message::ToggleAllProjects
                     | Message::ToggleProjectSelection(..)
                     | Message::TransferProject(_)
                     | Message::RevealGitBranches
@@ -863,6 +879,7 @@ impl App {
             {
                 self.space_menu = None;
                 self.project_menu = None;
+                self.header_projects = None;
                 self.files.menu = None;
                 self.modules.git.git_actions.close_menu();
                 self.modules.git.git_actions.bulk.menu = None;
@@ -884,12 +901,44 @@ impl App {
                 self.tabs.menu = None;
                 self.space_menu = None;
                 self.project_menu = None;
+                self.header_projects = None;
                 self.files.menu = None;
                 self.modules.git.git_actions.close_menu();
                 self.modules.git.git_actions.bulk.menu = None;
                 self.repository_menu = Some(point);
             }
             Message::CloseRepositoryMenu => self.repository_menu = None,
+            Message::OpenHeaderProjects if self.navigation != Navigation::Settings => {
+                let Some(index) = self.workspace.selected_space else {
+                    return Task::none();
+                };
+                self.space_menu = None;
+                self.project_menu = None;
+                self.repository_menu = None;
+                self.tabs.menu = None;
+                self.files.menu = None;
+                self.modules.git.git_actions.close_menu();
+                self.modules.git.git_actions.bulk.menu = None;
+                return iced::widget::selector::find(iced::widget::Id::new(
+                    "workspace-heading-space",
+                ))
+                .map(move |item| {
+                    Message::HeaderProjectsAnchor(
+                        index,
+                        item.and_then(|item| item.visible_bounds()),
+                    )
+                });
+            }
+            Message::HeaderProjectsAnchor(index, Some(bounds))
+                if self.navigation != Navigation::Settings
+                    && self.workspace.selected_space == Some(index) =>
+            {
+                self.header_projects = Some((
+                    index,
+                    iced::Point::new(bounds.x, bounds.y + bounds.height + 6.),
+                ));
+            }
+            Message::CloseHeaderProjects => self.header_projects = None,
             Message::RevealRepositoryBranches(root) => {
                 return self.reveal_repository_branches(root);
             }
@@ -931,6 +980,7 @@ impl App {
                     && !self.modules.git.git_actions.has_dialog() =>
             {
                 self.space_menu = None;
+                self.header_projects = None;
                 self.modules.git.git_actions.close_menu();
                 self.files.menu = None;
                 self.project_menu_page = spaces::ProjectMenuPage::Actions;
@@ -1021,6 +1071,7 @@ impl App {
                     && index < self.workspace.spaces.len() =>
             {
                 self.project_menu = None;
+                self.header_projects = None;
                 self.modules.git.git_actions.close_menu();
                 self.modules.git.git_actions.bulk.menu = None;
                 self.files.menu = None;
@@ -1087,6 +1138,7 @@ impl App {
                 self.modules.git.git_actions.bulk.menu = None;
                 self.tabs.menu = None;
                 self.repository_menu = None;
+                self.header_projects = None;
                 self.menu_bar = Some((menu, point));
             }
             #[cfg(target_os = "windows")]
@@ -1338,6 +1390,9 @@ impl App {
                 if self.repository_menu.take().is_some() {
                     return Task::none();
                 }
+                if self.header_projects.take().is_some() {
+                    return Task::none();
+                }
                 if self.tabs.menu.take().is_some() {
                     return Task::none();
                 }
@@ -1399,6 +1454,19 @@ impl App {
                 if !self.collapsed_spaces.remove(&index) {
                     self.collapsed_spaces.insert(index);
                 }
+            }
+            Message::SetAllSpacesCollapsed(collapsed) => {
+                self.show_all_projects = false;
+                self.space_menu = None;
+                self.collapsed_spaces.clear();
+                if collapsed {
+                    self.collapsed_spaces.extend(0..self.workspace.spaces.len());
+                }
+            }
+            Message::ToggleAllProjects if self.loaded => {
+                self.space_menu = None;
+                self.project_menu = None;
+                self.show_all_projects = !self.show_all_projects;
             }
             Message::Refresh => {
                 let _ = self.update_dependencies(dependencies::Event::Refresh);
@@ -2340,6 +2408,7 @@ impl App {
 
     fn load_directory(&mut self) -> Task<Message> {
         self.repository_menu = None;
+        self.header_projects = None;
         if let Some(root) = self.project_directory.as_ref() {
             self.repository_cache.remember_folders(
                 root,

@@ -64,7 +64,11 @@ fn project_contents_stay_visible_without_a_collapsible_root() {
         let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
         assert!(ui.find(Id::new("file-tree-/project")).is_err());
         assert!(ui.find(Id::new("space-project-0-0")).is_ok());
-        assert!(ui.find("Work • project").is_ok());
+        let space = ui.find("Work").unwrap().visible_bounds().unwrap();
+        let separator = ui.find("•").unwrap().visible_bounds().unwrap();
+        let project = ui.find("project").unwrap().visible_bounds().unwrap();
+        assert!(space.x + space.width < separator.x && separator.x + separator.width < project.x);
+        assert!((space.center_y() - project.center_y()).abs() < 1.);
         let source = ui.find("src").unwrap().visible_bounds().unwrap();
         let readme = ui.find("README.md").unwrap().visible_bounds().unwrap();
         assert_eq!(source.x, readme.x);

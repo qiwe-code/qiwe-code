@@ -291,6 +291,7 @@ fn workspace_app() -> App {
             name: "Alpha".into(),
             directory: std::path::PathBuf::from("/tmp/alpha"),
             pinned: false,
+            all_projects_order: None,
         }],
         deployments: Vec::new(),
     }];

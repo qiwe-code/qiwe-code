@@ -14,11 +14,13 @@ fn app() -> App {
                 name: "Alpha".into(),
                 directory: PathBuf::from("/tmp/alpha"),
                 pinned: false,
+                all_projects_order: None,
             },
             Project {
                 name: "Beta".into(),
                 directory: PathBuf::from("/tmp/beta"),
                 pinned: false,
+                all_projects_order: None,
             },
         ],
         deployments: Vec::new(),

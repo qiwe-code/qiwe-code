@@ -4,6 +4,7 @@ mod diff;
 mod file_menu;
 pub(crate) mod git;
 mod git_actions;
+mod header_projects;
 mod header_repositories;
 mod line_navigation;
 #[cfg(target_os = "windows")]
