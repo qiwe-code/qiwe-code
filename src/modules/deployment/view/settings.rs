@@ -1,6 +1,6 @@
 //! Present compact server lists, aligned forms, and focused settings dialogs.
 
-use super::{error_key, style, tree};
+use super::{error_key, tree};
 use crate::ui::theme::iced;
 use crate::{
     domain::{
@@ -11,7 +11,8 @@ use crate::{
     infrastructure::deployment::transport::Secret,
     modules::deployment::state::{Event, Field, NameAction, ProfileTab, State},
     ui::{
-        icons::{Icon, icon},
+        ellipsis,
+        icons::{Icon, sized_icon},
         modal,
         presentation::{IconButton, divider, vertical_divider},
         service_controls::action,
@@ -25,7 +26,8 @@ use iced::{
 use std::path::Path;
 
 const LABEL_WIDTH: f32 = 128.;
-const LIST_WIDTH: f32 = 176.;
+const FORM_WIDTH: f32 = 720.;
+const FIELD_TOOL_SIZE: f32 = 32.;
 
 #[derive(Clone, PartialEq)]
 struct Choice<T> {
@@ -153,22 +155,22 @@ fn list_row<'a>(
     event: Option<Event>,
     default: bool,
 ) -> Element<'a, Event> {
-    let mut labels = column![text(name).size(13).wrapping(text::Wrapping::None)]
+    let mut labels = column![ellipsis::text(name, 13.)]
         .spacing(3)
         .width(Length::Fill);
     if let Some(project) = project {
-        labels = labels.push(
-            text(project)
-                .size(11)
-                .style(theme::MUTED.text())
-                .wrapping(text::Wrapping::None),
-        );
+        labels = labels.push(container(ellipsis::text(project, 11.)).style(
+            |palette: &iced::Theme| container::Style {
+                text_color: Some(theme::MUTED.resolve(palette)),
+                ..Default::default()
+            },
+        ));
     }
-    let mut line = row![icon(Icon::Server, theme::MUTED), labels]
-        .spacing(6)
+    let mut line = row![sized_icon(Icon::Server, theme::MUTED, 17.), labels]
+        .spacing(8)
         .align_y(Alignment::Center);
     if default {
-        line = line.push(icon(Icon::Check, theme::BLUE));
+        line = line.push(sized_icon(Icon::Check, theme::BLUE, 14.));
     }
     button(line)
         .on_press_maybe(event)
@@ -184,13 +186,13 @@ fn editor<'a>(
     detail: Element<'a, Event>,
 ) -> Element<'a, Event> {
     let list = container(column![
-        container(tools).padding([4, 6]),
+        container(tools).width(Length::Fill).padding([6, 10]),
         divider(),
-        scrollable(list.spacing(2).padding(6))
+        scrollable(list.spacing(4).padding(10))
             .style(theme::scroll)
             .height(Length::Fill)
     ])
-    .width(LIST_WIDTH)
+    .width(theme::SETTINGS_SIDEBAR_WIDTH)
     .height(Length::Fill)
     .style(theme::sidebar);
     row![list, vertical_divider(), crate::ui::focus::form(detail)]
@@ -199,20 +201,123 @@ fn editor<'a>(
         .into()
 }
 
-fn footer<'a>(i18n: &I18n, save: Event, dirty: bool, saving: bool) -> Element<'a, Event> {
+fn detail_inset<'a>(content: impl Into<Element<'a, Event>>) -> Element<'a, Event> {
+    container(container(content).width(Length::Fill).max_width(FORM_WIDTH))
+        .width(Length::Fill)
+        .padding([12., theme::SETTINGS_CONTENT_INSET])
+        .into()
+}
+
+fn detail<'a>(
+    header: Option<Element<'a, Event>>,
+    body: Element<'a, Event>,
+    footer: Element<'a, Event>,
+) -> Element<'a, Event> {
+    let mut detail = column![].height(Length::Fill).width(Length::Fill);
+    if let Some(header) = header {
+        detail = detail.push(header).push(divider());
+    }
+    detail
+        .push(
+            scrollable(detail_inset(body))
+                .id("deployment-editor-scroll")
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .style(theme::scroll),
+        )
+        .push(divider())
+        .push(detail_inset(footer))
+        .into()
+}
+
+fn record_heading<'a>(
+    name: &'a str,
+    symbol: Icon,
+    subtitle: Option<&'a str>,
+) -> Element<'a, Event> {
+    let mut labels = column![ellipsis::text_with_font(name, 18., theme::semibold())]
+        .width(Length::Fill)
+        .spacing(3);
+    if let Some(subtitle) = subtitle {
+        labels = labels.push(text(subtitle).size(12).style(theme::MUTED.text()));
+    }
     row![
-        space().width(Length::Fill),
-        theme::text_button(i18n.text(if saving {
-            Key::DeploymentSaving
-        } else {
-            Key::DeploymentSave
-        }))
-        .style(theme::primary)
-        .on_press_maybe((dirty && !saving).then_some(save))
+        container(sized_icon(symbol, theme::BLUE, 18.))
+            .center(34.)
+            .style(theme::badge),
+        labels,
     ]
-    .spacing(8)
+    .width(Length::Fill)
     .align_y(Alignment::Center)
+    .spacing(10)
     .into()
+}
+
+fn footer<'a>(
+    i18n: &I18n,
+    hint: Key,
+    save: Option<Event>,
+    dirty: bool,
+    saving: bool,
+) -> Element<'a, Event> {
+    let mut content = row![
+        container(text(i18n.text(hint)).size(12).style(theme::MUTED.text()))
+            .id("deployment-editor-hint")
+            .width(Length::Fill)
+    ]
+    .spacing(16)
+    .align_y(Alignment::Center);
+    if let Some(save) = save {
+        content = content.push(
+            container(
+                theme::text_button(i18n.text(if saving {
+                    Key::DeploymentSaving
+                } else {
+                    Key::DeploymentSave
+                }))
+                .style(theme::primary)
+                .on_press_maybe((dirty && !saving).then_some(save)),
+            )
+            .id("deployment-editor-save"),
+        );
+    }
+    content.into()
+}
+
+fn empty_editor<'a>(
+    i18n: &I18n,
+    symbol: Icon,
+    label: Key,
+    create: Option<(Key, Event)>,
+) -> Element<'a, Event> {
+    let mut content = column![
+        container(sized_icon(symbol, theme::BLUE, 20.))
+            .center(36.)
+            .style(theme::badge),
+        text(i18n.text(label)).size(14).style(theme::MUTED.text())
+    ]
+    .spacing(10);
+    if let Some((key, event)) = create {
+        content = content.push(
+            theme::text_button(i18n.text(key))
+                .on_press(event)
+                .style(theme::primary),
+        );
+    }
+    container(content)
+        .padding(14)
+        .width(Length::Fill)
+        .style(theme::tooltip)
+        .into()
+}
+
+fn field_tool<'a>(
+    i18n: &'a I18n,
+    icon: Icon,
+    key: Key,
+    event: Option<Event>,
+) -> Element<'a, Event> {
+    IconButton::Inline(FIELD_TOOL_SIZE).view(i18n, icon, key, event)
 }
 
 pub(crate) fn connections_view<'a>(
@@ -275,47 +380,33 @@ pub(crate) fn connections_view<'a>(
             connection_form(state, settings, i18n)
         }
     } else {
-        column![
-            text(i18n.text(Key::DeploymentChooseConnection))
-                .size(14)
-                .style(theme::MUTED.text()),
-            action(
-                i18n,
+        empty_editor(
+            i18n,
+            Icon::Network,
+            Key::DeploymentChooseConnection,
+            settings.connections.is_empty().then_some((
                 Key::DeploymentNewConnection,
-                Event::BeginName(NameAction::NewConnection)
-            )
-        ]
-        .spacing(12)
-        .into()
+                Event::BeginName(NameAction::NewConnection),
+            )),
+        )
     };
-    let detail = container(
-        column![
-            scrollable(body).style(theme::scroll).height(Length::Fill),
-            container(
-                row![
-                    icon(Icon::Warning, theme::YELLOW),
-                    text(i18n.text(Key::DeploymentConnectionsHelp)).size(13)
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center)
-            )
-            .width(Length::Fill)
-            .padding([10, 12])
-            .style(style::warning),
+    let header = selected
+        .map(|connection| detail_inset(record_heading(&connection.name, Icon::Network, None)));
+    editor(
+        tools,
+        list,
+        detail(
+            header,
+            body,
             footer(
                 i18n,
-                Event::SaveConnection,
+                Key::DeploymentConnectionsHelp,
+                selected.map(|_| Event::SaveConnection),
                 state.connection_dirty(settings),
-                state.saving
-            )
-        ]
-        .spacing(16),
+                state.saving,
+            ),
+        ),
     )
-    .padding(16)
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into();
-    editor(tools, list, detail)
 }
 
 pub(super) fn connection_form<'a>(
@@ -400,20 +491,21 @@ pub(super) fn connection_form<'a>(
                         Some(id),
                         |id| Event::Authentication(Authentication::Key(id))
                     ),
-                    IconButton::Tool.view(
+                    field_tool(
                         i18n,
                         Icon::Plus,
                         Key::DeploymentAddIdentity,
                         Some(Event::NewKey)
                     ),
-                    IconButton::Tool.view(
+                    field_tool(
                         i18n,
                         Icon::Settings,
                         Key::DeploymentKeys,
                         Some(Event::OpenKeys)
                     ),
                 ]
-                .spacing(6),
+                .align_y(Alignment::Center)
+                .spacing(8),
             ));
         }
     }
@@ -567,34 +659,48 @@ pub(crate) fn profiles_view<'a>(
     let body = if let Some(profile) = selected {
         profile_form(state, settings, profile, spaces, destination, i18n)
     } else {
-        column![
-            text(i18n.text(if has_projects {
+        empty_editor(
+            i18n,
+            Icon::Server,
+            if has_projects {
                 Key::DeploymentChooseProfile
             } else {
                 Key::DeploymentSelectProject
-            }))
-            .size(14)
-            .style(theme::MUTED.text())
-        ]
-        .into()
+            },
+            has_projects.then_some((
+                Key::DeploymentNewProfile,
+                Event::BeginName(NameAction::NewProfile),
+            )),
+        )
     };
-    let detail = container(
-        column![
-            text(i18n.text(Key::DeploymentProfilesHelp))
-                .size(12)
-                .width(Length::Fill)
-                .style(theme::MUTED.text()),
-            profile_tabs(state.profile_tab, i18n),
-            scrollable(body).style(theme::scroll).height(Length::Fill),
-            footer(i18n, Event::SaveProfile, state.profile_dirty(saved), false)
-        ]
-        .spacing(12),
+    let header = selected.map(|profile| {
+        detail_inset(
+            column![
+                record_heading(
+                    &profile.name,
+                    Icon::Server,
+                    project_name(profile, destination)
+                ),
+                profile_tabs(state.profile_tab, i18n),
+            ]
+            .spacing(10),
+        )
+    });
+    editor(
+        tools,
+        list,
+        detail(
+            header,
+            body,
+            footer(
+                i18n,
+                Key::DeploymentProfilesHelp,
+                selected.map(|_| Event::SaveProfile),
+                state.profile_dirty(saved),
+                false,
+            ),
+        ),
     )
-    .padding(16)
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into();
-    editor(tools, list, detail)
 }
 
 pub(super) fn profile_tabs<'a>(active: ProfileTab, i18n: &I18n) -> Element<'a, Event> {
@@ -642,7 +748,6 @@ pub(super) fn profile_tabs<'a>(active: ProfileTab, i18n: &I18n) -> Element<'a, E
             ))
             .width(Length::Fill)
             .style(theme::scroll),
-        divider(),
     ]
     .spacing(0)
     .width(Length::Fill)
@@ -667,7 +772,7 @@ fn profile_form<'a>(
             let mut root_controls = row![
                 theme::text_field("", &profile.root)
                     .on_input(|value| Event::Input(Field::Root, value)),
-                IconButton::Tool.view(
+                field_tool(
                     i18n,
                     Icon::Folder,
                     Key::DeploymentBrowse,
@@ -733,35 +838,39 @@ fn profile_form<'a>(
                             Some(&profile.connection),
                             Event::ProfileConnection
                         ),
-                        IconButton::Tool.view(
+                        field_tool(
                             i18n,
                             Icon::Settings,
                             Key::DeploymentConnections,
                             Some(Event::ShowConnections)
                         )
                     ]
-                    .spacing(6),
+                    .align_y(Alignment::Center)
+                    .spacing(8),
                 ))
                 .push(form_row(i18n, Key::DeploymentRoot, root_controls))
+                .push(form_row(
+                    i18n,
+                    Key::DeploymentDefault,
+                    theme::switch(profile.default).on_toggle(Event::DefaultProfile),
+                ))
                 .push(test_controls(
                     state,
                     i18n,
                     Event::TestProfile,
                     connection,
                     Some(&profile.id),
-                ))
-                .push(
-                    theme::switch(profile.default)
-                        .label(i18n.text(Key::DeploymentDefault))
-                        .on_toggle(Event::DefaultProfile),
-                );
+                ));
         }
         ProfileTab::Mappings => {
             form = form
                 .push(form_row(
                     i18n,
                     Key::DeploymentProject,
-                    text(profile.project.to_string_lossy().into_owned()).size(12),
+                    text(profile.project.to_string_lossy().into_owned())
+                        .size(13)
+                        .style(theme::MUTED.text())
+                        .width(Length::Fill),
                 ))
                 .push(
                     text(i18n.text(Key::DeploymentMappingHelp))
@@ -769,61 +878,61 @@ fn profile_form<'a>(
                         .style(theme::MUTED.text()),
                 );
             for (index, mapping) in profile.mappings.iter().enumerate() {
+                let folders = column![
+                    form_row(
+                        i18n,
+                        Key::DeploymentLocalFolder,
+                        row![
+                            theme::text_field(
+                                "",
+                                &profile.project.join(&mapping.local).to_string_lossy()
+                            )
+                            .on_input(move |value| Event::MappingLocal(index, value)),
+                            field_tool(
+                                i18n,
+                                Icon::Folder,
+                                Key::DeploymentBrowse,
+                                Some(Event::PickLocalMapping(index))
+                            ),
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                    ),
+                    form_row(
+                        i18n,
+                        Key::DeploymentRemoteFolder,
+                        row![
+                            theme::text_field("", &mapping.remote)
+                                .on_input(move |value| Event::MappingRemote(index, value)),
+                            field_tool(
+                                i18n,
+                                Icon::Folder,
+                                Key::DeploymentBrowse,
+                                (!state.busy).then_some(Event::BrowseMapping(index))
+                            ),
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                    ),
+                ]
+                .spacing(8)
+                .width(Length::Fill);
                 form = form.push(
                     container(
-                        column![
-                            row![
-                                text((index + 1).to_string())
-                                    .size(12)
-                                    .style(theme::MUTED.text()),
-                                space().width(Length::Fill),
-                                IconButton::Tool.view(
-                                    i18n,
-                                    Icon::Close,
-                                    Key::DeploymentRemove,
-                                    Some(Event::RemoveMapping(index))
-                                )
-                            ]
-                            .align_y(Alignment::Center),
-                            form_row(
+                        row![
+                            folders,
+                            field_tool(
                                 i18n,
-                                Key::DeploymentLocalFolder,
-                                row![
-                                    theme::text_field(
-                                        "",
-                                        &profile.project.join(&mapping.local).to_string_lossy()
-                                    )
-                                    .on_input(move |v| { Event::MappingLocal(index, v) }),
-                                    IconButton::Tool.view(
-                                        i18n,
-                                        Icon::Folder,
-                                        Key::DeploymentBrowse,
-                                        Some(Event::PickLocalMapping(index))
-                                    )
-                                ]
-                                .spacing(8)
-                            ),
-                            form_row(
-                                i18n,
-                                Key::DeploymentRemoteFolder,
-                                row![
-                                    theme::text_field("", &mapping.remote)
-                                        .on_input(move |v| Event::MappingRemote(index, v)),
-                                    IconButton::Tool.view(
-                                        i18n,
-                                        Icon::Folder,
-                                        Key::DeploymentBrowse,
-                                        (!state.busy).then_some(Event::BrowseMapping(index))
-                                    )
-                                ]
-                                .spacing(8)
+                                Icon::Close,
+                                Key::DeploymentRemove,
+                                Some(Event::RemoveMapping(index))
                             ),
                         ]
                         .spacing(8),
                     )
-                    .padding(12)
+                    .padding(10)
                     .width(Length::Fill)
-                    .style(theme::sidebar),
+                    .style(theme::tooltip),
                 );
             }
             form = form.push(action(i18n, Key::DeploymentAddMapping, Event::AddMapping));
@@ -839,14 +948,15 @@ fn profile_form<'a>(
                     row![
                         theme::text_field("", &path.to_string_lossy())
                             .on_input(move |v| Event::Exclusion(index, v)),
-                        IconButton::Tool.view(
+                        field_tool(
                             i18n,
                             Icon::Close,
                             Key::DeploymentRemove,
                             Some(Event::RemoveExclusion(index))
                         )
                     ]
-                    .spacing(8),
+                    .spacing(8)
+                    .align_y(Alignment::Center),
                 );
             }
             form = form.push(action(
@@ -857,7 +967,11 @@ fn profile_form<'a>(
         }
     }
     if let Some(error @ (Error::Configuration | Error::Mapping)) = &state.error {
-        form = form.push(text(i18n.text(error_key(error))).size(13));
+        form = form.push(
+            text(i18n.text(error_key(error)))
+                .size(13)
+                .style(theme::RED.text()),
+        );
     }
     form.into()
 }
@@ -877,19 +991,20 @@ pub(super) fn keys_view<'a>(
         list = list.push(
             row![
                 column![
-                    text(&key.name).size(13),
+                    ellipsis::text_with_font(&key.name, 13., theme::semibold()),
                     text(key.path.to_string_lossy().into_owned())
                         .size(12)
                         .style(theme::MUTED.text())
                 ]
+                .spacing(4)
                 .width(Length::Fill),
-                IconButton::Tool.view(
+                field_tool(
                     i18n,
                     Icon::Rename,
                     Key::DeploymentEdit,
                     Some(Event::EditKey(key.id.clone()))
                 ),
-                IconButton::Tool.view(
+                field_tool(
                     i18n,
                     Icon::Close,
                     Key::DeploymentDelete,
@@ -942,10 +1057,18 @@ pub(crate) fn settings_dialog<'a>(
             .as_ref()
             .filter(|entry| entry.directory && !entry.symlink);
         let mut browser = column![
-            container(scrollable(tree(state, state.browsing_root(), 0)).style(theme::scroll))
-                .id("deployment-folder-tree")
-                .height(320)
-                .width(Length::Fill),
+            text(state.browsing_root())
+                .size(12)
+                .style(theme::MUTED.text()),
+            container(
+                scrollable(container(tree(state, state.browsing_root(), 0)).padding(6))
+                    .style(theme::scroll)
+                    .height(Length::Fill)
+            )
+            .id("deployment-folder-tree")
+            .height(290)
+            .width(Length::Fill)
+            .style(theme::tooltip),
         ]
         .spacing(12);
         if state.busy {

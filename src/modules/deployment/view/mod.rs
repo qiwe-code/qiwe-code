@@ -1,6 +1,5 @@
 use crate::ui::theme::iced;
 mod settings;
-mod style;
 
 pub(crate) use settings::{connections_view, profiles_view, settings_dialog};
 
@@ -13,15 +12,16 @@ use crate::{
     domain::deployment::{Connections, Error, Profile},
     i18n::{I18n, Key},
     ui::{
-        context_menu,
-        icons::{Icon, icon},
+        context_menu, ellipsis, file_icons,
+        icons::{Icon, icon, sized_icon},
+        presentation::divider,
         service_controls::action,
         theme,
     },
 };
 use iced::{
     Alignment, Element, Length,
-    widget::{Column, button, column, container, mouse_area, row, scrollable, text},
+    widget::{Column, button, column, container, mouse_area, row, scrollable, space, text},
 };
 use std::path::Path;
 
@@ -47,13 +47,21 @@ pub(crate) fn error_key(error: &Error) -> Key {
 pub(super) fn status<'a>(state: &State, i18n: &I18n) -> Element<'a, Event> {
     let mut content = column![].spacing(8);
     if !state.operation_name.is_empty() {
-        content = content.push(text(state.operation_name.clone()).size(12));
+        content = content.push(
+            text(state.operation_name.clone())
+                .size(13)
+                .font(theme::semibold()),
+        );
     }
     if let Some(key) = state.operation_label {
         content = content.push(text(i18n.text(key)).size(13));
     }
     if !state.operation_path.is_empty() {
-        content = content.push(text(state.operation_path.clone()).size(12));
+        content = content.push(
+            text(state.operation_path.clone())
+                .size(12)
+                .style(theme::MUTED.text()),
+        );
     }
     if state.queued() > 0 {
         let mut args = crate::i18n::FluentArgs::new();
@@ -125,25 +133,27 @@ fn tree<'a>(state: &'a State, root: &str, depth: u16) -> Element<'a, Event> {
             if state.browsing && (!entry.directory || entry.symlink) {
                 continue;
             }
-            let symbol = if entry.directory {
-                if state.expanded.contains(&entry.path) {
-                    Icon::Down
-                } else {
-                    Icon::Right
-                }
-            } else {
-                Icon::Changes
-            };
-            let arrow: Element<'_, Event> = if entry.directory && !entry.symlink {
-                IconButton::Inline(20.)
-                    .button(symbol, Some(Event::Folder(entry.path.clone())), false)
+            let expanded = state.expanded.contains(&entry.path);
+            let marker: Element<'_, Event> = if entry.directory && !entry.symlink {
+                button(container(file_icons::chevron(expanded)).center(16.))
+                    .padding(0)
+                    .style(theme::action(false))
+                    .on_press(Event::Folder(entry.path.clone()))
                     .into()
             } else {
-                icon(symbol, theme::MUTED)
+                space().width(16).into()
+            };
+            let symbol = if entry.symlink {
+                sized_icon(Icon::External, theme::MUTED, 16.)
+            } else if entry.directory {
+                file_icons::folder(expanded, false)
+            } else {
+                file_icons::file(Path::new(&entry.name))
             };
             let entry_row = row![
-                arrow,
-                text(&entry.name).size(13).wrapping(text::Wrapping::None)
+                marker,
+                symbol,
+                ellipsis::text(&entry.name, theme::FILE_TREE_TEXT_SIZE),
             ]
             .spacing(6)
             .align_y(Alignment::Center);
@@ -152,7 +162,8 @@ fn tree<'a>(state: &'a State, root: &str, depth: u16) -> Element<'a, Event> {
                 .as_ref()
                 .is_some_and(|selected| selected.path == entry.path);
             let line = container(entry_row)
-                .padding([5, 6])
+                .center_y(theme::FILE_TREE_ROW_HEIGHT)
+                .padding([0, 4])
                 .width(Length::Fill)
                 .style(if selected {
                     theme::badge
@@ -192,51 +203,101 @@ pub(crate) fn panel<'a>(
     project: Option<&Path>,
     i18n: &'a I18n,
 ) -> Element<'a, Event> {
-    let mut heading = column![
-        text(i18n.text(Key::Deployment))
-            .size(14)
-            .font(theme::semibold())
-    ]
-    .spacing(6);
     let active = state.active_profile(profiles, project);
-    if active.is_some() {
-        heading = heading.push(settings::profile_selector(profiles, active, project));
-    }
-    if let Some(connection) =
-        active.and_then(|p| settings.connections.iter().find(|c| c.id == p.connection))
-    {
-        heading = heading.push(text(&connection.name).size(12).style(theme::MUTED.text()));
-    }
-    let control = |symbol, key, event| IconButton::Inline(34.).view(i18n, symbol, key, Some(event));
-    heading = heading.push(
-        row![
-            control(Icon::Refresh, Key::DeploymentRefresh, Event::Refresh),
-            control(
-                Icon::CollapseLines,
-                Key::DeploymentCollapseAll,
-                Event::CollapseAll
-            ),
-            control(Icon::Settings, Key::DeploymentSettings, Event::Settings),
-            container(control(Icon::Minus, Key::HidePanel, Event::Toggle)).id("deployment-hide")
-        ]
-        .spacing(4),
-    );
-    let files: Element<'_, Event> = if let Some(profile) = active {
-        tree(state, &profile.root, 0)
-    } else {
-        column![
-            text(i18n.text(Key::DeploymentEmpty)).size(13),
-            action(i18n, Key::DeploymentSettings, Event::Settings)
-        ]
-        .spacing(12)
-        .into()
-    };
-    column![
-        container(heading).padding(10),
-        container(scrollable(files).style(theme::scroll)).height(Length::Fill)
+    let control = |symbol, key, event| IconButton::Inline(26.).view(i18n, symbol, key, Some(event));
+    let heading = row![
+        ellipsis::text_with_font(i18n.text(Key::Deployment), 13., theme::semibold()),
+        control(Icon::Settings, Key::DeploymentSettings, Event::Settings),
+        container(control(Icon::Minus, Key::HidePanel, Event::Toggle)).id("deployment-hide"),
     ]
+    .spacing(4)
+    .align_y(Alignment::Center);
+    let mut view = column![
+        container(heading)
+            .id("deployment-panel-header")
+            .height(theme::FILE_PANEL_HEADER_HEIGHT)
+            .width(Length::Fill)
+            .padding([0., theme::FILE_PANEL_CONTENT_INSET])
+            .align_y(Alignment::Center),
+        divider()
+    ];
+
+    let Some(profile) = active else {
+        return view
+            .push(
+                container(
+                    column![
+                        text(i18n.text(Key::DeploymentEmpty))
+                            .size(13)
+                            .style(theme::MUTED.text()),
+                        theme::text_button(i18n.text(Key::DeploymentSettings))
+                            .style(theme::primary)
+                            .on_press(Event::Settings),
+                    ]
+                    .spacing(10),
+                )
+                .width(Length::Fill)
+                .padding(12),
+            )
+            .height(Length::Fill)
+            .into();
+    };
+
+    let connection = settings
+        .connections
+        .iter()
+        .find(|connection| connection.id == profile.connection);
+    let controls = row![
+        container(settings::profile_selector(profiles, active, project))
+            .id("deployment-server-selector")
+            .width(Length::Fill),
+        control(Icon::Refresh, Key::DeploymentRefresh, Event::Refresh),
+        control(
+            Icon::CollapseLines,
+            Key::DeploymentCollapseAll,
+            Event::CollapseAll
+        ),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+    let mut location = row![
+        sized_icon(Icon::Folder, theme::MUTED, 14.),
+        ellipsis::text(&profile.root, 12.)
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+    if let Some(connection) = connection {
+        location = location.push(
+            container(ellipsis::compact_text(&connection.name, 11.))
+                .max_width(100)
+                .padding([3, 6])
+                .style(theme::badge),
+        );
+    }
+    let browser = scrollable(
+        container(tree(state, &profile.root, 0))
+            .padding(theme::FILE_PANEL_CONTENT_INSET)
+            .width(Length::Fill),
+    )
+    .id("deployment-file-browser")
     .height(Length::Fill)
-    .into()
+    .width(Length::Fill)
+    .style(theme::scroll);
+    view = view
+        .push(
+            container(column![controls, location].spacing(7))
+                .width(Length::Fill)
+                .padding(theme::FILE_PANEL_CONTENT_INSET),
+        )
+        .push(divider())
+        .push(context_menu::window_anchor(
+            browser.into(),
+            |event, point| match event {
+                Event::Menu(entry, _) => Event::Menu(entry, point),
+                event => event,
+            },
+        ));
+    view.height(Length::Fill).into()
 }
 
 pub(crate) fn activity<'a>(state: &'a State, i18n: &'a I18n) -> Element<'a, Event> {
@@ -285,10 +346,17 @@ pub(crate) fn activity_details<'a>(state: &'a State, i18n: &'a I18n) -> Element<
         row![
             text(i18n.text(Key::Deployment))
                 .size(14)
+                .font(theme::semibold())
                 .width(Length::Fill),
-            IconButton::Inline(28.).button(Icon::Close, Some(Event::DismissActivity), false)
+            IconButton::Inline(28.).view(
+                i18n,
+                Icon::Close,
+                Key::DeploymentClose,
+                Some(Event::DismissActivity)
+            )
         ]
         .align_y(Alignment::Center),
+        divider(),
         status(state, i18n)
     ]
     .spacing(10)

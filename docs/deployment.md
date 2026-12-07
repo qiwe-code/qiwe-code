@@ -10,7 +10,7 @@ remain unchanged. Escape dismisses the current dialog or context menu before clo
 window.
 
 Open **Deployment → Connections** to manage connections in a separate window. Connections remain
-available across all spaces. A notice above **Save** explains this. The server panel and space
+available across all spaces. A notice beside **Save** explains this. The server panel and space
 context menu also open this window. Select a server in the left list. Edit its aligned fields on the
 right. The plus button opens a name and protocol dialog. The toolbar also supports deletion,
 duplication, and renaming. Protocol and authentication controls use dropdown lists. **Save** applies
@@ -69,8 +69,10 @@ starts selected. Up and Down select another server; Enter confirms. Escape or an
 dismisses the chooser. The chooser has no Cancel button. Choosing a target applies only to that
 operation.
 
-Server tabs fit their translated labels and share one baseline. The active tab has a blue underline.
-Narrow editors allow horizontal scrolling without wrapping tab labels.
+Connections and Servers use the same sidebar and editor layout. The header identifies the selected
+record. Forms scroll below the header. The save action stays visible in the footer. Server tabs fit
+their translated labels and share one baseline. The active tab has a blue underline. Narrow editors
+allow horizontal scrolling without wrapping tab labels.
 
 Mappings display the absolute local folder and prefill the project directory. Local folders must
 remain inside that project. Storage keeps local paths relative to the project. Server paths remain
@@ -93,23 +95,24 @@ The server icon on the right opens the Deployment panel. The panel shares the ed
 Git and terminal panels. Drag its left divider to resize it. Closing the panel preserves its loaded
 tree and active operation. The module does not connect automatically on application startup.
 
-Select a server to browse its server root. Expand folders with their arrows or double-click their
-rows. Double-click a remote file to open an editable text buffer. Refresh invalidates cached folders
-and reloads the root directory. Collapse all closes expanded folders without discarding cached
-entries. Right-click local files or folders to upload them. Right-click remote files or folders to
-download them through their mappings. The remote menu also offers upload, open local file, open
-server file, and copy absolute path. Mapped actions stay unavailable outside valid mappings. Remote
-menu actions use the browsed server, independently of the default server. Right-click a local or
-remote file to compare both copies. Comparison immediately opens a separate tab. The loading view
-uses the saved comparison mode. In side-by-side mode, the right pane loads the local file while the
-left pane waits for the server. The completed comparison displays the server snapshot on the left
-and the local snapshot on the right. Matching local snapshots retain their prepared syntax when the
-server response arrives. Changed snapshots receive fresh preparation. Identical files retain both
-comparison panes. Unified mode keeps one column throughout loading and completion. Comparison tabs
-offer the layout switch and unchanged-line folding, independently of the selected file section.
-Ordinary file tabs keep these controls hidden. Comparison tabs use a server icon. Comparison never
-changes the local file. A server response updates its existing tab without changing the selected
-tab. Closing the comparison prevents its response from reopening the tab.
+Select a server to browse its server root. The panel shows the root and connection above the file
+tree. Remote entries use the same icons as Project files. Expand folders with their arrows or
+double-click their rows. Double-click a remote file to open an editable text buffer. Refresh
+invalidates cached folders and reloads the root directory. Collapse all closes expanded folders
+without discarding cached entries. Right-click local files or folders to upload them. Right-click
+remote files or folders to download them through their mappings. The remote menu also offers upload,
+open local file, open server file, and copy absolute path. Mapped actions stay unavailable outside
+valid mappings. Remote menu actions use the browsed server, independently of the default server.
+Right-click a local or remote file to compare both copies. Comparison immediately opens a separate
+tab. The loading view uses the saved comparison mode. In side-by-side mode, the right pane loads the
+local file while the left pane waits for the server. The completed comparison displays the server
+snapshot on the left and the local snapshot on the right. Matching local snapshots retain their
+prepared syntax when the server response arrives. Changed snapshots receive fresh preparation.
+Identical files retain both comparison panes. Unified mode keeps one column throughout loading and
+completion. Comparison tabs offer the layout switch and unchanged-line folding, independently of the
+selected file section. Ordinary file tabs keep these controls hidden. Comparison tabs use a server
+icon. Comparison never changes the local file. A server response updates its existing tab without
+changing the selected tab. Closing the comparison prevents its response from reopening the tab.
 
 | Action                          | macOS default       | Windows and Linux default |
 | ------------------------------- | ------------------- | ------------------------- |

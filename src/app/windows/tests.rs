@@ -921,8 +921,14 @@ fn deployment_editors_fit_the_settings_window_and_keep_keys_inside_connections()
                     .unwrap()
                     .visible_bounds()
                     .unwrap();
-                assert!(name.x >= 176.);
+                assert!(name.x >= theme::SETTINGS_SIDEBAR_WIDTH);
                 assert!(save.x + save.width <= size.width && save.y + save.height <= size.height);
+                let form = ui
+                    .find(iced::widget::Id::new("deployment-editor-scroll"))
+                    .unwrap()
+                    .visible_bounds()
+                    .unwrap();
+                assert!(form.y + form.height <= save.y);
                 if tab == SettingsTab::Connections {
                     assert!(ui.find(app.i18n.text(Key::DeploymentKeys)).is_err());
                     let warning = ui
@@ -930,7 +936,9 @@ fn deployment_editors_fit_the_settings_window_and_keep_keys_inside_connections()
                         .unwrap()
                         .visible_bounds()
                         .unwrap();
-                    assert!(warning.y > name.y && warning.y + warning.height <= save.y);
+                    assert!(warning.y > name.y);
+                    assert!((warning.center_y() - save.center_y()).abs() < 1.);
+                    assert!(warning.x + warning.width <= save.x);
                 }
             }
             if tab == SettingsTab::Deployment {

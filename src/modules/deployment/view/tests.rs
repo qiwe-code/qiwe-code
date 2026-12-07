@@ -745,3 +745,75 @@ fn target_popup_uses_first_server_and_keyboard_navigation_without_editing_the_fi
         }
     }
 }
+
+#[test]
+fn remote_panel_keeps_its_header_controls_and_tree_inside_a_narrow_dock() {
+    use crate::domain::deployment::Connection;
+    use iced::widget::Id;
+
+    let project = Path::new("project");
+    let settings = Connections {
+        connections: vec![Connection {
+            id: "sftp".into(),
+            name: "A long staging connection name".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let profiles = [Profile {
+        id: "staging".into(),
+        name: "Staging server with a long descriptive name".into(),
+        project: project.to_owned(),
+        root: "/public/deep/path".into(),
+        connection: "sftp".into(),
+        ..Default::default()
+    }];
+    let mut state = State::default();
+    state.tree.insert(
+        profiles[0].root.clone(),
+        vec![Entry {
+            path: format!("{}/index.ts", profiles[0].root),
+            name: "index.ts".into(),
+            directory: false,
+            symlink: false,
+            size: 12,
+        }],
+    );
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let i18n = I18n::new(language);
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (200., 440.),
+            panel(&state, &settings, &profiles, Some(project), &i18n),
+        );
+        let header = ui
+            .find(Id::new("deployment-panel-header"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let hide = ui
+            .find(Id::new("deployment-hide"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let selector = ui
+            .find(Id::new("deployment-server-selector"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let browser = ui
+            .find(Id::new("deployment-file-browser"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        assert!(hide.x + hide.width <= header.width);
+        assert!(header.y + header.height <= selector.y);
+        assert!(selector.y + selector.height <= browser.y);
+        assert!(ui.find("index.ts").unwrap().visible_bounds().is_some());
+        ui.click(Id::new("deployment-hide")).unwrap();
+        assert!(
+            ui.into_messages()
+                .any(|event| matches!(event, Event::Toggle))
+        );
+    }
+}

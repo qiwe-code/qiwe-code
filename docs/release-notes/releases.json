@@ -5107,6 +5107,20 @@
         ]
       },
       {
+        "id": "deployment-workspace-layout",
+        "category": "changed",
+        "text": {
+          "en": "Deployment uses the same file icons and panel layout as Project files. Server and connection editors keep Save visible while forms scroll.",
+          "ru": "Deployment использует оформление панели и значки Project files. В окнах серверов и подключений кнопка «Сохранить» видна при прокрутке.",
+          "es": "Despliegue comparte el diseño y los iconos de Archivos del proyecto. Guardar permanece visible al desplazar los formularios."
+        },
+        "sources": [
+          "src/modules/deployment/view/mod.rs",
+          "src/modules/deployment/view/settings.rs",
+          "src/ui/screens/settings.rs"
+        ]
+      },
+      {
         "id": "serde-json-security-update",
         "category": "maintenance",
         "text": {

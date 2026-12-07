@@ -527,18 +527,23 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
         .height(Length::Fill)
         .into()
     };
-    let content = column![
-        container(text(t(heading)).size(20).font(theme::semibold()))
-            .id("settings-section-heading")
-            .padding([16., theme::SETTINGS_CONTENT_INSET]),
-        divider(),
-        body,
-    ]
-    .height(Length::Fill)
-    .width(Length::Fill);
+    let content: Element<'_, Message> = if deployment.is_some() {
+        body
+    } else {
+        column![
+            container(text(t(heading)).size(20).font(theme::semibold()))
+                .id("settings-section-heading")
+                .padding([16., theme::SETTINGS_CONTENT_INSET]),
+            divider(),
+            body,
+        ]
+        .height(Length::Fill)
+        .width(Length::Fill)
+        .into()
+    };
     let (base, window) = match deployment {
-        Some(true) => (content.into(), app.windows.connections),
-        Some(false) => (content.into(), app.windows.deployment),
+        Some(true) => (content, app.windows.connections),
+        Some(false) => (content, app.windows.deployment),
         None => (
             row![navigation, vertical_divider(), content]
                 .height(Length::Fill)
