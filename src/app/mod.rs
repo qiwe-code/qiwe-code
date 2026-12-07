@@ -384,7 +384,7 @@ pub(crate) enum Message {
     SpaceAddAnchor(usize, Option<iced::Point>, Option<iced::Rectangle>),
     CloseSpaceAddMenu(usize),
     CloseSpaceMenu,
-    TogglePinned,
+    SetProjectPinned(usize, PathBuf, bool),
     RemoveProjectFromSpace,
     CloseProjectMenu,
     CloseProjectDestinations,
@@ -824,6 +824,7 @@ impl App {
                     | Message::SetAllSpacesCollapsed(_)
                     | Message::ToggleAllProjects
                     | Message::ToggleProjectSelection(..)
+                    | Message::SetProjectPinned(..)
                     | Message::TransferProject(_)
                     | Message::RevealGitBranches
                     | Message::RevealRepositoryBranches(_)
@@ -1150,16 +1151,16 @@ impl App {
                 return self.update(Message::Navigate(Navigation::Settings));
             }
             Message::RemoveProjectFromSpace => return self.change_selected_projects(None),
-            Message::TogglePinned => {
-                if let Some((space, path, _)) = self.project_menu.take()
-                    && let Some(project) = self.workspace.spaces.get_mut(space).and_then(|group| {
-                        group
-                            .projects
-                            .iter_mut()
-                            .find(|project| project.directory == path)
-                    })
+            Message::SetProjectPinned(space, path, pinned) => {
+                self.project_menu = None;
+                if let Some(project) = self.workspace.spaces.get_mut(space).and_then(|group| {
+                    group
+                        .projects
+                        .iter_mut()
+                        .find(|project| project.directory == path)
+                }) && project.pinned != pinned
                 {
-                    project.pinned = !project.pinned;
+                    project.pinned = pinned;
                     return self.save();
                 }
             }

@@ -153,10 +153,9 @@ Click the space name in the header to switch to any project in that space, inclu
 projects. Press Escape or click outside to close the list. Right-click the space or project name in
 the header to open its sidebar context menu.
 
-Right-click a project and choose **Pin project**. Pinned projects appear before space groups in a
-separate **Pinned** group. Each row identifies its space. The project retains its space membership
-and disappears from that space's sidebar list. **Unpin project** returns it to the list. Pinning
-survives restarts and does not reload the open project.
+Right-click a project and choose **Pin project**. Pinned projects appear at the top of the sidebar
+with their space names. Click the filled pin on the right to unpin a project in either sidebar view.
+In the grouped view, unpinning returns the project to its space. Pins survive restarts.
 
 The sidebar uses compact rows and narrow gaps between spaces. Click a space heading or its arrow to
 collapse or expand its projects. Spaces collapse independently. Collapsing a space keeps its

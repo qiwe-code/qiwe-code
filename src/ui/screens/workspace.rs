@@ -633,7 +633,7 @@ fn all_projects(app: &App) -> Element<'_, Message> {
         .iter()
         .take_while(|&&(space, project)| app.workspace.spaces[space].projects[project].pinned)
         .count();
-    let section = |entries: &[(usize, usize)], start| -> Element<'_, Message> {
+    let section = |entries: &[(usize, usize)], start, action_width| -> Element<'_, Message> {
         let rows = Column::with_children(
             entries
                 .iter()
@@ -644,7 +644,7 @@ fn all_projects(app: &App) -> Element<'_, Message> {
         if can_reorder_projects(app) && entries.len() > 1 {
             reorder::column(
                 rows,
-                0.,
+                action_width,
                 move |from, to| {
                     Message::Space(spaces::Message::MoveInAllProjects(start + from, start + to))
                 },
@@ -655,8 +655,8 @@ fn all_projects(app: &App) -> Element<'_, Message> {
         }
     };
     column![
-        section(&projects[..pinned], 0),
-        section(&projects[pinned..], pinned)
+        section(&projects[..pinned], 0, theme::SPACE_ACTION_SIZE),
+        section(&projects[pinned..], pinned, 0.)
     ]
     .spacing(if pinned > 0 && pinned < projects.len() {
         6
@@ -685,28 +685,14 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
     let has_pinned = !pinned.is_empty();
     let mut visible_projects = Vec::new();
     if has_pinned {
-        let heading = container(
-            row![
-                icon(Icon::Pin, theme::FAINT),
-                text(app.i18n.text(Key::PinnedProjects))
-                    .size(13)
-                    .style(theme::FAINT.text())
-            ]
-            .spacing(8),
-        )
-        .padding([4, 9]);
         let projects = Column::with_children(
             pinned
                 .iter()
                 .map(|&(space, project)| project_entry(app, space, project)),
         )
-        .spacing(4)
+        .spacing(2)
         .width(Length::Fill);
-        groups = groups.push(
-            column![heading, projects]
-                .spacing(4)
-                .padding(iced::padding::bottom(5)),
-        );
+        groups = groups.push(projects.padding(iced::padding::bottom(5)));
         visible_projects.push(pinned);
     }
     let animate_actions = app.animations_enabled();
@@ -1243,9 +1229,11 @@ fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element
         .project_selection
         .as_ref()
         .map(|set| set.contains(space_index, &project.directory));
-    let title: Element<'_, Message> = if app.show_all_projects {
+    let title: Element<'_, Message> = if app.show_all_projects || project.pinned {
         row![
-            container(ellipsis::compact_text(project.name.as_str(), 13.)).max_width(96),
+            container(ellipsis::compact_text(project.name.as_str(), 13.))
+                .id(format!("space-project-name-{space_index}-{project_index}"))
+                .max_width(96),
             text("•").size(11).style(theme::FAINT.text()),
             container(ellipsis::text(group.name.as_str(), 11.))
                 .style(|theme| container::Style::default().color(theme::MUTED.resolve(theme))),
@@ -1259,21 +1247,12 @@ fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element
             container(text(short(&project.name, 20)).size(13))
                 .id(format!("space-project-name-{space_index}-{project_index}"))
         ]
-        .extend(project.pinned.then(|| {
-            text(short(&group.name, 24))
-                .size(11)
-                .style(theme::FAINT.text())
-                .into()
-        }))
         .width(Length::Fill)
         .into()
     };
     let mut contents = Row::new().spacing(7).align_y(Alignment::Center);
     if marked == Some(true) {
         contents = contents.push(icon(Icon::Check, theme::BLUE));
-    }
-    if app.show_all_projects && project.pinned {
-        contents = contents.push(sized_icon(Icon::Pin, theme::FAINT, 13.));
     }
     contents = contents.push(title);
     if app.project_has_changes(&project.directory) {
@@ -1289,26 +1268,42 @@ fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element
         ));
     }
     let entry = tooltip::view(
-        container(
-            button(contents)
-                .padding([5, 9])
-                .width(Length::Fill)
-                .style(theme::action(marked.unwrap_or(active)))
-                .on_press(if app.project_modifiers.command() {
-                    Message::ToggleProjectSelection(space_index, project.directory.clone())
-                } else {
-                    Message::SelectProject(space_index, project_index)
+        button(contents)
+            .padding([5, 9])
+            .width(Length::Fill)
+            .style(theme::action(marked.unwrap_or(active)))
+            .on_press(if app.project_modifiers.command() {
+                Message::ToggleProjectSelection(space_index, project.directory.clone())
+            } else {
+                Message::SelectProject(space_index, project_index)
+            }),
+        text(project.directory.to_string_lossy().into_owned()).size(12),
+        tooltip::Position::Right,
+    );
+    let entry: Element<'_, Message> = if project.pinned {
+        let pin = tooltip::view(
+            container(IconButton::Inline(theme::SPACE_ACTION_SIZE).button(
+                Icon::PinFilled,
+                (!app.picking).then(|| {
+                    Message::SetProjectPinned(space_index, project.directory.clone(), false)
                 }),
-        )
+                false,
+            ))
+            .id(format!("unpin-project-{space_index}-{project_index}")),
+            text(app.i18n.text(Key::UnpinProject)).size(12),
+            tooltip::Position::Right,
+        );
+        row![entry, pin].align_y(Alignment::Center).into()
+    } else {
+        entry.into()
+    };
+    let entry = container(entry)
+        .width(Length::Fill)
         .id(if app.show_all_projects {
             format!("all-project-{space_index}-{project_index}")
         } else {
             format!("space-project-{space_index}-{project_index}")
-        })
-        .width(Length::Fill),
-        text(project.directory.to_string_lossy().into_owned()).size(12),
-        tooltip::Position::Right,
-    );
+        });
     let path = project.directory.clone();
     context_menu::trigger(entry, move |point| {
         Message::ProjectMenu(space_index, path.clone(), point)
@@ -1419,7 +1414,7 @@ fn project_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Mes
                     } else {
                         Key::PinProject
                     },
-                    Message::TogglePinned,
+                    Message::SetProjectPinned(*source, path.clone(), !project.pinned),
                 ))
                 .id("toggle-project-pin"),
                 item(Key::ProjectOpenFolder, Message::ProjectFolder(false)),

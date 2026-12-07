@@ -493,7 +493,6 @@ file-count = { $count ->
    *[other] { $count } файлов
     }
 
-pinned-projects = Закреплённые
 pin-project = Закрепить проект
 unpin-project = Открепить проект
 projects-selected = Выбрано проектов: { $count }

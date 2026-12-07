@@ -491,7 +491,6 @@ file-count = { $count ->
    *[other] { $count } files
     }
 
-pinned-projects = Pinned
 pin-project = Pin project
 unpin-project = Unpin project
 projects-selected = Selected projects: { $count }

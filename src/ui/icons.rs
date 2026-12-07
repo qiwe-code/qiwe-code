@@ -60,6 +60,7 @@ pub(crate) enum Icon {
     Upload,
     Update,
     Pin,
+    PinFilled,
     Refresh,
     Close,
     Search,
@@ -124,6 +125,7 @@ impl Icon {
             Self::Upload => "upload",
             Self::Update => "update",
             Self::Pin => "pin",
+            Self::PinFilled => "pin-filled",
             Self::Refresh => "refresh",
             Self::Close => "close",
             Self::Search => "search",
@@ -545,6 +547,19 @@ impl Drawing {
                     (7., 2.),
                 ]);
                 line(&[(10., 12.), (10., 19.)]);
+            }
+            Icon::PinFilled => {
+                line(&[(10., 12.), (10., 18.)]);
+                let head = Path::new(|path| {
+                    path.move_to(Point::new(7., 2.));
+                    path.line_to(Point::new(13., 2.));
+                    path.line_to(Point::new(13., 8.));
+                    path.line_to(Point::new(16., 12.));
+                    path.line_to(Point::new(4., 12.));
+                    path.line_to(Point::new(7., 8.));
+                    path.close();
+                });
+                frame.fill(&head, self.1.resolve(theme));
             }
             Icon::CollapseLines => {
                 line(&[(3., 10.), (17., 10.)]);

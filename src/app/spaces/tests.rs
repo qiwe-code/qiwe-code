@@ -147,8 +147,63 @@ fn project_context_menu_pins_above_spaces_and_persists_without_duplicates() {
             PathBuf::from("web"),
             iced::Point::ORIGIN,
         ));
-        let _ = app.update(AppMessage::TogglePinned);
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        ui.click(Id::new("toggle-project-pin")).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
         assert!(!app.workspace.spaces[0].projects[1].pinned);
+    }
+}
+
+#[test]
+fn the_trailing_pin_unpins_a_project_in_either_sidebar_view() {
+    use iced::widget::Id;
+
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        for all_projects in [false, true] {
+            let mut app = state(language);
+            app.workspace
+                .create_space("Studio".into(), vec!["design".into(), "web".into()]);
+            app.workspace
+                .create_space("Current".into(), vec!["web".into()]);
+            app.workspace.spaces[0].projects[1].pinned = true;
+            app.workspace.spaces[1].projects[0].pinned = true;
+            app.show_all_projects = all_projects;
+            let row = if all_projects {
+                "all-project-0-1"
+            } else {
+                "space-project-0-1"
+            };
+            let pin = Id::new("unpin-project-0-1");
+            let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+            let row_bounds = ui.find(Id::new(row)).unwrap().visible_bounds().unwrap();
+            let name = ui.find(Id::new("space-project-name-0-1")).unwrap().bounds();
+            let space = ui.find("Studio").unwrap().bounds();
+            let pin_bounds = ui.find(pin.clone()).unwrap().visible_bounds().unwrap();
+            assert!(
+                (row_bounds.x + row_bounds.width - pin_bounds.x - pin_bounds.width).abs() < 0.1
+            );
+            assert!((name.center_y() - pin_bounds.center_y()).abs() < 0.5);
+            assert!((name.center_y() - space.center_y()).abs() < 2.);
+            assert!(name.x + name.width < space.x && space.x < pin_bounds.x);
+            ui.click(pin.clone()).unwrap();
+            let messages: Vec<_> = ui.into_messages().collect();
+            assert!(
+                matches!(messages.as_slice(), [AppMessage::SetProjectPinned(0, path, false)] if path == &PathBuf::from("web")),
+                "{messages:?}"
+            );
+            for message in messages {
+                let _ = app.update(message);
+            }
+            assert!(app.saving);
+            assert_eq!(app.workspace.selected_space, Some(1));
+            assert!(app.workspace.spaces[1].projects[0].pinned);
+            let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+            assert!(ui.find(pin).is_err());
+            let row_after = ui.find(Id::new(row)).unwrap().visible_bounds().unwrap();
+            assert!(row_after.y > row_bounds.y);
+        }
     }
 }
 

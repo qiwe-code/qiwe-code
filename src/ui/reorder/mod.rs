@@ -74,6 +74,20 @@ struct Groups<'a, Message> {
     on_project_drop: Box<ProjectDrop<'a, Message>>,
 }
 
+impl<Message> Groups<'_, Message> {
+    fn is_pinned(&self, group: usize) -> bool {
+        self.has_pinned && group == 0
+    }
+
+    fn project_rows<'a>(&self, group: usize, entry: Layout<'a>) -> Option<Layout<'a>> {
+        if self.is_pinned(group) {
+            Some(entry)
+        } else {
+            entry.children().nth(1)
+        }
+    }
+}
+
 struct Reorder<'a, Message> {
     content: Element<'a, Message>,
     action_width: f32,
@@ -185,11 +199,13 @@ impl<Message> Reorder<'_, Message> {
                 return (point.x < entry.bounds().x + entry.bounds().width - self.action_width)
                     .then_some(Source::Row(group));
             };
-            let heading = entry.children().next()?.bounds();
-            if heading.contains(point) {
-                return (!(groups.has_pinned && group == 0)
-                    && point.x < heading.x + heading.width - self.action_width)
-                    .then_some(Source::Row(group));
+            let pinned = groups.is_pinned(group);
+            if !pinned {
+                let heading = entry.children().next()?.bounds();
+                if heading.contains(point) {
+                    return (point.x < heading.x + heading.width - self.action_width)
+                        .then_some(Source::Row(group));
+                }
             }
             if groups
                 .project_counts
@@ -198,11 +214,15 @@ impl<Message> Reorder<'_, Message> {
                 .unwrap_or_default()
                 > 0
             {
-                return entry
+                return groups
+                    .project_rows(group, entry)?
                     .children()
-                    .nth(1)?
-                    .children()
-                    .position(|row| row.bounds().contains(point))
+                    .position(|row| {
+                        let bounds = row.bounds();
+                        bounds.contains(point)
+                            && (!pinned
+                                || point.x < bounds.x + bounds.width - theme::SPACE_ACTION_SIZE)
+                    })
                     .map(|row| Source::Project { group, row });
             }
         }
@@ -220,11 +240,9 @@ impl<Message> Reorder<'_, Message> {
                 })
             }
             Source::Project { group, row } => Some(
-                layout
-                    .children()
-                    .nth(group)?
-                    .children()
-                    .nth(1)?
+                self.groups
+                    .as_ref()?
+                    .project_rows(group, layout.children().nth(group)?)?
                     .children()
                     .nth(row)?
                     .bounds(),
@@ -286,7 +304,7 @@ impl<Message> Reorder<'_, Message> {
                 let position = project::original_position(source, position);
                 let (destination, entry) =
                     layout.children().enumerate().find(|(index, entry)| {
-                        !(groups.has_pinned && *index == 0) && entry.bounds().contains(position)
+                        !groups.is_pinned(*index) && entry.bounds().contains(position)
                     })?;
                 let project_list = entry.children().nth(1).filter(|projects| {
                     groups

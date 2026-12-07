@@ -653,7 +653,6 @@ message_keys! {
     UpdateCheckFailed => "update-check-failed",
 
     Spaces => "spaces",
-    PinnedProjects => "pinned-projects",
     PinProject => "pin-project",
     UnpinProject => "unpin-project",
     ProjectsSelected => "projects-selected",

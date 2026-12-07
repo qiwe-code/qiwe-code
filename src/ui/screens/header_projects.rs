@@ -28,17 +28,10 @@ pub(super) fn title(app: &App) -> Element<'_, Message> {
     } else if let Some(index) = app.workspace.selected_space
         && let Some(space) = app.workspace.spaces.get(index)
     {
-        let control = button(
-            row![
-                heading(short(&space.name, 24)),
-                sized_icon(Icon::Down, theme::MUTED, 13.),
-            ]
-            .align_y(Alignment::Center)
-            .spacing(4),
-        )
-        .padding([4, 6])
-        .style(theme::action(app.header_projects.is_some()))
-        .on_press(Message::OpenHeaderProjects);
+        let control = button(heading(short(&space.name, 24)))
+            .padding([4, 6])
+            .style(theme::action(app.header_projects.is_some()))
+            .on_press(Message::OpenHeaderProjects);
         let space = context_menu::trigger(
             container(control).id("workspace-heading-space"),
             move |point| Message::SpaceMenu(index, point),
