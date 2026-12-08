@@ -6,7 +6,8 @@ QIWE Code is a native editor for source code, Git history, and pipelines. It use
 
 Visit the [QIWE Code website](https://qiwe-code.ru/) for downloads. The
 [website repository](https://github.com/qiwe-code/qiwe-code-website) owns the public site and its
-deployment. Use the [documentation index](docs/README.md) for editor and release references.
+deployment. Use the [documentation index](docs/README.md) for editor and release references. See the
+[contributor guide](CONTRIBUTING.md) for checks and pull requests.
 
 Create named spaces and add local project folders. Browse files with syntax highlighting and inspect
 branches, commits, and historical file versions. Connect GitHub Actions or GitLab pipelines through

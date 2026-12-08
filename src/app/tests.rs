@@ -3547,9 +3547,10 @@ export function App() {
     search.selected = 1;
     search.prepare_results();
     let hit = &search.results.hits[search.selected];
-    let window = Excerpt::window(hit.found.line);
-    let mut excerpt = Excerpt::new(window.start);
-    for line in before.lines().skip(window.start).take(window.len()) {
+    // Start the screenshot near the selected match before the preview scroll task runs.
+    let start = hit.found.line.saturating_sub(3);
+    let mut excerpt = Excerpt::new(start);
+    for line in before.lines().skip(start).take(12) {
         excerpt.push(line);
     }
     search.preview = Some(std::sync::Arc::new(

@@ -5014,7 +5014,9 @@
     "version": "1.7.2",
     "status": "released",
     "publishedAt": "2026-12-08T07:41:13Z",
-    "tags": ["v1.7.2"],
+    "tags": [
+      "v1.7.2"
+    ],
     "source": "fb7261762713b21fef9cfa6578cd89e903b3fe54",
     "items": [
       {
@@ -5175,7 +5177,7 @@
     ]
   },
   {
-    "version": "unreleased",
+    "version": "1.7.3",
     "status": "prepared",
     "publishedAt": null,
     "tags": [],
@@ -5195,7 +5197,16 @@
           "vendor/iced_widget/src/text_editor.rs",
           "vendor/iced_graphics/src/text/editor.rs"
         ]
-      },
+      }
+    ]
+  },
+  {
+    "version": "unreleased",
+    "status": "prepared",
+    "publishedAt": null,
+    "tags": [],
+    "source": null,
+    "items": [
       {
         "id": "automatic-vue-language-server",
         "category": "added",
@@ -5381,6 +5392,19 @@
         "sources": [
           "src/app/editor/definition.rs",
           "src/ui/editor/definition.rs"
+        ]
+      },
+      {
+        "id": "editor-contributor-guide",
+        "category": "added",
+        "text": {
+          "en": "The contributor guide explains how to propose changes, run the required checks, and open a pull request.",
+          "ru": "Руководство для участников объясняет, как предложить изменения, выполнить обязательные проверки и открыть запрос на слияние.",
+          "es": "La guía de contribución explica cómo proponer cambios, ejecutar las comprobaciones obligatorias y abrir una solicitud de incorporación."
+        },
+        "sources": [
+          "CONTRIBUTING.md",
+          "docs/rules/workflow.md"
         ]
       }
     ]
