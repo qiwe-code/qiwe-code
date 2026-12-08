@@ -5014,7 +5014,9 @@
     "version": "1.7.2",
     "status": "released",
     "publishedAt": "2026-12-08T07:41:13Z",
-    "tags": ["v1.7.2"],
+    "tags": [
+      "v1.7.2"
+    ],
     "source": "fb7261762713b21fef9cfa6578cd89e903b3fe54",
     "items": [
       {
@@ -5175,7 +5177,7 @@
     ]
   },
   {
-    "version": "unreleased",
+    "version": "1.7.3",
     "status": "prepared",
     "publishedAt": null,
     "tags": [],
@@ -5197,5 +5199,13 @@
         ]
       }
     ]
+  },
+  {
+    "version": "unreleased",
+    "status": "prepared",
+    "publishedAt": null,
+    "tags": [],
+    "source": null,
+    "items": []
   }
 ]
