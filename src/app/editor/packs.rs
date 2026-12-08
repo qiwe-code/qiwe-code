@@ -2,10 +2,11 @@
 
 use super::Event;
 use crate::{
-    app::{App, Message},
+    app::{App, Message, VueInstallState},
     i18n::Key,
     infrastructure::{
         language_server::{
+            managed_vue,
             routing::{self, Installed},
             service::Service,
         },
@@ -19,6 +20,49 @@ use std::{
 };
 
 impl App {
+    fn vue_server_needed(&self) -> bool {
+        !self.editor.packs_loading
+            && !self
+                .workspace
+                .preferences
+                .language_servers
+                .contains_key("vue")
+            && self.current_diagnostic_report().is_some_and(|report| {
+                report.failed && matches!(report.issue, Some(routing::SetupIssue::ManagedVue))
+            })
+    }
+
+    pub(in crate::app) fn install_vue_server(&mut self, retry: bool) -> Task<Message> {
+        let allowed = match self.language_server_settings.vue_install {
+            VueInstallState::Pending => true,
+            VueInstallState::Installing => false,
+            VueInstallState::Installed | VueInstallState::Failed(_) => retry,
+        };
+        if !allowed || !self.vue_server_needed() {
+            return Task::none();
+        }
+        self.language_server_settings.vue_install = VueInstallState::Installing;
+        Task::perform(managed_vue::install(), Message::VueServerInstalled)
+    }
+
+    pub(in crate::app) fn finish_vue_server_install(
+        &mut self,
+        result: Result<(), managed_vue::Error>,
+    ) -> Task<Message> {
+        self.language_server_settings.vue_install = match result {
+            Ok(()) => VueInstallState::Installed,
+            Err(managed_vue::Error::Runtime) => VueInstallState::Failed(Key::VueServerNeedsRuntime),
+            Err(managed_vue::Error::Install) => {
+                VueInstallState::Failed(Key::VueServerInstallFailed)
+            }
+        };
+        if result.is_ok() && self.vue_server_needed() {
+            self.editor.diagnostics = None;
+            return self.refresh_diagnostics();
+        }
+        Task::none()
+    }
+
     pub(crate) fn package_build_option(
         &self,
         id: &str,
@@ -246,7 +290,7 @@ impl App {
             .filter(|p| {
                 p.kind == crate::domain::store::Kind::Language
                     && p.compatible()
-                    && !self.store.registry.packages.contains_key(&p.id)
+                    && !self.language_package_installed(&p.id)
             })
             .filter_map(|p| Some((p.id.clone(), p.detect.clone()?)))
             .collect();
@@ -264,6 +308,40 @@ impl App {
             },
             move |ids| Message::Editor(Event::Recommended(request, ids)),
         )
+    }
+
+    fn language_package_installed(&self, id: &str) -> bool {
+        self.store.registry.packages.contains_key(id)
+            || self.editor.packs.iter().any(|pack| pack.profile.id == id)
+    }
+
+    pub(crate) fn should_suggest_language_package(
+        &self,
+        package: &crate::domain::store::Package,
+        path: &Path,
+    ) -> bool {
+        if self.language_package_installed(&package.id) {
+            return false;
+        }
+        if package.id != "nuxt" {
+            return true;
+        }
+        // Keep the decision while the user edits the file and waits for fresh diagnostics.
+        let covered = self.editor.diagnostics.as_ref().is_some_and(|report| {
+            report.generation == self.generation
+                && report.tab == self.preview().id
+                && (!report.failed || matches!(report.issue, Some(routing::SetupIssue::ManagedVue)))
+        });
+        !covered
+            || !self.editor.packs.iter().any(|pack| {
+                pack.enabled
+                    && package.dependencies.contains_key(&pack.profile.id)
+                    && pack
+                        .profile
+                        .routes
+                        .iter()
+                        .any(|route| route.language(path).is_some())
+            })
     }
 
     pub(super) fn update_pack_recommendations(&mut self, event: Event) -> Task<Message> {
@@ -303,6 +381,16 @@ impl App {
             return None;
         }
         Some(match report.issue.as_ref()? {
+            SetupIssue::ManagedVue => (
+                match self.language_server_settings.vue_install {
+                    VueInstallState::Installing => Key::VueServerInstalling,
+                    VueInstallState::Failed(key) => key,
+                    VueInstallState::Pending | VueInstallState::Installed => {
+                        Key::VueServerInstallFailed
+                    }
+                },
+                None,
+            ),
             SetupIssue::Program(name) => (Key::PackProgramMissing, Some(name.as_str())),
             SetupIssue::Dependency(name) => (Key::PackDependencyMissing, Some(name.as_str())),
             SetupIssue::Version(required) => (Key::PackServerVersion, Some(required.as_str())),

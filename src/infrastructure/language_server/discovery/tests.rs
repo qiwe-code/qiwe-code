@@ -10,11 +10,11 @@ fn npm_launch_uses_node_and_preserves_script_paths_as_one_argument() {
         .join("tools with spaces & symbols");
     let package = directory.join("node_modules/pyright");
     std::fs::create_dir_all(package.join("dist")).unwrap();
-    std::fs::write(directory.join("node.exe"), "").unwrap();
+    std::fs::write(directory.join(NODE), "").unwrap();
     std::fs::write(package.join("dist/server.js"), "").unwrap();
     std::fs::write(
         package.join("package.json"),
-        r#"{"bin":{"pyright-langserver":"./dist/server.js"}}"#,
+        r#"{"name":"pyright","bin":{"pyright-langserver":"./dist/server.js"}}"#,
     )
     .unwrap();
     for candidate in [&directory, &directory.join("node_modules/.bin")] {
@@ -25,7 +25,7 @@ fn npm_launch_uses_node_and_preserves_script_paths_as_one_argument() {
             std::slice::from_ref(&directory),
         )
         .unwrap();
-        assert_eq!(server.program, directory.join("node.exe"));
+        assert_eq!(server.program, directory.join(NODE));
         let [script, option] = server.arguments.as_slice() else {
             panic!("Expected the script and its option as separate arguments");
         };
@@ -44,16 +44,68 @@ fn npm_discovery_rejects_missing_runtime_and_escaping_entry_paths() {
     let package = temp.path().join("node_modules/intelephense");
     std::fs::create_dir_all(&package).unwrap();
     std::fs::write(package.join("server.js"), "").unwrap();
-    std::fs::write(package.join("package.json"), r#"{"bin":"server.js"}"#).unwrap();
-    assert!(npm_server(temp.path(), "intelephense", &["--stdio"], &[]).is_none());
-    std::fs::write(temp.path().join("node.exe"), "").unwrap();
-    assert!(npm_server(temp.path(), "intelephense", &["--stdio"], &[]).is_some());
     std::fs::write(
         package.join("package.json"),
-        r#"{"bin":"../intelephense/server.js"}"#,
+        r#"{"name":"intelephense","bin":"server.js"}"#,
     )
     .unwrap();
     assert!(npm_server(temp.path(), "intelephense", &["--stdio"], &[]).is_none());
+    std::fs::write(temp.path().join(NODE), "").unwrap();
+    let search = [temp.path().to_owned()];
+    assert!(npm_server(temp.path(), "intelephense", &["--stdio"], &search).is_some());
+    std::fs::write(
+        package.join("package.json"),
+        r#"{"name":"intelephense","bin":"../intelephense/server.js"}"#,
+    )
+    .unwrap();
+    assert!(npm_server(temp.path(), "intelephense", &["--stdio"], &search).is_none());
+}
+
+#[test]
+fn package_discovery_skips_an_incompatible_nested_server_and_keeps_manual_overrides() {
+    use std::fs;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let project = root.join("project");
+    let tools = root.join("tools");
+    fs::create_dir_all(tools.join("bin")).unwrap();
+    fs::write(tools.join("bin").join(NODE), "").unwrap();
+    let write_package = |directory: &Path, version: &str| {
+        let path = directory.join("node_modules/@vue/language-server");
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("server.js"), "").unwrap();
+        let package = serde_json::json!({
+            "name": "@vue/language-server",
+            "version": version,
+            "bin": {"vue-language-server": "server.js"}
+        });
+        fs::write(path.join("package.json"), package.to_string()).unwrap();
+        path.join("server.js")
+    };
+    let incompatible = write_package(&project, "3.0.0");
+    let expected = write_package(&root, "2.2.12");
+    let profile = crate::domain::language::pack::parse(br#"
+        {"schema":1,"id":"vue","version":"1.0.0","routes":[{"languages":{"vue":"vue"},
+        "server":{"program":"vue-language-server","npmPackage":"@vue/language-server","npmVersion":"<3"}}]}
+    "#).unwrap();
+    let discover = |configured| {
+        discover_package(
+            &profile.routes[0].server,
+            "vue-language-server",
+            &["--stdio"],
+            [project.clone(), root.clone()].into_iter(),
+            std::slice::from_ref(&tools),
+            configured,
+        )
+        .unwrap()
+    };
+    let server = discover(None);
+    assert_eq!(
+        Path::new(&server.arguments[0]),
+        dunce::simplified(&expected)
+    );
+    assert_eq!(server.npm_version("@vue/language-server").unwrap().major, 2);
+    assert_eq!(discover(incompatible.to_str()).program, incompatible);
 }
 #[test]
 fn version_checks_read_the_package_that_owns_the_executable() {

@@ -5195,6 +5195,45 @@
           "vendor/iced_widget/src/text_editor.rs",
           "vendor/iced_graphics/src/text/editor.rs"
         ]
+      },
+      {
+        "id": "automatic-vue-language-server",
+        "category": "added",
+        "text": {
+          "en": "With the Vue package enabled, QIWE finds or downloads a compatible server when you open a Vue file.",
+          "ru": "При включённом пакете Vue редактор находит или скачивает совместимый сервер при открытии файла Vue.",
+          "es": "Con el paquete Vue activado, QIWE busca o descarga un servidor compatible al abrir un archivo Vue."
+        },
+        "sources": [
+          "src/app/editor/packs.rs",
+          "src/infrastructure/language_server/managed_vue/mod.rs"
+        ]
+      },
+      {
+        "id": "project-language-server-discovery",
+        "category": "changed",
+        "text": {
+          "en": "QIWE searches project dependencies for compatible language servers.",
+          "ru": "QIWE ищет совместимые языковые серверы среди зависимостей проекта.",
+          "es": "QIWE busca servidores de lenguaje compatibles entre las dependencias del proyecto."
+        },
+        "sources": [
+          "src/infrastructure/language_server/discovery.rs",
+          "src/infrastructure/language_server/routing/mod.rs"
+        ]
+      },
+      {
+        "id": "language-package-recommendations",
+        "category": "fixed",
+        "text": {
+          "en": "The editor excludes installed language packages from suggestions. The Nuxt suggestion closes when Vue support is ready.",
+          "ru": "Редактор исключает установленные языковые пакеты из рекомендаций. Предложение Nuxt исчезает, когда поддержка Vue готова.",
+          "es": "El editor excluye de las sugerencias los paquetes de lenguaje instalados. La sugerencia de Nuxt desaparece al activarse Vue."
+        },
+        "sources": [
+          "src/app/editor/packs.rs",
+          "src/ui/editor/language_support/mod.rs"
+        ]
       }
     ]
   }

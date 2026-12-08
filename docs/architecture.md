@@ -709,6 +709,11 @@ formatting without rewriting source files. `app/editor` coordinates asynchronous
 and rejects obsolete results. `ui/editor` renders completion, definition, and diagnostic surfaces.
 See [code assistance](language-servers.md) for supported programs and current limitations.
 
+The Vue profile can request a managed server when discovery finds no compatible server. `app/editor`
+starts one background installation and refreshes diagnostics after it completes.
+`infrastructure/language_server/managed_vue` installs a pinned package outside project directories.
+It validates the staged executable before moving it into application data.
+
 Language packages can add methods when a project contains the configured tool and its configuration
 file. An explicit disable setting takes precedence. A changed tool selection invalidates the cached
 server session. The editor accepts the first successful formatting response, including an empty edit

@@ -36,8 +36,8 @@ impl Server {
         use std::io::Read;
         let script = if self
             .program
-            .file_name()
-            .is_some_and(|name| name.eq_ignore_ascii_case("node.exe"))
+            .file_stem()
+            .is_some_and(|name| name.eq_ignore_ascii_case("node"))
         {
             Path::new(self.arguments.first()?)
         } else {
@@ -110,6 +110,14 @@ pub(in crate::infrastructure) fn discover(
     managed: &[PathBuf],
     configured: Option<&str>,
 ) -> Option<Server> {
+    let directories = server_directories(managed);
+    if let Some(program) = configured {
+        return configured_server(program, name, arguments, npm_package, &directories);
+    }
+    system_servers(name, arguments, npm_package, &directories).next()
+}
+
+fn server_directories(managed: &[PathBuf]) -> Vec<PathBuf> {
     let mut directories = search_directories(std::env::var_os("PATH").as_deref());
     for root in managed {
         directories.push(root.join("node_modules/.bin"));
@@ -119,33 +127,44 @@ pub(in crate::infrastructure) fn discover(
         directories.push(base.home_dir().join(".cargo/bin"));
         directories.push(base.home_dir().join("go/bin"));
     }
-    if let Some(program) = configured {
-        let program = PathBuf::from(program);
-        if program
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("phar"))
-        {
-            return php_archive(&program, arguments, &directories);
-        }
-        if cfg!(windows)
-            && program
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("cmd"))
-        {
-            return npm_entry(
-                program.parent()?,
-                name,
-                npm_package?,
-                arguments,
-                &directories,
-            );
-        }
-        return Some(Server {
-            program,
-            arguments: arguments.iter().map(|value| (*value).to_owned()).collect(),
-        });
+    directories
+}
+
+fn configured_server(
+    program: &str,
+    name: &str,
+    arguments: &[&str],
+    npm_package: Option<&str>,
+    directories: &[PathBuf],
+) -> Option<Server> {
+    let program = PathBuf::from(program);
+    let extension = program.extension();
+    if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("phar")) {
+        return php_archive(&program, arguments, directories);
     }
-    for directory in &directories {
+    if cfg!(windows) && extension.is_some_and(|ext| ext.eq_ignore_ascii_case("cmd")) {
+        let directory = program.parent()?;
+        return npm_entry(
+            directory,
+            name,
+            npm_package?,
+            arguments,
+            std::iter::once(directory).chain(directories.iter().map(PathBuf::as_path)),
+        );
+    }
+    Some(Server {
+        program,
+        arguments: arguments.iter().map(|value| (*value).to_owned()).collect(),
+    })
+}
+
+fn system_servers<'a>(
+    name: &'a str,
+    arguments: &'a [&'a str],
+    npm_package: Option<&'a str>,
+    directories: &'a [PathBuf],
+) -> impl Iterator<Item = Server> + 'a {
+    directories.iter().filter_map(move |directory| {
         let program = directory.join(if cfg!(windows) {
             format!("{name}.exe")
         } else {
@@ -160,18 +179,61 @@ pub(in crate::infrastructure) fn discover(
         if let Some(server) = php_archive(
             &directory.join(format!("{name}.phar")),
             arguments,
-            &directories,
+            directories,
         ) {
             return Some(server);
         }
         if cfg!(windows)
             && let Some(package) = npm_package
-            && let Some(server) = npm_entry(directory, name, package, arguments, &directories)
+            && let Some(server) = npm_entry(
+                directory,
+                name,
+                package,
+                arguments,
+                std::iter::once(directory.as_path())
+                    .chain(directories.iter().map(PathBuf::as_path)),
+            )
         {
             return Some(server);
         }
+        None
+    })
+}
+
+pub(super) fn discover_package(
+    spec: &crate::domain::language::pack::Server,
+    name: &str,
+    arguments: &[&str],
+    roots: impl Iterator<Item = PathBuf>,
+    managed: &[PathBuf],
+    configured: Option<&str>,
+) -> Option<Server> {
+    let package = spec.npm_package.as_deref();
+    let directories = server_directories(managed);
+    if let Some(program) = configured {
+        return configured_server(program, name, arguments, package, &directories);
     }
-    None
+    let local = roots.filter_map(|root| {
+        npm_entry(
+            &root,
+            name,
+            package?,
+            arguments,
+            directories.iter().map(PathBuf::as_path),
+        )
+    });
+    let mut incompatible = None;
+    for server in local.chain(system_servers(name, arguments, package, &directories)) {
+        if let Some(required) = &spec.npm_version
+            && let Some(version) = package.and_then(|package| server.npm_version(package))
+            && !required.matches(&version)
+        {
+            incompatible.get_or_insert(server);
+        } else {
+            return Some(server);
+        }
+    }
+    incompatible
 }
 
 // Invoke a PHP archive directly through its interpreter on every supported platform.
@@ -207,16 +269,18 @@ fn npm_server(
             .find(|p| p.program == Some(name))?
             .npm_package?,
         arguments,
-        search,
+        search.iter().map(PathBuf::as_path),
     )
 }
 
-fn npm_entry(
+pub(super) const NODE: &str = if cfg!(windows) { "node.exe" } else { "node" };
+
+pub(super) fn npm_entry<'a>(
     directory: &Path,
     name: &str,
     package: &str,
     arguments: &[&str],
-    search: &[PathBuf],
+    search: impl Iterator<Item = &'a Path>,
 ) -> Option<Server> {
     use std::io::Read;
     let modules = if directory.file_name().is_some_and(|name| name == ".bin") {
@@ -235,6 +299,9 @@ fn npm_entry(
         return None;
     }
     let metadata: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    if metadata["name"].as_str() != Some(package) {
+        return None;
+    }
     let entry = metadata["bin"]
         .as_str()
         .or_else(|| metadata["bin"][name].as_str())?;
@@ -251,9 +318,8 @@ fn npm_entry(
     if !script.is_file() {
         return None;
     }
-    let node = std::iter::once(directory.to_owned())
-        .chain(search.iter().cloned())
-        .map(|directory| directory.join("node.exe"))
+    let node = search
+        .map(|directory| directory.join(NODE))
         .find(|node| node.is_file())?;
     let mut parameters = vec![dunce::simplified(&script).to_str()?.to_owned()];
     parameters.extend(arguments.iter().map(|argument| (*argument).to_owned()));

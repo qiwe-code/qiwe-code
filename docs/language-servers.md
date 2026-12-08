@@ -100,6 +100,12 @@ does not identify a Go project. Select **View package** to review a suggestion i
 **Choose package** when several packages match. Dismiss the suggestion to keep editing. It stays
 hidden until you close and reopen the file.
 
+The editor hides the Nuxt suggestion for Vue files that already receive Vue support. You can still
+find Nuxt in the store. QIWE suggests NestJS for TypeScript files in projects with NestJS.
+
+The NestJS package shows HTTP paths on route decorators. It can open a provider registration from a
+literal injection token. Install it to use these features alongside TypeScript support.
+
 The editor starts a server when an open document needs its features. Each profile can associate file
 extensions with language identifiers. The nearest matching ancestor selects the server's working
 directory. A project marker can require a framework dependency in that directory's `package.json`.
@@ -113,11 +119,19 @@ from matching servers. Typing cancels an earlier completion request. Changing pr
 packages stops the old sessions. Each server receives open document snapshots from its matching
 route and subproject.
 
-The editor shows a setup notice when the current file needs a specific action. For a missing server,
-open its settings directly from the notice. Use **Choose path** to select an existing local server.
-For Python, choose a project interpreter when the default environment differs from your project. The
-Python profile also detects `.venv` and `venv`. The Vue profile uses the TypeScript SDK from the
-project or its workspace.
+QIWE searches the active project and workspace for installed npm language servers. It skips known
+incompatible versions when it finds a compatible server. A custom path takes priority.
+
+With the Vue package enabled, open a Vue file to start code assistance automatically. If no
+compatible server exists, QIWE downloads Vue Language Server 2.2.12 in the background. The download
+requires npm and either Node.js 20 or Node.js 22 and later. QIWE stores the server in its own
+application data and reuses it across projects. The installation leaves project dependencies intact.
+If setup fails, choose **Retry** in the editor.
+
+For other missing servers, open settings directly from the editor notice. Use **Choose path** to
+select an existing local server. For Python, choose a project interpreter when the default
+environment differs from your project. The Python profile also detects `.venv` and `venv`. The Vue
+profile uses the TypeScript SDK from the project or its workspace.
 
 On Windows, QIWE passes ordinary drive paths to external tools when they refer to the same files.
 This lets Vue load the project's TypeScript SDK when the editor uses an extended-length project

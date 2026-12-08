@@ -35,15 +35,13 @@ impl fmt::Display for PackageChoice<'_> {
 
 pub(super) fn available(app: &App) -> impl Iterator<Item = &crate::domain::store::Package> {
     let preview = app.preview();
-    let suggestions: &[String] = if preview.language_suggestions_dismissed || preview.path.is_none()
-    {
+    let suggestions: &[String] = if preview.language_suggestions_dismissed {
         &[]
     } else {
         &app.editor.recommended
     };
     suggestions
         .iter()
-        .filter(|id| !app.store.registry.packages.contains_key(*id))
         .filter_map(|id| {
             app.store
                 .catalog
@@ -53,7 +51,12 @@ pub(super) fn available(app: &App) -> impl Iterator<Item = &crate::domain::store
                 .find(|package| &package.id == id)
         })
         .filter(|package| {
-            package.kind == crate::domain::store::Kind::Language && package.compatible()
+            package.kind == crate::domain::store::Kind::Language
+                && package.compatible()
+                && preview
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| app.should_suggest_language_package(package, path))
         })
 }
 
@@ -69,7 +72,8 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         })
         .collect();
     let setup = app.language_status().and_then(|(key, detail)| {
-        setup_action(app, key, detail).map(|action| (key, detail, action))
+        let action = setup_action(app, key, detail);
+        (action.is_some() || key == Key::VueServerInstalling).then_some((key, detail, action))
     });
     if choices.is_empty() && setup.is_none() {
         // A fixed zero height removes this child from Column and resets the following editor.
@@ -78,15 +82,25 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     responsive(move |size| {
         let compact = size.width < 375.;
         let mut notices = Column::new();
-        if let Some((key, detail, (label, message))) = &setup {
+        if let Some((key, detail, control)) = &setup {
+            let symbol = if *key == Key::VueServerInstalling {
+                mark(Icon::Refresh, theme::BLUE)
+            } else {
+                mark(Icon::Warning, theme::YELLOW)
+            };
             notices = notices.push(notice(
-                mark(Icon::Warning, theme::YELLOW),
+                symbol,
                 app.i18n.text(*key),
                 detail.map(str::to_owned),
-                action(
-                    app.i18n.text(*label),
-                    message.clone(),
-                    "editor-language-setup-action",
+                control.as_ref().map_or_else(
+                    || space().into(),
+                    |(label, message)| {
+                        action(
+                            app.i18n.text(*label),
+                            message.clone(),
+                            "editor-language-setup-action",
+                        )
+                    },
                 ),
                 None,
                 compact,
@@ -111,6 +125,9 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 fn setup_action(app: &App, key: Key, detail: Option<&str>) -> Option<(Key, Message)> {
     let settings = Message::Editor(Event::OpenLanguageSettings);
     Some(match key {
+        Key::VueServerInstallFailed | Key::VueServerNeedsRuntime => {
+            (Key::Retry, Message::RetryVueServerInstall)
+        }
         Key::PackProgramMissing => (
             Key::EditorConfigureServer,
             detail.map_or(settings, |name| {

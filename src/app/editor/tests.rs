@@ -888,6 +888,152 @@ fn installed_language_setup_errors_link_to_settings_in_each_locale() {
 }
 
 #[test]
+fn vue_setup_starts_once_and_offers_retry_in_each_locale() {
+    use crate::infrastructure::language_server::{managed_vue, routing::SetupIssue};
+    use iced::widget::Id;
+    let active = |task| iced_test::runtime::task::into_stream(task).is_some();
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        let _ = app.open_file("project/App.vue".into());
+        let tab = app.preview().id;
+        let _ = app.finish_preview(tab, Ok(Document::new("<template/>".into(), "vue")));
+        let report = diagnostics::Report {
+            navigation: Default::default(),
+            hints: None,
+            tokens: None,
+            generation: app.generation,
+            tab,
+            text: app.editor_buffer().unwrap().document.text.clone(),
+            diagnostics: Vec::new(),
+            failed: true,
+            issue: Some(SetupIssue::ManagedVue),
+        };
+        app.workspace
+            .preferences
+            .language_servers
+            .insert("vue".into(), "custom".into());
+        assert!(!active(
+            app.update_editor(Event::Diagnostics(report.clone()))
+        ));
+        app.workspace.preferences.language_servers.remove("vue");
+        assert!(active(
+            app.update_editor(Event::Diagnostics(report.clone()))
+        ));
+        assert!(!active(
+            app.update_editor(Event::Diagnostics(report.clone()))
+        ));
+        let mut ui = screen(&app);
+        assert!(ui.find(app.i18n.text(Key::VueServerInstalling)).is_ok());
+        assert!(ui.find(Id::new("editor-language-setup-action")).is_err());
+        drop(ui);
+
+        let _ = app.update(Message::VueServerInstalled(Err(
+            managed_vue::Error::Runtime,
+        )));
+        assert!(!active(app.update_editor(Event::Diagnostics(report))));
+        let mut ui = screen(&app);
+        assert!(ui.find(app.i18n.text(Key::VueServerNeedsRuntime)).is_ok());
+        ui.click(Id::new("editor-language-setup-action")).unwrap();
+        let retry = ui
+            .into_messages()
+            .find(|msg| matches!(msg, Message::RetryVueServerInstall))
+            .unwrap();
+        assert!(active(app.update(retry)));
+        let _ = app.update(Message::VueServerInstalled(Ok(())));
+        assert!(app.language_status().is_none());
+    }
+}
+
+#[test]
+fn active_vue_support_hides_redundant_nuxt_and_vue_suggestions() {
+    use crate::{
+        domain::store::Package,
+        infrastructure::language_server::routing::{Installed, SetupIssue},
+    };
+    use std::path::Path;
+    let package = |id, dependencies| {
+        serde_json::from_value::<Package>(serde_json::json!({
+            "id":id, "kind":"language", "name":{"en":id}, "description":{"en":"Language support"},
+            "version":"1.0.0", "minAppVersion":"1.0.0", "author":"Example", "platforms":["all"],
+            "dependencies":dependencies, "source":"https://github.com/example/tools", "license":"MIT",
+            "url":format!("https://github.com/example/tools/releases/download/v1/{id}.qiwe-language"),
+            "sha256":"0".repeat(64)
+        }))
+        .unwrap()
+    };
+    let vue = package("vue", serde_json::json!({}));
+    let nuxt = package("nuxt", serde_json::json!({"vue":"1.0.0"}));
+    let nestjs = package("nestjs", serde_json::json!({"typescript":"1.0.0"}));
+    let mut app = app();
+    let file = Path::new("project/App.vue");
+    let _ = app.open_file(file.into());
+    let tab = app.preview().id;
+    let _ = app.finish_preview(tab, Ok(Document::new("<template/>".into(), "vue")));
+    assert!(app.should_suggest_language_package(&vue, file));
+    assert!(app.should_suggest_language_package(&nuxt, file));
+
+    let profile = crate::domain::language::pack::parse(
+        br#"
+        {"schema":1,"id":"vue","version":"1.0.0","routes":[{"languages":{"vue":"vue"},
+        "server":{"program":"vue-language-server"}}]}
+    "#,
+    )
+    .unwrap();
+    app.editor.packs = Arc::new(vec![Installed {
+        profile,
+        enabled: true,
+        executable: PathBuf::new(),
+    }]);
+    assert!(!app.should_suggest_language_package(&vue, file));
+    assert!(app.should_suggest_language_package(&nuxt, file));
+    app.editor.diagnostics = Some(diagnostics::Report {
+        navigation: Default::default(),
+        hints: None,
+        tokens: None,
+        generation: app.generation,
+        tab,
+        text: app.editor_buffer().unwrap().document.text.clone(),
+        diagnostics: Vec::new(),
+        failed: false,
+        issue: None,
+    });
+    assert!(!app.should_suggest_language_package(&nuxt, file));
+    assert!(app.should_suggest_language_package(&nuxt, Path::new("project/entry.ts")));
+    let report = app.editor.diagnostics.as_mut().unwrap();
+    report.failed = true;
+    report.issue = Some(SetupIssue::ManagedVue);
+    assert!(!app.should_suggest_language_package(&nuxt, file));
+    app.editor.diagnostics.as_mut().unwrap().generation += 1;
+    assert!(app.should_suggest_language_package(&nuxt, file));
+    let typescript = crate::domain::language::pack::parse(
+        br#"{"schema":1,"id":"typescript","version":"1.0.0","routes":[{"languages":{"ts":"typescript"},"server":{"program":"typescript-language-server"}}]}"#,
+    )
+    .unwrap();
+    let file = Path::new("project/entry.ts");
+    let _ = app.open_file(file.into());
+    let tab = app.preview().id;
+    let _ = app.finish_preview(tab, Ok(Document::new("export {};".into(), "ts")));
+    Arc::make_mut(&mut app.editor.packs).push(Installed {
+        profile: typescript,
+        enabled: true,
+        executable: PathBuf::new(),
+    });
+    app.editor.diagnostics = Some(diagnostics::Report {
+        navigation: Default::default(),
+        hints: None,
+        tokens: None,
+        generation: app.generation,
+        tab,
+        text: app.editor_buffer().unwrap().document.text.clone(),
+        diagnostics: Vec::new(),
+        failed: false,
+        issue: None,
+    });
+    assert!(app.should_suggest_language_package(&nestjs, file));
+}
+
+#[test]
 fn dismissed_file_suggestions_stay_hidden_until_the_tab_is_reopened() {
     use crate::domain::store::Catalog;
     use crate::infrastructure::language_server::routing::SetupIssue;

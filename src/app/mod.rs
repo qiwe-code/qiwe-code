@@ -229,12 +229,23 @@ pub(crate) enum Panel {
     Workspace,
     Module(crate::modules::ModuleId),
 }
+
+#[derive(Default)]
+enum VueInstallState {
+    #[default]
+    Pending,
+    Installing,
+    Installed,
+    Failed(Key),
+}
+
 #[derive(Default)]
 pub(crate) struct LanguageServerSettings {
     pub query: String,
     pub custom_only: bool,
     pub checking: BTreeMap<String, Option<String>>,
     pub build_inputs: BTreeMap<(PathBuf, BuildOption), String>,
+    vue_install: VueInstallState,
 }
 
 impl LanguageServerSettings {
@@ -507,6 +518,8 @@ pub(crate) enum Message {
     ChoosePackServer(String),
     PackServerChosen(String, Option<PathBuf>),
     ResetPackServer(String),
+    RetryVueServerInstall,
+    VueServerInstalled(Result<(), crate::infrastructure::language_server::managed_vue::Error>),
     PythonInterpreterChosen(PathBuf, Option<PathBuf>),
     ResetPythonInterpreter,
     ChooseLanguageServer(crate::domain::language::Language),
@@ -2168,6 +2181,8 @@ impl App {
                 self.workspace.preferences.language_servers.remove(&id);
                 return Task::batch([self.save(), self.refresh_language_packs()]);
             }
+            Message::RetryVueServerInstall => return self.install_vue_server(true),
+            Message::VueServerInstalled(result) => return self.finish_vue_server_install(result),
             Message::ChoosePythonInterpreter => {
                 let Some(root) = self.workspace.directory().cloned() else {
                     return Task::none();

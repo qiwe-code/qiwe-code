@@ -9,6 +9,7 @@ pub(crate) mod dependencies;
 pub(crate) mod discovery;
 mod environment;
 mod fixes;
+pub(crate) mod managed_vue;
 pub(crate) mod routing;
 pub(crate) mod run_tests;
 pub(crate) mod service;

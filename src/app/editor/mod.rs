@@ -704,6 +704,7 @@ impl App {
                 self.editor.diagnostics_busy = false;
                 if report.matches(self) {
                     self.editor.diagnostics = Some(report);
+                    return self.install_vue_server(false);
                 }
             }
             Event::Definition => return self.request_locations(definition::Location::Definition),

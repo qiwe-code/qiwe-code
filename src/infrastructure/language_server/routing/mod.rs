@@ -1,6 +1,6 @@
 //! Resolve installed language profiles within the selected project.
 
-use super::discovery;
+use super::{discovery, managed_vue};
 pub(crate) mod detection;
 
 use crate::domain::language::{
@@ -244,6 +244,7 @@ pub(super) fn providers(
 #[derive(Clone, Debug)]
 pub(crate) enum SetupIssue {
     Program(String),
+    ManagedVue,
     Version(String),
     Dependency(String),
     TypeScriptSdk,
@@ -383,6 +384,7 @@ impl Provider {
             }
         }
         let sdk = project_directories
+            .clone()
             .map(|dir| dir.join("node_modules/typescript/lib"))
             .find(|dir| dir.join("typescript.js").is_file());
         let interpreter = python.map(Path::to_owned).or_else(|| {
@@ -431,6 +433,7 @@ impl Provider {
             .iter()
             .map(|arg| expand(arg).ok_or(io::ErrorKind::NotFound))
             .collect::<Result<Vec<_>, _>>()?;
+        let mut offer_vue_install = false;
         let server = if let Some(program) = &spec.program {
             let override_path = configured.get(&installed.profile.id).or_else(|| {
                 self.legacy
@@ -441,16 +444,27 @@ impl Provider {
                     })
                     .and_then(|language| configured.get(language.provider().id))
             });
+            offer_vue_install =
+                override_path.is_none() && managed_vue::supports(&installed.profile.id, spec);
+            let managed_vue = offer_vue_install.then(managed_vue::directory).flatten();
             let arguments: Vec<_> = args.iter().map(String::as_str).collect();
-            discovery::discover(
+            discovery::discover_package(
+                spec,
                 program,
                 &arguments,
-                spec.npm_package.as_deref(),
+                project_directories.map(Path::to_owned).chain(managed_vue),
                 &managed,
                 override_path.map(String::as_str),
             )
             .filter(|server| server.program.is_file())
-            .ok_or_else(|| SetupIssue::Program(program.clone()).error())?
+            .ok_or_else(|| {
+                if offer_vue_install {
+                    SetupIssue::ManagedVue
+                } else {
+                    SetupIssue::Program(program.clone())
+                }
+                .error()
+            })?
         } else {
             if !installed.executable.is_file() {
                 return Err(SetupIssue::Adapter.error());
@@ -464,7 +478,12 @@ impl Provider {
             && let Some(installed) = server.npm_version(package)
             && !required.matches(&installed)
         {
-            return Err(SetupIssue::Version(format!("{package} {required}")).error());
+            let issue = if offer_vue_install {
+                SetupIssue::ManagedVue
+            } else {
+                SetupIssue::Version(format!("{package} {required}"))
+            };
+            return Err(issue.error());
         }
         let mut initialization =
             expand_value(&spec.initialization_options, &expand).unwrap_or_default();
