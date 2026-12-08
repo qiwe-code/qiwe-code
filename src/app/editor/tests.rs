@@ -1169,7 +1169,7 @@ fn language_overlays_preserve_editor_widget_state() {
     let mut app = app();
     app.workspace.preferences.line_numbers = false;
     let mut tree = {
-        let view = crate::ui::editor::view(&app, app.editor_buffer().unwrap());
+        let view = crate::ui::editor::view(&app, app.editor_buffer().unwrap(), false);
         Tree::new(&view)
     };
     let leaf = first_stateful_leaf(&mut tree);
@@ -1216,7 +1216,7 @@ fn language_overlays_preserve_editor_widget_state() {
             failed: false,
             issue: None,
         });
-        let view = crate::ui::editor::view(&app, app.editor_buffer().unwrap());
+        let view = crate::ui::editor::view(&app, app.editor_buffer().unwrap(), false);
         tree.diff(&view);
         let leaf = first_stateful_leaf(&mut tree);
         assert_eq!(leaf.tag, tag);
@@ -1528,9 +1528,12 @@ fn scrollable_editor() -> App {
     app
 }
 
-fn scroll_at_editor(app: &App) -> iced_test::Simulator<'_, Message, iced::Theme> {
+fn scroll_at_editor<'a>(
+    app: &'a App,
+    view: iced::Element<'a, Message>,
+) -> iced_test::Simulator<'a, Message, iced::Theme> {
     let id = app.preview().id;
-    let mut ui = screen(app);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (1600., 900.), view);
     let bounds = ui
         .find(iced::widget::Id::from(format!("text-editor-{id}")))
         .unwrap()
@@ -1564,7 +1567,7 @@ fn trackpad_scrolls_by_fractional_pixels_and_preserves_the_caret() {
     use iced::mouse::ScrollDelta::Pixels;
 
     let app = scrollable_editor();
-    let mut ui = scroll_at_editor(&app);
+    let mut ui = scroll_at_editor(&app, app.view());
     let content = &app.editor_buffer().unwrap().content;
     let cursor = content.cursor();
 
@@ -1598,9 +1601,9 @@ fn trackpad_scrolls_by_fractional_pixels_and_preserves_the_caret() {
 fn wheel_scroll_animates_repeated_steps_and_reverses_from_the_current_position() {
     use iced::{Event as IcedEvent, mouse::ScrollDelta::Lines, time::Instant, window};
 
-    let mut app = scrollable_editor();
-    app.workspace.preferences.interface_animations = true;
-    let mut ui = scroll_at_editor(&app);
+    let app = scrollable_editor();
+    let view = crate::ui::editor::view(&app, app.editor_buffer().unwrap(), true);
+    let mut ui = scroll_at_editor(&app, view);
     let step = editor_wheel_step(&app);
     let down = wheel(Lines { x: 0., y: -1. });
     let redraw = |time| IcedEvent::Window(window::Event::RedrawRequested(time));
@@ -1633,7 +1636,7 @@ fn wheel_scroll_animates_repeated_steps_and_reverses_from_the_current_position()
 fn wheel_scroll_applies_immediately_when_animations_are_disabled() {
     let mut app = scrollable_editor();
     app.workspace.preferences.interface_animations = false;
-    let mut ui = scroll_at_editor(&app);
+    let mut ui = scroll_at_editor(&app, app.view());
     ui.simulate([wheel(iced::mouse::ScrollDelta::Lines { x: 0., y: -1. })]);
     assert!((editor_scroll_y(&app) - editor_wheel_step(&app)).abs() < 0.01);
 }

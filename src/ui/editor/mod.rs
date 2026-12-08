@@ -41,7 +41,11 @@ fn text_viewport(bounds: iced::Size) -> iced::Rectangle {
     iced::Rectangle::with_size(bounds).shrink(TEXT_PADDING)
 }
 
-pub(crate) fn view<'a>(app: &'a App, buffer: &'a Buffer) -> Element<'a, Message> {
+pub(crate) fn view<'a>(
+    app: &'a App,
+    buffer: &'a Buffer,
+    animate_wheel: bool,
+) -> Element<'a, Message> {
     let id = app.preview().id;
     let line_height = f32::from(app.workspace.preferences.code_line_height) / 100.;
     let font = theme::selected_code_font(app.workspace.preferences.code_font);
@@ -91,8 +95,7 @@ pub(crate) fn view<'a>(app: &'a App, buffer: &'a Buffer) -> Element<'a, Message>
             theme::CODE_WHEEL_SCROLL_SCALE
         })
         .pixel_scroll(
-            app.animations_enabled()
-                .then_some(theme::EDITOR_WHEEL_SCROLL_DURATION),
+            animate_wheel.then_some(theme::EDITOR_WHEEL_SCROLL_DURATION),
             iced::advanced::graphics::text::Editor::scroll_by_pixels,
             move |update| match update {
                 text_editor::ScrollUpdate::Input => Some(Message::Editor(Event::WheelScrolled(id))),

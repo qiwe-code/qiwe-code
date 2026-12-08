@@ -5190,6 +5190,7 @@
           "es": "El editor sigue los movimientos pequeños del panel táctil. El desplazamiento con la rueda se frena suavemente y responde al instante cuando cambias de dirección."
         },
         "sources": [
+          "src/app/editor/tests.rs",
           "src/ui/editor/mod.rs",
           "vendor/iced_widget/src/text_editor.rs",
           "vendor/iced_graphics/src/text/editor.rs"

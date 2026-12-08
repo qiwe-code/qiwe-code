@@ -2138,7 +2138,7 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
 
 fn source_pane(app: &App) -> Element<'_, Message> {
     let content: Element<'_, Message> = if let Some(buffer) = app.editor_buffer() {
-        crate::ui::editor::view(app, buffer)
+        crate::ui::editor::view(app, buffer, app.animations_enabled())
     } else if app.preview().loading
         && (app.preview().document.is_none() || app.preview().awaiting_editor())
     {
