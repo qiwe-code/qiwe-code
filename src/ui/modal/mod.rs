@@ -112,8 +112,16 @@ pub(crate) fn top_overlay<'a, Message: Clone + 'a>(
             top,
             ..Default::default()
         });
+    backdrop(base, area, dismiss)
+}
+
+pub(crate) fn backdrop<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    foreground: impl Into<Element<'a, Message>>,
+    dismiss: Message,
+) -> Element<'a, Message> {
     let outside = mouse_area(space().width(Length::Fill).height(Length::Fill)).on_press(dismiss);
-    layer(base, stack![outside, area].into())
+    layer(base, stack![outside, foreground.into()].into())
 }
 
 /// Supply the available dialog height to forms with a scrollable body and fixed actions.

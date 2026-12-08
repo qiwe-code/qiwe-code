@@ -5146,6 +5146,19 @@
         ]
       },
       {
+        "id": "movable-source-search-windows",
+        "category": "changed",
+        "text": {
+          "en": "Move the file and project search windows by their titles. Resize each window from its marked corner.",
+          "ru": "Перемещайте окна поиска по файлу и проекту за заголовок. Меняйте размер окна за отмеченный угол.",
+          "es": "Mueve las ventanas de búsqueda en archivos y proyectos desde el título. Cambia su tamaño desde la esquina marcada."
+        },
+        "sources": [
+          "src/ui/screens/text_search.rs",
+          "src/ui/floating/mod.rs"
+        ]
+      },
+      {
         "id": "serde-json-security-update",
         "category": "maintenance",
         "text": {

@@ -4,8 +4,12 @@ use crate::{
     domain::text_search::{self, Excerpt, Options},
     i18n::Key,
     infrastructure::text_search::{Request, Results},
-    ui::screens::text_search::{
-        PREVIEW_ID, PREVIEW_LINE_HEIGHT, PREVIEW_VISIBLE_ROWS, RESULT_HEIGHT, RESULTS_ID, source,
+    ui::{
+        floating::Placement,
+        screens::text_search::{
+            PREVIEW_ID, PREVIEW_LINE_HEIGHT, PREVIEW_VISIBLE_ROWS, RESULT_HEIGHT, RESULTS_ID,
+            source,
+        },
     },
 };
 use iced::{
@@ -21,6 +25,8 @@ pub(crate) struct State {
     pub project: Option<Search>,
     pub saved: Option<Search>,
     pub pinned: bool,
+    pub file_window: Placement,
+    pub project_window: Placement,
     last_click: Option<(usize, std::time::Instant)>,
     serial: u64,
     replacement_request: u64,
@@ -102,6 +108,7 @@ pub(crate) enum Event {
         Result<Option<super::line_navigation::LoadedPage>, crate::domain::Failure>,
     ),
     Open(bool),
+    Place(bool, Placement),
     Query(bool, String),
     Replacement(String),
     ToggleReplace,
@@ -135,6 +142,8 @@ impl App {
     }
     pub(super) fn update_text_search(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Place(true, placement) => self.text_search.project_window = placement,
+            Event::Place(false, placement) => self.text_search.file_window = placement,
             Event::Preview(serial, index, cancelled, value)
                 if serial == self.text_search.serial && !cancelled.is_cancelled() =>
             {
@@ -180,7 +189,7 @@ impl App {
             }
             Event::Open(project) => {
                 if !project && self.file_search().is_some() {
-                    return Task::none();
+                    return operation::focus("file-search");
                 }
                 if self.editor.pending.is_some()
                     || self.auth_dialog.is_some()

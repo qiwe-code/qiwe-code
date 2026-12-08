@@ -137,6 +137,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         .height(Length::Fill)
         .style(theme::surface)
         .into();
+    let base = super::text_search::file_overlay(app, base);
     let base = crate::modules::deployment::overlay(
         &app.modules.deployment,
         &app.i18n,

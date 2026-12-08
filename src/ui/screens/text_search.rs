@@ -8,11 +8,11 @@ use crate::{
         text_search::{Event, Search},
     },
     i18n::Key,
-    ui::{code, context_menu, ellipsis, icons, modal, theme},
+    ui::{code, context_menu, ellipsis, floating, icons, modal, theme},
 };
 use iced::{
-    Element, Length,
-    widget::{button, column, container, rich_text, row, scrollable, text},
+    Element, Length, Size,
+    widget::{Row, button, column, container, rich_text, row, scrollable, space, stack, text},
 };
 use std::path::Path;
 
@@ -125,13 +125,6 @@ fn controls<'a>(app: &'a App, search: &'a Search, project: bool) -> Element<'a, 
                 Key::FindNext,
                 Event::Move(false, true),
                 false,
-            ))
-            .push(compact(
-                app,
-                "×",
-                Key::FindClose,
-                Event::Close(false),
-                false,
             ));
     }
     if search.busy {
@@ -157,18 +150,10 @@ fn controls<'a>(app: &'a App, search: &'a Search, project: bool) -> Element<'a, 
             .spacing(6),
         );
     }
-    if project {
-        content.into()
-    } else {
-        container(content)
-            .padding([4, 8])
-            .width(Length::Fill)
-            .style(theme::search_panel)
-            .into()
-    }
+    content.into()
 }
 pub(crate) fn file_panel<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
-    if app.file_search().is_none() && app.text_search.saved.is_none() && !app.text_search.pinned {
+    if app.text_search.saved.is_none() && !app.text_search.pinned {
         return base;
     }
     let mut content = column![];
@@ -198,17 +183,33 @@ pub(crate) fn file_panel<'a>(app: &'a App, base: Element<'a, Message>) -> Elemen
             .height(Length::Fill)
             .into();
     }
-    if let Some(search) = app.file_search() {
-        content = content.push(context_menu::on_key(
-            crate::ui::focus::form(controls(app, search, false)),
-            move |event| key(event, false, app),
-        ));
-    }
-    let base: Element<'a, Message> = content.push(base).height(Length::Fill).into();
-    if app.file_search().is_none() {
-        return base;
-    }
-    base
+    content.push(base).height(Length::Fill).into()
+}
+
+pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    let window: Element<'_, Message> = match app
+        .file_search()
+        .filter(|_| app.navigation != crate::app::Navigation::Settings && !app.text_search.pinned)
+    {
+        Some(search) => {
+            let heading = modal::header(
+                text(app.i18n.text(Key::FindFile))
+                    .font(theme::semibold())
+                    .size(15),
+            );
+            context_menu::on_focused_key(
+                crate::ui::focus::form(search_window(
+                    app,
+                    false,
+                    heading,
+                    controls(app, search, false),
+                )),
+                move |event| key(event, false, app),
+            )
+        }
+        None => space().into(),
+    };
+    stack![base, window].into()
 }
 fn key(event: &iced::keyboard::Event, project: bool, app: &App) -> Option<Message> {
     use iced::keyboard::{Event as K, Key, key::Named};
@@ -261,13 +262,7 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     let Some(search) = &app.text_search.project else {
         return base;
     };
-    let popup = modal::top_overlay(
-        base,
-        project_view(app, search),
-        920.,
-        theme::SEARCH_OVERLAY_TOP_INSET,
-        message(Event::Close(true)),
-    );
+    let popup = modal::backdrop(base, project_view(app, search), message(Event::Close(true)));
     context_menu::on_key(popup, move |event| key(event, true, app))
 }
 fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
@@ -279,8 +274,6 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
                 .style(theme::MUTED.text()),
         );
     }
-    heading = heading.push(compact(app, "×", Key::FindClose, Event::Close(true), false));
-
     let filters = row![
         theme::compact_button(app.i18n.text(Key::FindProjectScope))
             .on_press(message(Event::Folder(String::new())))
@@ -296,12 +289,12 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
     .spacing(8)
     .align_y(iced::Alignment::Center);
 
-    let mut popup = column![heading, controls(app, search, true), filters].spacing(8);
+    let mut body = column![controls(app, search, true), filters].spacing(8);
     if !search.busy && search.error.is_none() {
         if !search.results.hits.is_empty() {
-            popup = popup.push(results(app, search));
+            body = body.push(results(app, search));
             if let Some(preview) = &search.preview {
-                popup = popup.push(preview_view(app, preview, &search.root));
+                body = body.push(preview_view(app, preview, &search.root));
             }
             let mut actions = modal::actions();
             if !app.text_search.pinned {
@@ -309,9 +302,9 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
                     theme::text_button(app.i18n.text(Key::FindPin)).on_press(message(Event::Pin)),
                 );
             }
-            popup = popup.push(actions.push(refresh_button(app)));
+            body = body.push(actions.push(refresh_button(app)));
         } else if !search.query.is_empty() {
-            popup = popup.push(
+            body = body.push(
                 container(
                     row![
                         icons::sized_icon(icons::Icon::Search, theme::MUTED, 16.),
@@ -331,15 +324,71 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
         }
     }
     if app.text_search.pinned {
-        container(popup)
-            .width(Length::Fill)
-            .max_width(920)
-            .padding(12)
-            .style(theme::panel)
-            .into()
+        container(
+            column![
+                heading.push(compact(app, "×", Key::FindClose, Event::Close(true), false)),
+                body
+            ]
+            .spacing(8),
+        )
+        .width(Length::Fill)
+        .max_width(920)
+        .padding(12)
+        .style(theme::panel)
+        .into()
     } else {
-        popup.into()
+        search_window(app, true, heading, body.into())
     }
+}
+
+fn search_window<'a>(
+    app: &'a App,
+    project: bool,
+    heading: Row<'a, Message>,
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    use floating::{Anchor, Bounds};
+    let (placement, bounds, id) = if project {
+        (
+            app.text_search.project_window,
+            Bounds {
+                width: 920.,
+                minimum: Size::new(440., 138.),
+                anchor: Anchor::Center {
+                    top: theme::SEARCH_OVERLAY_TOP_INSET,
+                },
+            },
+            "project-search-window",
+        )
+    } else {
+        (
+            app.text_search.file_window,
+            Bounds {
+                width: 620.,
+                minimum: Size::new(400., 90.),
+                anchor: Anchor::Right { top: 60. },
+            },
+            "file-search-window",
+        )
+    };
+    let heading = heading
+        .push(compact(
+            app,
+            "×",
+            Key::FindClose,
+            Event::Close(project),
+            false,
+        ))
+        .height(26.);
+    let body = scrollable(body).width(Length::Fill).style(theme::scroll);
+    let content = container(column![heading, body].width(Length::Fill).spacing(8))
+        .id(id)
+        .padding(12)
+        .width(Length::Fill)
+        .style(theme::dialog);
+    floating::panel(content.into(), placement, bounds, move |placement| {
+        message(Event::Place(project, placement))
+    })
 }
 
 fn refresh_button(app: &App) -> Element<'_, Message> {

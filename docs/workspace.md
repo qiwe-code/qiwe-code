@@ -381,7 +381,8 @@ shows a source line and its location relative to the project. The results and pr
 editor's syntax colors and highlight matches. Select a result to preview nearby lines. Double-click
 a result or press Enter to open its file at the match. The preview keeps its size when you select
 another result. Scroll to see more lines. Press Command+F on macOS or Ctrl+F on Windows and Linux to
-find text in the current file.
+find text in the current file. Drag either search window by its title. Use the marked bottom corner
+to resize it. Each search window keeps its position and size until you close the application.
 
 Side-by-side comparisons use the selected source column, defaulting to the current version when it
 exists. Deleted files default to their previous version. Unified comparisons prefer current source

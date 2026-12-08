@@ -11,6 +11,7 @@ pub(crate) mod ellipsis;
 pub(crate) mod explain;
 pub(crate) mod external_module_panel;
 pub(crate) mod file_icons;
+pub(crate) mod floating;
 pub(crate) mod focus;
 pub(crate) mod graph;
 pub(crate) mod hover_action;

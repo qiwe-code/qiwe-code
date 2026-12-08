@@ -787,3 +787,6 @@ the app checks match positions against the current line. Editor replacements reu
 history and conflict-checked autosave. The serialized Search shortcut now opens file search. Double
 Shift retains search everywhere. A conflicting legacy assignment disables the new default and shows
 a settings warning.
+
+The file and project searches keep independent window bounds in session state. The floating panel
+handles dragging and resizing, clamps the visible bounds, and preserves its child widget state.

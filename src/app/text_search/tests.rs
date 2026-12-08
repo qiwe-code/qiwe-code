@@ -120,6 +120,47 @@ fn opening_file_search_again_preserves_query_and_pending_search() {
     assert_eq!(app.file_search().unwrap().query, "кот");
 }
 
+#[test]
+fn floating_search_windows_remember_independent_geometry_after_reopening() {
+    use iced::{Point, Rectangle, Size, widget::Id};
+    let mut app = editor_app(Language::English);
+    let file_origin = Point::new(70., 90.);
+    let project_origin = Point::new(150., 160.);
+    let file_size = Size::new(555., 105.);
+    let project_size = Size::new(730., 400.);
+
+    for (project, origin, size, id) in [
+        (false, file_origin, file_size, "file-search-window"),
+        (true, project_origin, project_size, "project-search-window"),
+    ] {
+        let _ = app.update_text_search(Event::Open(project));
+        let _ = app.update_text_search(Event::Place(
+            project,
+            Placement {
+                origin: Some(origin),
+                size: Some(size),
+            },
+        ));
+        let _ = app.update_text_search(Event::Close(project));
+        let _ = app.update_text_search(Event::Open(project));
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+        let actual = ui.find(Id::from(id)).unwrap().visible_bounds().unwrap();
+        assert_eq!(actual, Rectangle::new(origin, size));
+        drop(ui);
+        let _ = app.update_text_search(Event::Close(project));
+    }
+    let _ = app.update_text_search(Event::Open(false));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+    let actual = ui
+        .find(Id::from("file-search-window"))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
+    assert_eq!(actual, Rectangle::new(file_origin, file_size));
+}
+
 #[tokio::test]
 async fn replacing_an_obsolete_snapshot_preserves_newer_typing() {
     use iced::futures::StreamExt;
