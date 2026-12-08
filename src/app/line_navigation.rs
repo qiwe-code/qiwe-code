@@ -286,7 +286,7 @@ impl App {
             preview.scroll_x = 0.;
             preview.scroll_y = y;
         } else {
-            preview.diff_scroll_x = [0.; 2];
+            preview.diff_scroll_x = 0.;
             preview.diff_scroll_y = y;
         }
         let length = document.lines[index]

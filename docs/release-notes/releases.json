@@ -5395,6 +5395,19 @@
         ]
       },
       {
+        "id": "side-by-side-diff-horizontal-scroll",
+        "category": "changed",
+        "text": {
+          "en": "Both columns scroll together horizontally and vertically in side-by-side comparisons.",
+          "ru": "Обе колонки сравнения прокручиваются вместе по горизонтали и вертикали.",
+          "es": "Ambas columnas se desplazan juntas en horizontal y vertical en las comparaciones en paralelo."
+        },
+        "sources": [
+          "src/app/tabs.rs",
+          "src/ui/screens/diff.rs"
+        ]
+      },
+      {
         "id": "editor-contributor-guide",
         "category": "added",
         "text": {

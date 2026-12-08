@@ -415,7 +415,7 @@ fn diff_modes_preserve_documents_folds_scroll_and_saved_preferences() {
     assert_eq!((app.preview().scroll_x, app.preview().scroll_y), (31., 88.));
     assert_eq!(
         (app.preview().diff_scroll_x, app.preview().diff_scroll_y),
-        ([13., 47.], 160.)
+        (47., 160.)
     );
     let _ = app.update(Message::ToggleDiffView(id));
     let saved = serde_json::to_value(&app.workspace).unwrap();
@@ -591,7 +591,7 @@ fn change_overviews_leave_scrollbar_dragging_and_wheel_scrolling_available() {
 }
 
 #[tokio::test]
-async fn diff_scrolling_synchronizes_widgets_and_keeps_horizontal_offsets_independent() {
+async fn diff_scrolling_synchronizes_both_axes_across_unequal_content_widths() {
     use iced::{Rectangle, Vector, futures::StreamExt, mouse};
     use iced_test::{
         core::{
@@ -628,9 +628,12 @@ async fn diff_scrolling_synchronizes_widgets_and_keeps_horizontal_offsets_indepe
     let mut app = comparison_app();
     let id = app.preview().id;
     let before: String = (0..120)
-        .map(|index| format!("line_{index} = '{}'\n", "wide source ".repeat(8)))
+        .map(|index| format!("line_{index} = ''\n"))
         .collect();
-    let after = before.replace("line_100 =", "changed_line =");
+    let after = before.replace(
+        "line_100 = ''",
+        &format!("line_100 = '{}'", "wide source ".repeat(16)),
+    );
     let _ = app.finish_preview(
         id,
         Ok(Document::from_source(
@@ -642,7 +645,7 @@ async fn diff_scrolling_synchronizes_widgets_and_keeps_horizontal_offsets_indepe
             "py",
         )),
     );
-    app.preview_mut().diff_scroll_x = [25., 75.];
+    app.preview_mut().diff_scroll_x = 25.;
     let mut renderer =
         iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
             .await
@@ -660,7 +663,12 @@ async fn diff_scrolling_synchronizes_widgets_and_keeps_horizontal_offsets_indepe
         }
     }
     cache = ui.into_cache();
-    for (side, delta, expected) in [(Side::Before, -240., 180.), (Side::After, 95., 108.75)] {
+    for (side, delta, expected) in [
+        (Side::Before, Vector::new(-120., 0.), Vector::new(115., 0.)),
+        (Side::After, Vector::new(40., 0.), Vector::new(85., 0.)),
+        (Side::Before, Vector::new(0., -240.), Vector::new(85., 180.)),
+        (Side::After, Vector::new(0., 95.), Vector::new(85., 109.)),
+    ] {
         let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
         let mut selector = iced_test::Selector::find(Id::new(side.scroll_id()));
         ui.operate(&renderer, &mut operation::black_box(&mut selector));
@@ -670,7 +678,10 @@ async fn diff_scrolling_synchronizes_widgets_and_keeps_horizontal_offsets_indepe
         let mut messages = Vec::new();
         ui.update(
             &[iced::Event::Mouse(mouse::Event::WheelScrolled {
-                delta: mouse::ScrollDelta::Pixels { x: 0., y: delta },
+                delta: mouse::ScrollDelta::Pixels {
+                    x: delta.x,
+                    y: delta.y,
+                },
             })],
             mouse::Cursor::Available(pane.visible_bounds().unwrap().center()),
             &mut renderer,
@@ -694,11 +705,7 @@ async fn diff_scrolling_synchronizes_widgets_and_keeps_horizontal_offsets_indepe
         }
         let mut offsets = Offsets::default();
         ui.operate(&renderer, &mut offsets);
-        for (index, x) in [25., 75.].into_iter().enumerate() {
-            let offset = offsets.0[index].unwrap();
-            assert!((offset.y - expected).abs() < 0.5, "{offset:?}");
-            assert_eq!(offset.x, x);
-        }
+        assert_eq!(offsets.0, [Some(expected); 2]);
         cache = ui.into_cache();
     }
     let _ = app.update(Message::ToggleDiffView(id));
@@ -713,10 +720,7 @@ async fn diff_scrolling_synchronizes_widgets_and_keeps_horizontal_offsets_indepe
     }
     let mut offsets = Offsets::default();
     ui.operate(&renderer, &mut offsets);
-    assert_eq!(
-        offsets.0,
-        [Some(Vector::new(25., 109.)), Some(Vector::new(75., 109.))]
-    );
+    assert_eq!(offsets.0, [Some(Vector::new(85., 109.)); 2]);
 }
 
 #[tokio::test]

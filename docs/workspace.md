@@ -494,8 +494,8 @@ normal source preview. Failed comparisons keep readable source and show a retry 
 Comparisons open in two columns by default. The previous version appears on the left; the current
 version appears on the right. Each column shows its own line numbers and syntax colors. Colored
 connectors join changed blocks. Changed words receive stronger highlights. Empty rows align
-insertions and deletions with the other version. Vertical scrolling moves both columns together.
-Each column scrolls horizontally on its own.
+insertions and deletions with the other version. Both columns scroll together horizontally and
+vertically.
 
 Vertical scrollbars show changes throughout the file, including changes outside the visible area.
 Green marks identify additions, blue marks identify replacements, and red marks identify deletions.

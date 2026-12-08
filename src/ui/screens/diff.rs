@@ -92,11 +92,10 @@ fn pane<'a>(
         } else {
             12.
         };
-        let width = (comparison.columns[side.index()] as f32 * size * 0.65
-            + gutter
-            + 12.
-            + theme::CODE_SCROLLBAR_WIDTH)
-            .max(viewport.width);
+        let [before, after] = comparison.columns;
+        let width =
+            (before.max(after) as f32 * size * 0.65 + gutter + 12. + theme::CODE_SCROLLBAR_WIDTH)
+                .max(viewport.width);
         let count = preview.folding.side_len(comparison);
         let visible = code::visible_rows(preview.diff_scroll_y, viewport.height, height, count);
         let (start, end) = (visible.start, visible.end);

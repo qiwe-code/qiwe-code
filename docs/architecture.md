@@ -204,7 +204,7 @@ span builder. Unified rows distinguish previous replacement blocks from their ne
 wave separators use the existing folding ranges, expansion messages, and fixed row heights.
 
 The comparison view virtualizes both columns with the existing source-row cache. Scroll messages
-synchronize their vertical offsets while retaining independent horizontal offsets. Each tab keeps
+synchronize both offsets. The widest source column sets a shared content width. Each tab keeps
 separate positions for the two comparison views. Shared folding maps unchanged ranges into both
 projections. Expanding either column expands the same source range in both columns and the unified
 view. Connector drawing visits only blocks intersecting the viewport.

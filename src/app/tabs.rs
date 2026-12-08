@@ -264,11 +264,11 @@ pub(crate) struct Preview {
     pub preparation: Preparation,
     pub scroll_x: f32,
     pub scroll_y: f32,
-    pub diff_scroll_x: [f32; 2],
+    pub diff_scroll_x: f32,
     pub diff_scroll_y: f32,
     pub folding: Folding,
     unfolded_scroll: (f32, f32),
-    diff_unfolded_scroll: ([f32; 2], f32),
+    diff_unfolded_scroll: (f32, f32),
     source: Option<Source>,
     page_history: Vec<TextCursor>,
     suspended: Option<Suspended>,
@@ -1180,9 +1180,9 @@ impl App {
                         preview.scroll_x = 0.;
                         preview.scroll_y = 0.;
                         preview.unfolded_scroll = (0., 0.);
-                        preview.diff_scroll_x = [0.; 2];
+                        preview.diff_scroll_x = 0.;
                         preview.diff_scroll_y = 0.;
-                        preview.diff_unfolded_scroll = ([0.; 2], 0.);
+                        preview.diff_unfolded_scroll = (0., 0.);
                     }
                 }
                 if document.page.is_none() && document.text.len() <= crate::domain::editor::LIMIT {
@@ -1257,7 +1257,7 @@ impl App {
                     preview.diff_unfolded_scroll = (preview.diff_scroll_x, preview.diff_scroll_y);
                     preview.scroll_x = 0.;
                     preview.scroll_y = 0.;
-                    preview.diff_scroll_x = [0.; 2];
+                    preview.diff_scroll_x = 0.;
                     preview.diff_scroll_y = 0.;
                 } else {
                     (preview.scroll_x, preview.scroll_y) = preview.unfolded_scroll;
@@ -1292,18 +1292,11 @@ impl App {
             return Task::none();
         }
         let preview = &mut self.tabs.files[self.tabs.active];
-        preview.diff_scroll_x[side.index()] = x;
-        let changed = (preview.diff_scroll_y - y).abs() > 0.1;
+        let changed = preview.diff_scroll_x != x || preview.diff_scroll_y != y;
+        preview.diff_scroll_x = x;
         preview.diff_scroll_y = y;
         if changed {
-            let other = side.other();
-            operation::scroll_to(
-                other.scroll_id(),
-                operation::AbsoluteOffset {
-                    x: preview.diff_scroll_x[other.index()],
-                    y,
-                },
-            )
+            operation::scroll_to(side.other().scroll_id(), operation::AbsoluteOffset { x, y })
         } else {
             Task::none()
         }
@@ -1738,7 +1731,7 @@ impl App {
                 operation::scroll_to(
                     side.scroll_id(),
                     operation::AbsoluteOffset {
-                        x: self.preview().diff_scroll_x[side.index()],
+                        x: self.preview().diff_scroll_x,
                         y: self.preview().diff_scroll_y,
                     },
                 )
