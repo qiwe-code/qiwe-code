@@ -18,6 +18,7 @@ pub(crate) mod mcp;
 pub(crate) mod modules;
 #[cfg(target_os = "macos")]
 pub(crate) mod native_menu;
+pub(crate) mod nestjs;
 pub(crate) use crate::modules::pipelines::transport as pipelines;
 pub(crate) mod paths;
 pub(crate) mod process;

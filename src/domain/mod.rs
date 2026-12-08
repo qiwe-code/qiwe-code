@@ -12,6 +12,7 @@ pub(crate) mod images;
 pub(crate) mod jobs;
 pub(crate) mod language;
 pub(crate) mod modules;
+pub(crate) mod nestjs;
 pub(crate) mod repository;
 pub(crate) mod search;
 pub(crate) mod shortcuts;

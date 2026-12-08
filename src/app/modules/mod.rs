@@ -276,6 +276,33 @@ impl App {
     }
 
     fn update_terminal(&mut self, event: terminal::Event) -> Task<Message> {
+        let directory = self.workspace.directory().cloned();
+        self.update_terminal_in(event, directory.as_deref())
+    }
+
+    pub(super) fn start_nestjs_terminal(
+        &mut self,
+        command: crate::infrastructure::nestjs::Command,
+    ) -> Task<Message> {
+        if !self.module_enabled(ModuleId::Terminal) {
+            return Task::none();
+        }
+        self.update_terminal_in(
+            terminal::Event::StartProgram {
+                program: terminal::Program::Nestjs,
+                executable: command.program,
+                args: command.arguments,
+                title: self.i18n.text(crate::i18n::Key::NestGenerate),
+            },
+            Some(&command.directory),
+        )
+    }
+
+    fn update_terminal_in(
+        &mut self,
+        event: terminal::Event,
+        directory: Option<&std::path::Path>,
+    ) -> Task<Message> {
         match event {
             terminal::Event::Focus(request) => {
                 if self.modules.terminal.open
@@ -314,11 +341,7 @@ impl App {
         let task = self
             .modules
             .terminal
-            .update(
-                event,
-                self.workspace.directory().map(std::path::PathBuf::as_path),
-                &self.workspace.preferences.terminal_shell,
-            )
+            .update(event, directory, &self.workspace.preferences.terminal_shell)
             .map(terminal_message);
         if opens_panel || was_open != self.modules.terminal.open {
             let save = if self.modules.terminal.open {

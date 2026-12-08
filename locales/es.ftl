@@ -884,3 +884,43 @@ parameter-info-description = Mostrar la firma de la llamada actual.
 active-parameter = Parámetro actual
 no-parameter-info = No hay información de parámetros en esta posición.
 navigation-and-documentation = Navegación y documentación
+nest-generate = Generar código de NestJS
+nest-new-module = Módulo de NestJS
+nest-new-service = Servicio de NestJS
+nest-new-controller = Controlador de NestJS
+nest-kind = Plantilla
+nest-default = Valor del proyecto
+nest-yes = Sí
+nest-no = No
+nest-flat = Crear sin subcarpeta
+nest-spec = Crear archivos de pruebas
+nest-skip-import = Omitir el registro en el módulo
+nest-dry-run = Previsualizar cambios
+nest-preview = Vista previa
+nest-run = Generar
+nest-invalid-name = Introduce un nombre o una ruta relativa para los archivos nuevos.
+nest-missing-cli = Instala la CLI de NestJS en este proyecto y vuelve a intentarlo.
+nest-invalid-workspace = Comprueba la carpeta del proyecto NestJS y su configuración.
+nest-unsaved = Guarda los cambios abiertos del proyecto antes de generar archivos.
+nest-schematic =
+    { $kind ->
+       [app] Aplicación
+       [class] Clase
+       [configuration] Configuración
+       [controller] Controlador
+       [decorator] Decorador
+       [filter] Filtro de excepciones
+       [gateway] Pasarela
+       [guard] Guardián
+       [interceptor] Interceptor
+       [interface] Interfaz
+       [library] Biblioteca
+       [middleware] Middleware
+       [module] Módulo
+       [pipe] Pipe
+       [provider] Proveedor
+       [resolver] Resolver
+       [resource] Recurso CRUD
+       [service] Servicio
+       *[sub-app] Aplicación del monorepositorio
+    }

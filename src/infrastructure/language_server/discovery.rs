@@ -82,7 +82,9 @@ pub(crate) fn discover_configured(
 }
 
 /// Use the same search path to locate servers and their child runtimes on macOS.
-pub(super) fn search_directories(path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+pub(in crate::infrastructure) fn search_directories(
+    path: Option<&std::ffi::OsStr>,
+) -> Vec<PathBuf> {
     let directories = path
         .into_iter()
         .flat_map(std::env::split_paths)
@@ -275,7 +277,7 @@ fn npm_server(
 
 pub(super) const NODE: &str = if cfg!(windows) { "node.exe" } else { "node" };
 
-pub(super) fn npm_entry<'a>(
+pub(in crate::infrastructure) fn npm_entry<'a>(
     directory: &Path,
     name: &str,
     package: &str,

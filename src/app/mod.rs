@@ -1413,6 +1413,9 @@ impl App {
                 if self.file_search().is_some() {
                     return self.update_text_search(text_search::Event::Close(false));
                 }
+                if self.files.nestjs.draft.is_some() {
+                    return self.update_files(files::Event::Nestjs(files::nestjs::Event::Close));
+                }
                 if self.files.operations.draft.is_some() || self.files.menu.is_some() {
                     self.files.menu = None;
                     return self

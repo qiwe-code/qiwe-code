@@ -106,6 +106,13 @@ find Nuxt in the store. QIWE suggests NestJS for TypeScript files in projects wi
 The NestJS package shows HTTP paths on route decorators. It can open a provider registration from a
 literal injection token. Install it to use these features alongside TypeScript support.
 
+With the NestJS package and Terminal enabled, right-click a file or folder in a Nest project. Open
+**New** to run the NestJS generator or create a module, controller, or service directly. QIWE finds
+the nearest `nest-cli.json` and uses the project's installed Nest CLI. In a monorepo, the generator
+preselects the project that contains the selected folder. Use the generator to choose the schematic,
+destination, and options. Select **Dry run** to preview changes in the terminal without writing
+files.
+
 The editor starts a server when an open document needs its features. Each profile can associate file
 extensions with language identifiers. The nearest matching ancestor selects the server's working
 directory. A project marker can require a framework dependency in that directory's `package.json`.

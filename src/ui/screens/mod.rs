@@ -9,6 +9,7 @@ mod header_repositories;
 mod line_navigation;
 #[cfg(target_os = "windows")]
 mod menu_bar;
+mod nestjs;
 mod problems;
 use crate::ui::modal;
 pub(crate) mod pipelines;

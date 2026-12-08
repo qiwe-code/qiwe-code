@@ -9,6 +9,7 @@ use std::{
     time::Duration,
 };
 
+pub(crate) mod nestjs;
 pub(crate) mod operations;
 
 #[derive(Default)]
@@ -26,6 +27,7 @@ pub(crate) struct State {
     pub menu: Option<Menu>,
     cache: VecDeque<Cached>,
     pub operations: operations::State,
+    pub nestjs: nestjs::State,
 }
 
 impl State {
@@ -85,6 +87,7 @@ pub(crate) enum Event {
     Finished(u64),
     Retry(PathBuf),
     Operation(operations::Event),
+    Nestjs(nestjs::Event),
 }
 
 impl App {
@@ -99,6 +102,7 @@ impl App {
             self.files.reveal = None;
             self.files.behavior_menu = None;
             self.files.operations = operations::State::default();
+            self.files.nestjs.reset();
         }
         self.files.worker = None;
         self.files.epoch += 1;
@@ -214,6 +218,7 @@ impl App {
                     && !self.modules.git.git_actions.pending
                     && self.editor.pending.is_none()
                     && self.files.operations.draft.is_none()
+                    && self.files.nestjs.draft.is_none()
                     && !self.files.operations.busy
                     && !self.modules.git.git_actions.has_dialog() =>
             {
@@ -231,6 +236,7 @@ impl App {
                         point,
                         submenu: None,
                     });
+                    return self.discover_nestjs_context();
                 }
             }
             Event::Options(kind) => {
@@ -268,6 +274,7 @@ impl App {
             }
             Event::DismissMenu => self.files.menu = None,
             Event::Operation(event) => return self.update_file_operation(event),
+            Event::Nestjs(event) => return self.update_nestjs(event),
             Event::CopyPath(format) => {
                 if let Some(menu) = self.files.menu.take() {
                     let value = match format {

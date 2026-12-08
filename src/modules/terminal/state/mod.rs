@@ -74,6 +74,7 @@ fn remove_tabs(
 pub(crate) enum Program {
     Docker,
     Kubernetes,
+    Nestjs,
 }
 
 pub(crate) struct Tab {

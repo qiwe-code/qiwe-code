@@ -416,6 +416,46 @@ test-run-fuzz = Запустить фаззинг на 10 секунд
 test-again = Запустить снова
 test-stop = Остановить тест
 test-close = Закрыть результаты
+nest-generate = Создать код NestJS
+nest-new-module = Модуль NestJS
+nest-new-service = Сервис NestJS
+nest-new-controller = Контроллер NestJS
+nest-kind = Шаблон
+nest-default = Как в проекте
+nest-yes = Да
+nest-no = Нет
+nest-flat = Создать без вложенной папки
+nest-spec = Создать файлы тестов
+nest-skip-import = Пропустить регистрацию в модуле
+nest-dry-run = Посмотреть изменения
+nest-preview = Предпросмотр
+nest-run = Создать
+nest-invalid-name = Введите имя или относительный путь для новых файлов.
+nest-missing-cli = Установите NestJS CLI в этом проекте и повторите попытку.
+nest-invalid-workspace = Проверьте папку проекта NestJS и его настройки.
+nest-unsaved = Сохраните открытые изменения проекта перед созданием файлов.
+nest-schematic =
+    { $kind ->
+       [app] Приложение
+       [class] Класс
+       [configuration] Конфигурация
+       [controller] Контроллер
+       [decorator] Декоратор
+       [filter] Фильтр исключений
+       [gateway] Шлюз
+       [guard] Проверка доступа
+       [interceptor] Перехватчик
+       [interface] Интерфейс
+       [library] Библиотека
+       [middleware] Промежуточный обработчик
+       [module] Модуль
+       [pipe] Обработчик данных
+       [provider] Провайдер
+       [resolver] Резолвер
+       [resource] Ресурс CRUD
+       [service] Сервис
+       *[sub-app] Приложение монорепозитория
+    }
 
 code-action-followup-failed = Языковой сервер не смог завершить действие.
 editor-searching-locations = Поиск в проекте…

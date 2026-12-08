@@ -5234,6 +5234,19 @@
           "src/app/editor/packs.rs",
           "src/ui/editor/language_support/mod.rs"
         ]
+      },
+      {
+        "id": "nestjs-cli-generator",
+        "category": "added",
+        "text": {
+          "en": "Use the file menu to generate NestJS code with your project's CLI. Preview changes or choose a monorepo project.",
+          "ru": "Генерируйте код NestJS из меню файлов через CLI проекта. Просматривайте изменения и выбирайте проект в монорепозитории.",
+          "es": "Genera código NestJS desde el menú de archivos con la CLI del proyecto. Vista previa y selección de proyectos en monorepositorios."
+        },
+        "sources": [
+          "src/ui/screens/nestjs.rs",
+          "src/infrastructure/nestjs/mod.rs"
+        ]
       }
     ]
   }

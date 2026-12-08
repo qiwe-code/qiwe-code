@@ -141,6 +141,21 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                     action(Key::FileNewFolder, Command::CreateFolder),
                     context_menu::separator(),
                 ];
+                if app.files.nestjs.workspace.is_some() {
+                    use crate::{app::files::nestjs, domain::nestjs::Schematic};
+                    for (key, schematic) in [
+                        (Key::NestGenerate, Schematic::App),
+                        (Key::NestNewModule, Schematic::Module),
+                        (Key::NestNewService, Schematic::Service),
+                        (Key::NestNewController, Schematic::Controller),
+                    ] {
+                        create = create.push(
+                            context_menu::action(key, app.i18n.text(key))
+                                .on_press(nestjs::message(nestjs::Event::Open(schematic))),
+                        );
+                    }
+                    create = create.push(context_menu::separator());
+                }
                 for kind in app.new_file_kinds(&menu.path) {
                     let (key, name) = kind.preset();
                     let label = row![
@@ -171,6 +186,9 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
 }
 
 pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    if let Some(draft) = &app.files.nestjs.draft {
+        return super::nestjs::dialog(app, draft, base);
+    }
     let Some(draft) = &app.files.operations.draft else {
         return base;
     };

@@ -415,6 +415,46 @@ test-run-fuzz = Fuzz for 10 seconds
 test-again = Run again
 test-stop = Stop test
 test-close = Close results
+nest-generate = Generate NestJS code
+nest-new-module = NestJS module
+nest-new-service = NestJS service
+nest-new-controller = NestJS controller
+nest-kind = Template
+nest-default = Project default
+nest-yes = Yes
+nest-no = No
+nest-flat = Create without a subfolder
+nest-spec = Create test files
+nest-skip-import = Skip registration in the module
+nest-dry-run = Preview changes
+nest-preview = Preview
+nest-run = Generate
+nest-invalid-name = Enter a name or a relative path for the new files.
+nest-missing-cli = Install the NestJS CLI in this project and try again.
+nest-invalid-workspace = Check the NestJS project folder and its configuration.
+nest-unsaved = Save open changes in this project before generating files.
+nest-schematic =
+    { $kind ->
+       [app] Application
+       [class] Class
+       [configuration] Configuration
+       [controller] Controller
+       [decorator] Decorator
+       [filter] Exception filter
+       [gateway] Gateway
+       [guard] Guard
+       [interceptor] Interceptor
+       [interface] Interface
+       [library] Library
+       [middleware] Middleware
+       [module] Module
+       [pipe] Pipe
+       [provider] Provider
+       [resolver] Resolver
+       [resource] CRUD resource
+       [service] Service
+       *[sub-app] Monorepo application
+    }
 
 code-action-followup-failed = The language server could not finish the action.
 editor-searching-locations = Finding locations…

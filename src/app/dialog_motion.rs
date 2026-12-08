@@ -63,6 +63,7 @@ impl App {
         match message {
             Message::DismissDialog => {
                 self.files.operations.draft.is_some()
+                    || self.files.nestjs.draft.is_some()
                     || self.editor.pending.is_some()
                     || self.text_search.project.is_some()
                     || self.line_navigation.is_some()
