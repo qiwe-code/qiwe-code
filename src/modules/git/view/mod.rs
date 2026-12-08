@@ -1064,8 +1064,25 @@ pub(crate) struct View<'a> {
     pub preview_path: &'a Option<PathBuf>,
     pub active_runs: &'a [Pipeline],
     pub bulk_allowed: [bool; 3],
+    pub confirmations: &'a std::collections::BTreeSet<crate::domain::confirmation::Kind>,
+    pub skipped_confirmations: &'a std::collections::BTreeSet<crate::domain::confirmation::Kind>,
 }
 impl<'a> View<'a> {
+    fn hide_pending_confirmation(self, kind: Option<crate::domain::confirmation::Kind>) -> bool {
+        self.state.git_actions.pending
+            && kind.is_some_and(|kind| self.skipped_confirmations.contains(&kind))
+    }
+
+    fn confirmation(
+        self,
+        kind: crate::domain::confirmation::Kind,
+    ) -> crate::ui::modal::Confirmation<Event> {
+        crate::ui::modal::Confirmation {
+            kind,
+            checked: self.confirmations.contains(&kind),
+            dispatch: Event::Confirmation,
+        }
+    }
     fn active_pipelines(self, commit: &str) -> Vec<&'a Pipeline> {
         self.active_runs
             .iter()
@@ -1083,6 +1100,7 @@ impl<'a> View<'a> {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Confirmation(crate::domain::confirmation::Choice<Event>),
     Git(super::actions::Message),
     BranchSelection(super::selection::Event),
     Refresh,

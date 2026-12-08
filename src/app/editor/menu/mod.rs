@@ -6,7 +6,7 @@ use super::{App, Message, Target};
 use crate::infrastructure::editor::workspace_edits::{self, Direction, Plan};
 use crate::{
     domain::{
-        language::{self, Language},
+        language::{self, Language, inlays::Kind},
         shortcuts::Command,
     },
     i18n::Key,
@@ -50,6 +50,7 @@ pub(crate) enum Action {
     FixFile,
     EditColor,
     ReplaceColorVariable,
+    DisableHints(Kind),
 }
 
 impl Action {
@@ -86,6 +87,8 @@ impl Action {
             Self::FixFile => Key::EditorFixFile,
             Self::ReplaceColorVariable => Key::EditorReplaceColorVariable,
             Self::EditColor => Key::EditorColorTitle,
+            Self::DisableHints(Kind::Type) => Key::DisableTypeHints,
+            Self::DisableHints(Kind::Parameter) => Key::DisableParameterHints,
         }
     }
     pub(crate) fn shortcut(self, app: &App) -> String {
@@ -141,6 +144,7 @@ pub(crate) struct Menu {
     pub point: Point,
     pub selected: usize,
     symbol: Option<String>,
+    hint: Option<Kind>,
 }
 
 pub(crate) struct Rename {
@@ -151,9 +155,15 @@ pub(crate) struct Rename {
     position: Position,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Hit {
+    Source(Position),
+    Hint(Kind),
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    Open(u64, Point, Option<Position>),
+    Open(u64, Point, Option<Hit>),
     OpenViewer(u64, Point),
     Close,
     Step(bool),
@@ -191,6 +201,9 @@ fn symbol_at(line: &str, column: usize, stylesheet: bool) -> Option<&str> {
 impl App {
     pub(crate) fn editor_menu_items(&self, menu: &Menu) -> Vec<Action> {
         use Action::*;
+        if let Some(kind) = menu.hint {
+            return vec![DisableHints(kind)];
+        }
         let Some(buffer) = self.editor_buffer() else {
             let Some(document) = &self.preview().document else {
                 return vec![];
@@ -359,6 +372,7 @@ impl App {
                     point,
                     selected: 0,
                     symbol: None,
+                    hint: None,
                 });
             }
             Event::Open(tab, point, hit) if tab == id && self.editor.pending.is_none() => {
@@ -369,7 +383,7 @@ impl App {
                     return Task::none();
                 };
                 let cursor = buffer.content.cursor();
-                if let Some(hit) = hit {
+                if let Some(Hit::Source(hit)) = hit {
                     let pair = |p: Position| (p.line, p.column);
                     let inside = cursor.selection.is_some_and(|anchor| {
                         let (a, b) = (pair(anchor), pair(cursor.position));
@@ -401,6 +415,10 @@ impl App {
                     point,
                     selected: 0,
                     symbol,
+                    hint: match hit {
+                        Some(Hit::Hint(kind)) => Some(kind),
+                        _ => None,
+                    },
                 });
                 return iced::widget::operation::focus(format!("text-editor-{id}"));
             }
@@ -470,6 +488,10 @@ impl App {
                 };
                 let dispatch = |action| super::Event::Action(id, action);
                 match action {
+                    DisableHints(Kind::Type) => return self.update(Message::SetTypeHints(false)),
+                    DisableHints(Kind::Parameter) => {
+                        return self.update(Message::SetParameterHints(false));
+                    }
                     Undo | Redo => {
                         return self.update_editor(super::Event::Undo(id, action == Redo));
                     }

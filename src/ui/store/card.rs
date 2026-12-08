@@ -187,6 +187,12 @@ fn details<'a>(
         );
     }
     if installed.is_some() && app.store.confirm_remove {
+        use crate::domain::confirmation::Kind as ConfirmationKind;
+        let confirmation = app.confirmation(if item.kind == Kind::Module {
+            ConfirmationKind::RemoveExternalModule
+        } else {
+            ConfirmationKind::RemoveStorePackage
+        });
         let mut args = FluentArgs::new();
         args.set("name", item.name.resolve(lang));
         body = body
@@ -195,13 +201,15 @@ fn details<'a>(
                     .size(13)
                     .font(theme::semibold()),
             )
+            .push(confirmation.checkbox(&app.i18n, ready))
             .push(
                 row![
                     theme::compact_button(t(Key::StoreRemove))
                         .style(theme::danger)
-                        .on_press_maybe(
-                            ready.then(|| Message::Store(Event::ConfirmRemove(item.id.clone())))
-                        ),
+                        .on_press_maybe(ready.then(|| {
+                            confirmation
+                                .accept(Message::Store(Event::ConfirmRemove(item.id.clone())))
+                        })),
                     theme::compact_button(t(Key::Cancel))
                         .on_press(Message::Store(Event::Details(item.id.clone())))
                 ]

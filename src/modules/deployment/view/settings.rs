@@ -1031,25 +1031,25 @@ pub(crate) fn settings_dialog<'a>(
     state: &'a State,
     settings: &'a Connections,
     i18n: &'a I18n,
+    confirmation: Option<modal::Confirmation<Event>>,
 ) -> Option<Element<'a, Event>> {
     let (title, content): (Key, Element<'a, Event>) = if state.pending.is_some() {
+        let mut form = column![text(i18n.text(Key::DeploymentDiscardHelp)).size(13)];
+        let mut accept = Event::DiscardChanges;
+        if let Some(confirmation) = confirmation {
+            form = form.push(confirmation.checkbox(i18n, true));
+            accept = confirmation.accept(accept);
+        }
+        let actions = modal::actions()
+            .push(theme::text_button(i18n.text(Key::DeploymentCancel)).on_press(Event::CloseDialog))
+            .push(
+                theme::text_button(i18n.text(Key::DeploymentDiscard))
+                    .style(theme::danger)
+                    .on_press(accept),
+            );
         (
             Key::DeploymentUnsaved,
-            column![
-                text(i18n.text(Key::DeploymentDiscardHelp)).size(13),
-                modal::actions()
-                    .push(
-                        theme::text_button(i18n.text(Key::DeploymentCancel))
-                            .on_press(Event::CloseDialog)
-                    )
-                    .push(
-                        theme::text_button(i18n.text(Key::DeploymentDiscard))
-                            .style(theme::danger)
-                            .on_press(Event::DiscardChanges)
-                    )
-            ]
-            .spacing(16)
-            .into(),
+            form.push(actions).spacing(16).into(),
         )
     } else if state.browsing {
         let selected = state

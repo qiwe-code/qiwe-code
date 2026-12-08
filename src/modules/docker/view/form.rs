@@ -35,6 +35,7 @@ pub(super) fn contents<'a, M: Clone + 'a>(
     i18n: &'a I18n,
     map: fn(Event) -> M,
     height: f32,
+    confirmation: Option<modal::Confirmation<M>>,
 ) -> Element<'a, M> {
     let action = draft.action;
     let target = state.find(draft.target.as_deref());
@@ -142,6 +143,9 @@ pub(super) fn contents<'a, M: Clone + 'a>(
     }
     let ready = state.busy.is_none();
     let valid = draft.arguments(state.kind, target).is_some();
+    if let Some(confirmation) = confirmation {
+        body = body.push(confirmation.checkbox(i18n, ready && valid));
+    }
     modal::content(i18n.text(action.key()))
         .push(
             container(
@@ -162,11 +166,15 @@ pub(super) fn contents<'a, M: Clone + 'a>(
                     container(
                         theme::text_button(i18n.text(state.busy.unwrap_or(action.key())))
                             .on_press_maybe((valid && ready).then(|| {
-                                map(if action == Action::Terminal {
+                                let action = map(if action == Action::Terminal {
                                     Event::Shell(state.request)
                                 } else {
                                     Event::Submit
-                                })
+                                });
+                                match confirmation {
+                                    Some(confirmation) => confirmation.accept(action),
+                                    None => action,
+                                }
                             }))
                             .style(if action == Action::Remove {
                                 theme::danger

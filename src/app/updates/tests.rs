@@ -317,8 +317,19 @@ fn installed_version_notes_use_the_saved_language_and_open_the_exact_release_pag
         app.loaded = true;
         app.whats_new = Some(WhatsNew::from_ledger("2.0.0", ledger));
         let mut ui =
-            iced_test::Simulator::with_size(iced::Settings::default(), (900., 600.), app.view());
+            iced_test::Simulator::with_size(iced::Settings::default(), (900., 380.), app.view());
         assert!(ui.find(expected).unwrap().visible_bounds().is_some());
+        let checkbox = ui
+            .find(app.i18n.text(Key::UpdateHideNotes))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let continue_button = ui
+            .find(app.i18n.text(Key::UpdateContinue))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        assert!(checkbox.y + checkbox.height <= continue_button.y);
         assert!(ui.find("Previous release").is_err());
         assert!(ui.find("Future release").is_err());
         ui.click(app.i18n.text(Key::UpdateReleasePage)).unwrap();
@@ -341,6 +352,59 @@ fn installed_version_notes_use_the_saved_language_and_open_the_exact_release_pag
             .count(),
         0
     );
+}
+
+#[test]
+fn update_notes_preference_applies_to_future_updates_and_can_be_restored() {
+    use crate::{
+        app::{Navigation, SettingsTab},
+        domain::workspace::Workspace,
+        i18n::Key,
+    };
+    use iced::widget::Id;
+
+    let start_after_update = |workspace| {
+        let mut app = app();
+        app.whats_new = Some(WhatsNew::current());
+        let _ = app.update(Message::Loaded(Ok((workspace, None))));
+        app
+    };
+
+    let legacy = serde_json::from_str(r#"{"preferences":{}}"#).unwrap();
+    let mut updated = start_after_update(legacy);
+    assert!(updated.whats_new.is_some());
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (900., 600.), updated.view());
+    ui.click(updated.i18n.text(Key::UpdateHideNotes)).unwrap();
+    let hide = ui
+        .into_messages()
+        .find(|message| matches!(message, Message::Update(Event::ShowNotesAfterUpdate(false))))
+        .unwrap();
+    // Complete the initial workspace save before changing the preference.
+    let _ = updated.update(Message::Saved(Ok(())));
+    let task = updated.update(hide);
+    assert!(task.units() > 0);
+    assert!(updated.whats_new.is_some());
+    let _ = updated.update(Message::Update(Event::DismissNotes));
+
+    let state = serde_json::to_string(&updated.workspace).unwrap();
+    let mut next = start_after_update(serde_json::from_str::<Workspace>(&state).unwrap());
+    assert!(next.whats_new.is_none());
+    let _ = next.update_release(Event::Check);
+    let _ = next.update_release(Event::Checked(Ok(Some(offer("2.1.0")))));
+    assert!(next.update_prompt_visible());
+
+    let _ = next.update_release(Event::DismissDialog);
+    next.navigation = Navigation::Settings;
+    next.settings_tab = SettingsTab::About;
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (900., 600.), next.view());
+    ui.click(Id::new("settings-show-update-notes")).unwrap();
+    for message in ui.into_messages() {
+        let _ = next.update(message);
+    }
+    assert!(next.workspace.preferences.show_update_notes);
+    assert!(start_after_update(next.workspace).whats_new.is_some());
 }
 
 #[test]

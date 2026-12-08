@@ -187,7 +187,7 @@ fn translated_cluster_controls_fit_and_emit_actions_without_docker() {
             let mut ui = iced_test::Simulator::with_size(
                 iced::Settings::default(),
                 (width, 440.),
-                panel(&state, &i, false, false),
+                panel(&state, &i, false, false, None),
             );
             ui.click("app").unwrap();
             assert!(
@@ -208,7 +208,7 @@ fn translated_cluster_controls_fit_and_emit_actions_without_docker() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (680., 450.),
-            panel(&state, &i, false, false),
+            panel(&state, &i, false, false, None),
         );
         assert!(ui.find(i.text(Key::KubeNewImage)).is_ok());
         assert!(ui.find(i.text(Key::KubePick)).is_err());

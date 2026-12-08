@@ -2,6 +2,8 @@
 
 mod transition;
 
+use crate::domain::confirmation::{Choice, Kind};
+use crate::i18n::{I18n, Key};
 use crate::ui::theme;
 use crate::ui::theme::iced;
 use iced::{
@@ -16,6 +18,47 @@ pub(crate) const CONTENT_GAP: f32 = 14.;
 const TITLE_SIZE: f32 = 20.;
 const WINDOW_INSET: f32 = 24.;
 const PANEL_INSET: f32 = 24.;
+
+pub(crate) struct Confirmation<M> {
+    pub kind: Kind,
+    pub checked: bool,
+    pub dispatch: fn(Choice<M>) -> M,
+}
+
+impl<M> Clone for Confirmation<M> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<M> Copy for Confirmation<M> {}
+
+impl<M: Clone> Confirmation<M> {
+    pub(crate) fn checkbox<'a>(self, i18n: &I18n, enabled: bool) -> Element<'a, M>
+    where
+        M: 'a,
+    {
+        let label = if self.kind == Kind::UnsavedEditor {
+            Key::RememberUnsavedChoice
+        } else {
+            Key::RememberConfirmation
+        };
+        let mut checkbox = theme::checkbox(self.checked).label(i18n.text(label));
+        if enabled {
+            checkbox = checkbox
+                .on_toggle(move |value| (self.dispatch)(Choice::Remember(self.kind, value)));
+        }
+        container(checkbox).id("remember-confirmation").into()
+    }
+
+    pub(crate) fn accept(self, action: M) -> M {
+        if self.checked {
+            (self.dispatch)(Choice::Accept(self.kind, Box::new(action)))
+        } else {
+            action
+        }
+    }
+}
 
 pub(crate) fn title<'a>(label: impl Into<String>) -> Text<'a> {
     text(label.into()).size(TITLE_SIZE).font(theme::semibold())

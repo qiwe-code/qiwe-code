@@ -22,6 +22,10 @@ impl App {
         }
     }
 
+    pub(super) fn dialog_dismissing(&self) -> bool {
+        self.dialog_motion.pending.is_some()
+    }
+
     pub(super) fn defer_dialog_dismissal(
         &mut self,
         message: Message,
@@ -61,6 +65,9 @@ impl App {
         use modules::{deployment, docker, git};
 
         match message {
+            Message::Confirmation(crate::domain::confirmation::Choice::Accept(_, action)) => {
+                self.is_dialog_dismissal(action)
+            }
             Message::DismissDialog => {
                 self.files.operations.draft.is_some()
                     || self.files.nestjs.draft.is_some()

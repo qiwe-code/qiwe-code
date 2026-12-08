@@ -167,10 +167,10 @@ async fn css_module_rename_preview_updates_both_files_and_undoes_the_group() {
     let _ = app.update_editor(EditorEvent::Menu(menu::Event::Open(
         tab,
         iced::Point::ORIGIN,
-        Some(Position {
+        Some(menu::Hit::Source(Position {
             line: 2,
             column: 31,
-        }),
+        })),
     )));
     let _ = app.update_editor(EditorEvent::Menu(menu::Event::Choose(Action::Rename)));
     assert_eq!(app.editor.rename.as_ref().unwrap().symbol, "button");
@@ -352,10 +352,10 @@ async fn language_project_rename_previews_applies_undoes_and_redoes_both_files()
         let _ = app.update_editor(EditorEvent::Menu(Event::Open(
             tab,
             iced::Point::ORIGIN,
-            Some(Position {
+            Some(Hit::Source(Position {
                 line: prefix.matches('\n').count(),
                 column: prefix.rsplit('\n').next().unwrap().len() + 1,
-            }),
+            })),
         )));
         let _ = app.update_editor(EditorEvent::Menu(Event::Choose(Action::Rename)));
         assert_eq!(app.editor.rename.as_ref().unwrap().symbol, old, "{source}");

@@ -23,7 +23,9 @@ impl<Message> canvas::Program<Message, Theme> for Highlights<'_> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.with_clip(super::text_viewport(bounds.size()), |frame| {
             self.content.with_editor(|editor| {
-                for run in editor.buffer().layout_runs() {
+                let buffer = editor.buffer();
+                let x = super::TEXT_PADDING - buffer.scroll().horizontal;
+                for run in buffer.layout_runs() {
                     let hits = &self.search.results.hits;
                     let line = run.line_i + 1;
                     let start = hits.partition_point(|hit| hit.found.line < line);
@@ -57,10 +59,7 @@ impl<Message> canvas::Program<Message, Theme> for Highlights<'_> {
                                 0.3
                             };
                             frame.fill_rectangle(
-                                Point::new(
-                                    super::TEXT_PADDING + left,
-                                    super::TEXT_PADDING + run.line_top,
-                                ),
+                                Point::new(x + left, super::TEXT_PADDING + run.line_top),
                                 iced::Size::new(right - left, run.line_height),
                                 color,
                             );

@@ -42,6 +42,7 @@ enum Kind {
     GitLab,
     Lock,
     Settings,
+    Nest(&'static str, bool),
     Text,
     Folder(bool, bool),
     Chevron(bool),
@@ -77,6 +78,8 @@ impl Kind {
             Self::GitLab => "file-gitlab",
             Self::Lock => "file-lock",
             Self::Settings => "file-settings",
+            Self::Nest(_, false) => "file-nest",
+            Self::Nest(_, true) => "file-nest-test",
             Self::Text => "file-text",
             Self::Folder(false, false) => "file-folder",
             Self::Folder(true, false) => "file-folder-open",
@@ -90,6 +93,47 @@ impl Kind {
 
 pub(crate) fn file<'a, Message: 'a>(path: &FilePath) -> Element<'a, Message> {
     draw(kind(path))
+}
+
+pub(crate) fn project_file<'a, Message: 'a>(
+    path: &FilePath,
+    nest_enabled: impl FnOnce() -> bool,
+) -> Element<'a, Message> {
+    draw(
+        nest_kind(path)
+            .filter(|_| nest_enabled())
+            .unwrap_or_else(|| kind(path)),
+    )
+}
+
+fn nest_kind(path: &FilePath) -> Option<Kind> {
+    let name = path.file_name()?.to_str()?;
+    if name.eq_ignore_ascii_case("nest-cli.json") {
+        return Some(Kind::Nest("N", false));
+    }
+    let (stem, extension) = name.rsplit_once('.')?;
+    if !extension.eq_ignore_ascii_case("ts") {
+        return None;
+    }
+    let stem = stem.to_ascii_lowercase();
+    let (stem, test) = stem
+        .strip_suffix(".spec")
+        .map_or((stem.as_str(), false), |stem| (stem, true));
+    let (_, suffix) = stem.rsplit_once('.')?;
+    let mark = match suffix {
+        "controller" => "C",
+        "service" => "S",
+        "module" => "M",
+        "filter" => "F",
+        "guard" => "G",
+        "interceptor" => "I",
+        "middleware" => "W",
+        "pipe" => "P",
+        "gateway" => "B",
+        "resolver" => "R",
+        _ => return None,
+    };
+    Some(Kind::Nest(mark, test))
 }
 
 /// Draw the file type declared by a language package at its catalog display size.
@@ -302,6 +346,23 @@ impl Drawing {
         let orange = theme::ICON_ORANGE.resolve(theme);
         let pink = theme::ICON_PINK.resolve(theme);
         match self.0 {
+            Kind::Nest(mark, test) => {
+                if test {
+                    let points = [
+                        (8., 1.),
+                        (14., 4.5),
+                        (14., 11.5),
+                        (8., 15.),
+                        (2., 11.5),
+                        (2., 4.5),
+                        (8., 1.),
+                    ];
+                    line(frame, &points, pink, 1.);
+                } else {
+                    line(frame, &[(3., 13.25), (13., 13.25)], pink, 1.);
+                }
+                label(frame, mark, pink, 9.);
+            }
             Kind::Chevron(expanded) => line(
                 frame,
                 if expanded {

@@ -94,6 +94,10 @@ pub(crate) fn view<'a>(
         } else {
             theme::CODE_WHEEL_SCROLL_SCALE
         })
+        .horizontal_scroll(
+            |editor| editor.horizontal_scroll().0,
+            iced::advanced::graphics::text::Editor::scroll_horizontally_by_pixels,
+        )
         .pixel_scroll(
             animate_wheel.then_some(theme::EDITOR_WHEEL_SCROLL_DURATION),
             iced::advanced::graphics::text::Editor::scroll_by_pixels,
@@ -345,6 +349,7 @@ pub(crate) fn view<'a>(
                 diagnostics::view(
                     &buffer.content,
                     &report.diagnostics,
+                    &app.i18n,
                     app.editor
                         .documentation
                         .as_ref()
@@ -380,23 +385,49 @@ pub(crate) fn view<'a>(
     let projection = inlays::LayoutMap::new(app, buffer, report.and_then(|r| r.hints.as_deref()));
     let editor = inlays::wrap(editor, projection.clone());
     let editor = crate::ui::context_menu::positioned(editor, move |point, local| {
-        let local = projection.source(local);
-        let hit = buffer
-            .content
-            .with_editor(|editor| {
-                editor
-                    .buffer()
-                    .hit(local.x - TEXT_PADDING, local.y - TEXT_PADDING)
-            })
-            .map(|cursor| text_editor::Position {
-                line: cursor.line,
-                column: cursor.index,
-            });
-        crate::app::editor::menu::message(crate::app::editor::menu::Event::Open(id, point, hit))
+        use crate::app::editor::menu::{Event, Hit, message};
+        let (local, hint) = projection.hit(local);
+        let hit = if let Some(kind) = hint {
+            Some(Hit::Hint(kind))
+        } else {
+            buffer
+                .content
+                .with_editor(|editor| {
+                    let buffer = editor.buffer();
+                    buffer.hit(
+                        local.x - TEXT_PADDING + buffer.scroll().horizontal,
+                        local.y - TEXT_PADDING,
+                    )
+                })
+                .map(|cursor| {
+                    Hit::Source(text_editor::Position {
+                        line: cursor.line,
+                        column: cursor.index,
+                    })
+                })
+        };
+        message(Event::Open(id, point, hit))
     });
     let editor = documentation::overlay(app, editor);
     let editor = completion::overlay(app, editor);
     let editor = definition::overlay(app, editor);
+    let editor: Element<'_, Message> = iced::widget::stack![
+        editor,
+        container(
+            container(
+                iced::widget::canvas(scrollbar::Scrollbar {
+                    content: &buffer.content,
+                    tab: id,
+                    axis: scrollbar::Axis::Horizontal,
+                })
+                .width(Length::Fill)
+                .height(TEXT_PADDING),
+            )
+            .id("editor-horizontal-scrollbar"),
+        )
+        .align_bottom(Length::Fill),
+    ]
+    .into();
     let cursor = buffer.content.cursor().position;
     let size = app.workspace.preferences.code_size as f32;
     let mut body = row![];
@@ -449,7 +480,9 @@ pub(crate) fn view<'a>(
                 iced::widget::canvas(scrollbar::Scrollbar {
                     content: &buffer.content,
                     tab: id,
-                    row_height: size * line_height,
+                    axis: scrollbar::Axis::Vertical {
+                        row_height: size * line_height,
+                    },
                 })
                 .width(theme::CODE_SCROLLBAR_WIDTH)
                 .height(Length::Fill),
@@ -599,9 +632,16 @@ fn background_overlays<'a>(app: &'a App, base: Element<'a, Message>) -> Element<
     if busy {
         files = files.push(text(app.i18n.text(Key::EditorSaving)).size(12));
     }
+    let confirmation = app.confirmation(crate::domain::confirmation::Kind::UnsavedEditor);
+    files = files.push(confirmation.checkbox(&app.i18n, !busy));
     let action = |key, event, enabled: bool| {
+        let message = if key == Key::Cancel {
+            Message::Editor(event)
+        } else {
+            confirmation.accept(Message::Editor(event))
+        };
         theme::text_button(app.i18n.text(key))
-            .on_press_maybe(enabled.then_some(Message::Editor(event)))
+            .on_press_maybe(enabled.then_some(message))
             .style(match key {
                 Key::EditorDiscard => theme::danger,
                 Key::EditorSaveAll => theme::primary,

@@ -391,7 +391,7 @@ fn key_creation_is_a_separate_localized_dialog() {
         let mut dialog = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (600., 600.),
-            settings_dialog(&state, &settings, &i18n).unwrap(),
+            settings_dialog(&state, &settings, &i18n, None).unwrap(),
         );
         assert!(
             dialog
@@ -431,7 +431,7 @@ fn activity_controls_work_without_the_remote_tree_in_all_languages() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (380., 360.),
-            activity_details(&state, &i18n),
+            activity_details(&state, &i18n, None),
         );
         ui.click(i18n.text(Key::DeploymentCancel)).unwrap();
         assert!(
@@ -444,7 +444,7 @@ fn activity_controls_work_without_the_remote_tree_in_all_languages() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (380., 360.),
-            activity_details(&state, &i18n),
+            activity_details(&state, &i18n, None),
         );
         ui.click(i18n.text(Key::DeploymentReplace)).unwrap();
         assert!(
@@ -492,7 +492,7 @@ fn server_folder_dialog_shows_directories_and_selects_without_opening_files() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (700., 540.),
-            settings::settings_dialog(&state, &connections, &i18n).unwrap(),
+            settings::settings_dialog(&state, &connections, &i18n, None).unwrap(),
         );
         assert!(ui.find("site").unwrap().visible_bounds().is_some());
         assert!(ui.find("file.txt").is_err());

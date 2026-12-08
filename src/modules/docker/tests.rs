@@ -365,6 +365,7 @@ fn log_dialog_keeps_the_context_target_and_rejects_late_reads() {
                 .height(iced::Length::Fill)
                 .into(),
             |e| e,
+            None,
         ),
     );
     menu.click(i18n.text(Key::DockerLogs)).unwrap();
@@ -394,6 +395,7 @@ fn log_dialog_keeps_the_context_target_and_rejects_late_reads() {
                 .height(iced::Length::Fill)
                 .into(),
             |e| e,
+            None,
         ),
     );
     assert!(window.find(i18n.text(view::error_key(error))).is_ok());
@@ -444,7 +446,7 @@ fn properties_open_localized_scrollable_output_with_bounded_pages() {
             let mut properties = iced_test::Simulator::with_size(
                 iced::Settings::default(),
                 (800., 480.),
-                panel(&state, &i18n, true),
+                panel(&state, &i18n, true, None),
             );
             properties.click(i18n.text(action.key())).unwrap();
             for e in properties.into_messages() {
@@ -468,6 +470,7 @@ fn properties_open_localized_scrollable_output_with_bounded_pages() {
                         .height(iced::Length::Fill)
                         .into(),
                     |e| e,
+                    None,
                 ),
             );
             let empty = if action == Action::Logs {
@@ -507,6 +510,7 @@ fn properties_open_localized_scrollable_output_with_bounded_pages() {
                         .height(iced::Length::Fill)
                         .into(),
                     |e| e,
+                    None,
                 ),
             );
             assert!(window.find("2 / 2").unwrap().visible_bounds().is_some());
@@ -556,7 +560,7 @@ fn populated_panels_and_confirmation_forms_fit_all_languages() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (800., 340.),
-            panel(&state, &i18n, true),
+            panel(&state, &i18n, true, None),
         );
         ui.click(i18n.text(Key::DockerStop)).unwrap();
         for event in ui.into_messages() {
@@ -566,9 +570,14 @@ fn populated_panels_and_confirmation_forms_fit_all_languages() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (1080., 720.),
-            overlay(&state, &i18n, true, panel(&state, &i18n, true), |event| {
-                event
-            }),
+            overlay(
+                &state,
+                &i18n,
+                true,
+                panel(&state, &i18n, true, None),
+                |event| event,
+                None,
+            ),
         );
         assert!(
             ui.find(i18n.text(Key::DockerConfirm))
@@ -643,7 +652,7 @@ fn resource_sections_reflow_and_keep_the_filter_when_returning_to_a_narrow_list(
         let mut wide = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (850., 280.),
-            panel(&state, &i18n, true),
+            panel(&state, &i18n, true, None),
         );
         let [nav, list, details] = ["docker-navigation", "docker-inventory", "docker-properties"]
             .map(|name| wide.find(Id::new(name)).unwrap().visible_bounds().unwrap());
@@ -666,7 +675,7 @@ fn resource_sections_reflow_and_keep_the_filter_when_returning_to_a_narrow_list(
         let mut narrow = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (390., 250.),
-            panel(&state, &i18n, true),
+            panel(&state, &i18n, true, None),
         );
         let narrow_nav = narrow
             .find(Id::new("docker-navigation"))
@@ -684,7 +693,7 @@ fn resource_sections_reflow_and_keep_the_filter_when_returning_to_a_narrow_list(
         let mut narrow = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (390., 250.),
-            panel(&state, &i18n, true),
+            panel(&state, &i18n, true, None),
         );
         assert!(narrow.find(Id::new("docker-properties")).is_err());
         assert!(
@@ -713,7 +722,7 @@ fn docker_navigation_adds_labels_when_the_panel_has_room() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (width, 300.),
-            panel(&state, &i18n, true),
+            panel(&state, &i18n, true, None),
         );
         let nav = ui
             .find(Id::new("docker-navigation"))
@@ -837,7 +846,7 @@ fn keyboard_reaches_row_logs_from_the_search_field() {
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (920., 350.),
-        panel(&state, &i18n, false),
+        panel(&state, &i18n, false, None),
     );
     ui.click(iced::widget::Id::new("docker-filter")).unwrap();
     ui.simulate(
@@ -870,7 +879,7 @@ fn container_status_aligns_under_its_heading_with_space_for_actions() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (width, 350.),
-            panel(&state, &i18n, false),
+            panel(&state, &i18n, false, None),
         );
         let heading = ui
             .find(i18n.text(Key::DockerStatus))
@@ -1014,6 +1023,7 @@ fn container_form_keeps_its_actions_reachable_below_scrollable_settings() {
                         .height(iced::Length::Fill)
                         .into(),
                     |e| e,
+                    None,
                 ),
             );
             let submit = ui
@@ -1056,7 +1066,7 @@ fn section_dividers_meet_the_header_and_filter_corners_match_the_ui_kit() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (880., 320.),
-            panel(&state, &i18n, true),
+            panel(&state, &i18n, true, None),
         );
         let directory = tempfile::tempdir().unwrap();
         ui.snapshot(&theme)
@@ -1186,7 +1196,7 @@ fn switching_resource_lists_restores_cached_rows_and_ignores_an_obsolete_refresh
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (900., 420.),
-        panel(&state, &i18n, false),
+        panel(&state, &i18n, false, None),
     );
     let list = ui
         .find(iced::widget::Id::new("docker-inventory"))
@@ -1234,7 +1244,14 @@ fn registry_dialog_keeps_the_list_and_discards_unsaved_edits_on_cancel() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (900., 560.),
-            overlay(&state, &i18n, false, panel(&state, &i18n, false), |e| e),
+            overlay(
+                &state,
+                &i18n,
+                false,
+                panel(&state, &i18n, false, None),
+                |e| e,
+                None,
+            ),
         );
         assert!(ui.find(i18n.text(Key::RegistryCatalog)).is_ok());
         assert!(ui.find(i18n.text(Key::RegistrySave)).is_ok());
@@ -1273,7 +1290,7 @@ fn disconnected_inventory_retries_and_restores_resources_after_docker_starts() {
             let mut panel = iced_test::Simulator::with_size(
                 iced::Settings::default(),
                 (width, 260.),
-                panel(&state, &i18n, false),
+                panel(&state, &i18n, false, None),
             );
             let bounds = panel
                 .find(i18n.text(Key::DockerStopped))
@@ -1324,7 +1341,14 @@ fn context_menu_keeps_properties_and_targets_the_clicked_container_for_removal()
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (780., 460.),
-            overlay(&state, &i18n, true, panel(&state, &i18n, true), |e| e),
+            overlay(
+                &state,
+                &i18n,
+                true,
+                panel(&state, &i18n, true, None),
+                |e| e,
+                None,
+            ),
         );
         let label = ui
             .find(iced::widget::Id::new("docker-menu-remove"))
@@ -1380,7 +1404,7 @@ fn dragging_the_properties_divider_resizes_the_pane_without_changing_selection()
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (1000., 360.),
-        panel(&state, &i18n, true),
+        panel(&state, &i18n, true, None),
     );
     let before = ui
         .find(Id::new("docker-properties"))
@@ -1404,7 +1428,7 @@ fn dragging_the_properties_divider_resizes_the_pane_without_changing_selection()
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (1000., 360.),
-        panel(&state, &i18n, true),
+        panel(&state, &i18n, true, None),
     );
     let after = ui
         .find(Id::new("docker-properties"))
@@ -1473,7 +1497,7 @@ fn following_a_container_image_reveals_its_page_and_links_back_to_running_contai
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (1000., 460.),
-            panel(&state, &i18n, true),
+            panel(&state, &i18n, true, None),
         );
         ui.click(Id::new("docker-open-image")).unwrap();
         assert!(
@@ -1500,7 +1524,7 @@ fn following_a_container_image_reveals_its_page_and_links_back_to_running_contai
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (1000., 460.),
-        panel(&state, &i18n, true),
+        panel(&state, &i18n, true, None),
     );
     assert!(ui.find(i18n.text(Key::RegistryPublish)).is_err());
     ui.click(i18n.text(Key::DockerContainers)).unwrap();
@@ -1522,7 +1546,7 @@ fn following_a_container_image_reveals_its_page_and_links_back_to_running_contai
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (1000., 460.),
-        panel(&state, &i18n, true),
+        panel(&state, &i18n, true, None),
     );
     ui.click("web").unwrap();
     for e in ui.into_messages() {
@@ -1591,7 +1615,7 @@ fn scrolled_resource_popups_use_the_window_pointer_and_the_clicked_row() {
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (680., 350.),
-        panel(&state, &i18n, true),
+        panel(&state, &i18n, true, None),
     );
     let bounds = ui
         .find(Id::new("docker-rows"))
@@ -1643,6 +1667,7 @@ fn ssh_dialog_shows_two_labeled_fields_without_a_nested_connection_section() {
                     .height(iced::Length::Fill)
                     .into(),
                 |e| e,
+                None,
             ),
         );
         assert!(ui.find(i18n.text(Key::DockerConnection)).is_err());

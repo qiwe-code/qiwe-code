@@ -35,6 +35,7 @@ pub(crate) fn panel<'a>(
     i: &'a I18n,
     docker: bool,
     terminal: bool,
+    confirmation: Option<crate::ui::modal::Confirmation<Event>>,
 ) -> Element<'a, Event> {
     let contexts = s
         .contexts
@@ -171,6 +172,16 @@ pub(crate) fn panel<'a>(
                 }
             }
         }
+        let ready = !s.busy && s.valid(d);
+        let mut accept = if d.review {
+            Event::Confirm
+        } else {
+            Event::Review
+        };
+        if let Some(confirmation) = confirmation {
+            form = form.push(confirmation.checkbox(i, ready));
+            accept = confirmation.accept(accept);
+        }
         return body
             .push(crate::ui::focus::form(
                 scrollable(form).style(theme::scroll).into(),
@@ -185,11 +196,7 @@ pub(crate) fn panel<'a>(
                         } else {
                             Key::RegistryReview
                         },
-                        s.valid(d).then_some(if d.review {
-                            Event::Confirm
-                        } else {
-                            Event::Review
-                        })
+                        ready.then_some(accept)
                     )
                     .style(theme::primary)
                 ]

@@ -198,6 +198,19 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                     .spacing(6)
                     .into()
                 ),
+                setting(
+                    t(Key::ResetConfirmations),
+                    t(Key::ResetConfirmationsDescription),
+                    container(
+                        theme::text_button(t(Key::ResetConfirmationsAction)).on_press_maybe(
+                            (!preferences.confirmations.is_empty()).then_some(
+                                Message::Confirmation(crate::domain::confirmation::Choice::Reset)
+                            )
+                        )
+                    )
+                    .id("settings-restore-confirmations")
+                    .into()
+                ),
                 syntax_preview::view(app),
             ]
             .spacing(0)
@@ -225,16 +238,19 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             setting(
                 t(Key::TypeHints),
                 t(Key::TypeHintsDescription),
-                theme::switch(preferences.type_hints)
-                    .on_toggle(Message::SetTypeHints)
+                container(theme::switch(preferences.type_hints).on_toggle(Message::SetTypeHints))
+                    .id("settings-type-hints")
                     .into()
             ),
             setting(
                 t(Key::ParameterHints),
                 t(Key::ParameterHintsDescription),
-                theme::switch(preferences.parameter_hints)
-                    .on_toggle(Message::SetParameterHints)
-                    .into()
+                container(
+                    theme::switch(preferences.parameter_hints)
+                        .on_toggle(Message::SetParameterHints)
+                )
+                .id("settings-parameter-hints")
+                .into()
             ),
             setting(
                 t(Key::LineNumbers),
@@ -251,6 +267,21 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                     .into()
             ),
             syntax_preview::view(app),
+            group_heading(t(Key::NestSettings)),
+            setting(
+                t(Key::NestCheckboxSettings),
+                t(Key::NestCheckboxDescription),
+                theme::switch(preferences.nestjs_generator_checkboxes)
+                    .on_toggle(Message::SetNestjsGeneratorCheckboxes)
+                    .into()
+            ),
+            setting(
+                t(Key::NestIconSettings),
+                t(Key::NestIconDescription),
+                theme::switch(preferences.nestjs_file_icons)
+                    .on_toggle(Message::SetNestjsFileIcons)
+                    .into()
+            ),
         ]
         .spacing(0)
         .into(),
@@ -578,6 +609,10 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             &app.modules.deployment,
             &app.workspace.deployment,
             &app.i18n,
+            Some(app.confirmation_for(
+                crate::domain::confirmation::Kind::DeploymentDiscard,
+                crate::modules::deployment::Event::Confirmation,
+            )),
         )
     {
         super::modal::overlay(

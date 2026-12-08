@@ -2,15 +2,16 @@
 
 use crate::{
     app::{App, Message},
-    domain::nestjs::{Options, Schematic},
+    domain::nestjs::{Flag, ModuleTarget, Options, Schematic, parse_flags},
     i18n::Key,
-    infrastructure::nestjs::{Command, Error, Workspace},
+    infrastructure::nestjs::{Command, Error, Workspace, closest_module},
     modules::ModuleId,
 };
 use iced::{Task, widget::operation};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-const NAME_INPUT: &str = "nestjs-generator-name";
+pub(crate) const NAME_INPUT: &str = "nestjs-generator-name";
+pub(crate) const FLAGS_INPUT: &str = "nestjs-generator-flags";
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -19,6 +20,8 @@ pub(crate) enum Event {
     Close,
     Schematic(Schematic),
     Name(String),
+    Flags(String),
+    CompleteFlag(Flag),
     Project(Option<String>),
     Flat(Option<bool>),
     Spec(Option<bool>),
@@ -26,11 +29,13 @@ pub(crate) enum Event {
     DryRun(bool),
     Run,
     Ready(u64, Result<Command, Error>),
+    ModuleLocated(u64, ModuleTarget),
 }
 
 #[derive(Default)]
 pub(crate) struct State {
     sequence: u64,
+    module_request: u64,
     pub workspace: Option<Workspace>,
     pub draft: Option<Draft>,
 }
@@ -38,6 +43,7 @@ pub(crate) struct State {
 impl State {
     pub(super) fn reset(&mut self) {
         self.sequence = self.sequence.wrapping_add(1);
+        self.module_request = self.module_request.wrapping_add(1);
         self.workspace = None;
         self.draft = None;
     }
@@ -48,9 +54,45 @@ pub(crate) struct Draft {
     pub project: Option<String>,
     pub schematic: Schematic,
     pub name: String,
-    pub options: Options,
+    pub flags: String,
+    pub checkboxes: bool,
     pub pending: bool,
     pub error: Option<Key>,
+    module_search: Option<PathBuf>,
+    pub module_target: Option<ModuleTarget>,
+}
+
+impl Draft {
+    pub(crate) fn allows_project(&self) -> bool {
+        !self.schematic.starts_at_root() && self.workspace.projects().next().is_some()
+    }
+
+    pub(crate) fn resolve_options(&self) -> Result<(Options, Option<String>), Key> {
+        let (options, project) = parse_flags(&self.flags).ok_or(Key::NestInvalidFlags)?;
+        if project
+            .as_ref()
+            .is_some_and(|name| !self.allows_project() || !self.workspace.has_project(name))
+        {
+            return Err(Key::NestInvalidProject);
+        }
+        Ok((options, project.or_else(|| self.project.clone())))
+    }
+
+    fn edit_options(&mut self, edit: impl FnOnce(&mut Options)) {
+        let Some((mut options, project)) = parse_flags(&self.flags) else {
+            self.error = Some(Key::NestInvalidFlags);
+            return;
+        };
+        edit(&mut options);
+        self.flags = shell_words::join(
+            options.arguments().chain(
+                project
+                    .as_deref()
+                    .into_iter()
+                    .flat_map(|name| ["--project", name]),
+            ),
+        );
+    }
 }
 
 pub(crate) fn message(event: Event) -> Message {
@@ -59,12 +101,36 @@ pub(crate) fn message(event: Event) -> Message {
 
 impl App {
     fn nestjs_enabled(&self) -> bool {
-        self.module_enabled(ModuleId::Terminal)
-            && self
-                .editor
-                .packs
-                .iter()
-                .any(|pack| pack.enabled && pack.profile.id == "nestjs")
+        self.module_enabled(ModuleId::Terminal) && self.nestjs_package_enabled()
+    }
+
+    fn nestjs_package_enabled(&self) -> bool {
+        self.editor
+            .packs
+            .iter()
+            .any(|pack| pack.enabled && pack.profile.id == "nestjs")
+    }
+
+    pub(crate) fn nestjs_icons_for(&self, path: &Path) -> bool {
+        let Some(root) = self.workspace.directory() else {
+            return false;
+        };
+        self.workspace.preferences.nestjs_file_icons
+            && self.nestjs_package_enabled()
+            && path
+                .ancestors()
+                .skip(1)
+                .take_while(|directory| directory.starts_with(root))
+                .any(|directory| {
+                    self.tree.get(directory).is_some_and(|entries| {
+                        entries.iter().any(|entry| {
+                            !entry.directory
+                                && entry
+                                    .name
+                                    .eq_ignore_ascii_case(crate::infrastructure::nestjs::CONFIG)
+                        })
+                    })
+                })
     }
 
     pub(super) fn discover_nestjs_context(&mut self) -> Task<Message> {
@@ -126,14 +192,26 @@ impl App {
                     workspace,
                     schematic,
                     name: String::new(),
-                    options: Options::default(),
+                    flags: String::new(),
+                    checkboxes: self.workspace.preferences.nestjs_generator_checkboxes,
                     pending: false,
                     error: None,
+                    module_search: None,
+                    module_target: None,
                 });
-                return operation::focus(NAME_INPUT);
+                return Task::batch([operation::focus(NAME_INPUT), state.locate_module()]);
             }
             Event::Close => {
                 self.files.nestjs.reset();
+                return Task::none();
+            }
+            Event::ModuleLocated(request, location) => {
+                let state = &mut self.files.nestjs;
+                if state.module_request == request
+                    && let Some(draft) = &mut state.draft
+                {
+                    draft.module_target = Some(location);
+                }
                 return Task::none();
             }
             Event::Ready(sequence, result) => {
@@ -173,16 +251,38 @@ impl App {
         match event {
             Event::Schematic(schematic) => draft.schematic = schematic,
             Event::Name(name) => draft.name = name,
-            Event::Project(project) => draft.project = project,
-            Event::Flat(flat) => draft.options.flat = flat,
-            Event::Spec(spec) => draft.options.spec = spec,
-            Event::SkipImport(enabled) => draft.options.skip_import = enabled,
-            Event::DryRun(enabled) => draft.options.dry_run = enabled,
+            Event::Flags(flags) => draft.flags = flags,
+            Event::CompleteFlag(flag) => {
+                draft.flags = flag.complete(&draft.flags);
+                return Task::batch([
+                    operation::focus(FLAGS_INPUT).chain(operation::move_cursor_to_end(FLAGS_INPUT)),
+                    state.locate_module(),
+                ]);
+            }
+            Event::Project(project) => {
+                draft.project = project;
+                if let Some((options, Some(_))) = parse_flags(&draft.flags) {
+                    draft.flags = shell_words::join(options.arguments());
+                }
+            }
+            Event::Flat(flat) => draft.edit_options(|options| options.flat = flat),
+            Event::Spec(spec) => draft.edit_options(|options| options.spec = spec),
+            Event::SkipImport(enabled) => {
+                draft.edit_options(|options| options.skip_import = enabled)
+            }
+            Event::DryRun(enabled) => draft.edit_options(|options| options.dry_run = enabled),
             Event::Run if enabled => {
                 let Some(boundary) = self.workspace.directory().cloned() else {
                     return Task::none();
                 };
-                if !draft.options.dry_run
+                let (options, project) = match draft.resolve_options() {
+                    Ok(resolved) => resolved,
+                    Err(key) => {
+                        draft.error = Some(key);
+                        return Task::none();
+                    }
+                };
+                if !options.dry_run
                     && self.tabs.files.iter().any(|tab| {
                         tab.path
                             .as_ref()
@@ -199,8 +299,6 @@ impl App {
                 let workspace = draft.workspace.clone();
                 let schematic = draft.schematic;
                 let name = draft.name.trim().to_owned();
-                let project = draft.project.clone();
-                let options = draft.options.clone();
                 draft.pending = true;
                 state.sequence = state.sequence.wrapping_add(1);
                 let sequence = state.sequence;
@@ -223,6 +321,41 @@ impl App {
             }
             _ => {}
         }
-        Task::none()
+        state.locate_module()
+    }
+}
+
+impl State {
+    fn locate_module(&mut self) -> Task<Message> {
+        let Some(draft) = &mut self.draft else {
+            return Task::none();
+        };
+        let search = draft.resolve_options().ok().and_then(|(options, project)| {
+            draft.workspace.module_search_start(
+                draft.schematic,
+                draft.name.trim(),
+                project.as_deref(),
+                &options,
+            )
+        });
+        if draft.module_search == search {
+            return Task::none();
+        }
+        draft.module_search.clone_from(&search);
+        draft.module_target = None;
+        self.module_request = self.module_request.wrapping_add(1);
+        let request = self.module_request;
+        let Some(start) = search else {
+            return Task::none();
+        };
+        let root = draft.workspace.root.clone();
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || closest_module(&root, &start))
+                    .await
+                    .unwrap_or(ModuleTarget::Missing)
+            },
+            move |target| message(Event::ModuleLocated(request, target)),
+        )
     }
 }

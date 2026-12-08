@@ -31,12 +31,18 @@ pub(crate) fn panel(app: &App, id: ModuleId) -> Element<'_, Message> {
             &app.i18n,
             crate::modules::docker::registry::VISIBLE && app.module_enabled(ModuleId::Docker),
             app.module_enabled(ModuleId::Terminal),
+            app.modules.kubernetes.confirmation().map(|(kind, _)| {
+                app.confirmation_for(kind, crate::modules::kubernetes::Event::Confirmation)
+            }),
         )
-        .map(|e| Message::Module(Event::Kubernetes(e))),
+        .map(crate::app::modules::kubernetes_message),
         ModuleId::Docker => crate::modules::docker::panel(
             &app.modules.docker,
             &app.i18n,
             app.module_enabled(ModuleId::Terminal),
+            app.modules.docker.registry_confirmation().map(|(kind, _)| {
+                app.confirmation_for(kind, crate::modules::docker::registry::Event::Confirmation)
+            }),
         )
         .map(crate::app::modules::docker_message),
         ModuleId::Git => crate::ui::screens::git::view(app),

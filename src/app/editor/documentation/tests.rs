@@ -102,7 +102,7 @@ async fn editor_expands_a_workspace_macro_with_the_installed_rust_package() {
         let _ = app.update(menu::message(menu::Event::Open(
             tab,
             iced::Point::ORIGIN,
-            Some(text_editor::Position { line, column }),
+            Some(menu::Hit::Source(text_editor::Position { line, column })),
         )));
     };
     open_menu(

@@ -91,6 +91,7 @@ pub(crate) enum Event {
     Install,
     InstallFailed(Error),
     DismissNotes,
+    ShowNotesAfterUpdate(bool),
 }
 
 impl App {
@@ -114,6 +115,10 @@ impl App {
     pub(super) fn update_release(&mut self, event: Event) -> Task<Message> {
         match event {
             Event::DismissNotes => self.whats_new = None,
+            Event::ShowNotesAfterUpdate(show) if self.loaded => {
+                self.workspace.preferences.show_update_notes = show;
+                return self.save();
+            }
             Event::OpenDialog if self.updates.version().is_some() => {
                 self.update_dialog.open = true;
                 if let Some(id) = self.window_id {

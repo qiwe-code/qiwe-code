@@ -56,6 +56,9 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
     let Some(dialog) = &app.state.git_actions.bulk.dialog else {
         return base;
     };
+    if app.hide_pending_confirmation(dialog.confirmation()) {
+        return base;
+    }
     let mut content = modal::content(app.i18n.text(dialog.action.label()))
         .push(text(count(app, dialog.targets.len())).size(14));
     let description = match dialog.action {
@@ -163,6 +166,10 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                 .targets
                 .iter()
                 .all(|target| !target.remote.is_empty()));
+    let confirmation = dialog.confirmation().map(|kind| app.confirmation(kind));
+    if let Some(confirmation) = confirmation {
+        content = content.push(confirmation.checkbox(app.i18n, can_submit));
+    }
     content = content.push(
         modal::actions()
             .push(
@@ -178,9 +185,13 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                         } else {
                             theme::primary
                         })
-                        .on_press_maybe(
-                            can_submit.then_some(Message::Git(GitMessage::Bulk(Event::Submit))),
-                        ),
+                        .on_press_maybe(can_submit.then(|| {
+                            let submit = Message::Git(GitMessage::Bulk(Event::Submit));
+                            match confirmation {
+                                Some(confirmation) => confirmation.accept(submit),
+                                None => submit,
+                            }
+                        })),
                 )
                 .id("git-bulk-confirm"),
             ),

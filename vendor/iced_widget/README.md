@@ -20,7 +20,9 @@ content API otherwise exposes no visible-line positions. Application tests verif
 scrolling, and its visibility preference.
 
 File editors can opt into vertical pixel scrolling. The widget follows pixel input directly and
-eases wheel steps on redraw. The renderer supplies the pixel movement.
+eases wheel steps on redraw. The renderer supplies the pixel movement. The editor can also follow
+horizontal wheel input, including Shift with a vertical wheel. The configured horizontal offset
+moves source text within the editor clip.
 
 Disabled text fields and multiline editors reject focus operations. Tab skips these controls. The
 dialog interaction tests cover both widget types.

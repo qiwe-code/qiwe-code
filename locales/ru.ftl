@@ -51,6 +51,11 @@ reorder-projects-hint = Перетащите для изменения поря�
 remove-project = Убрать директорию
 create-space = Создать пространство
 cancel = Отмена
+remember-confirmation = Больше не спрашивать об этом действии
+remember-unsaved-choice = Запомнить выбор для несохранённых изменений
+reset-confirmations = Окна подтверждения
+reset-confirmations-description = Снова показывать все окна подтверждения.
+reset-confirmations-action = Восстановить подтверждения
 no-spaces = Здесь появятся ваши пространства.
 choose-project = Выберите проект
 choose-project-description = Добавьте директорию проекта в пространство слева, затем откройте её.
@@ -228,10 +233,12 @@ dark = Тёмное
 light = Светлое
 font-size = Размер шрифта
 font-size-description = Размер текста в этой области.
-inline-type-hints = Выведенные типы
+inline-type-hints = Подсказки типов
 inline-type-hints-description = Показывать выведенный тип рядом с объявлением.
-inline-parameter-hints = Имена параметров
+inline-parameter-hints = Подсказки с именами параметров
 inline-parameter-hints-description = Показывать имена параметров рядом с аргументами.
+disable-type-hints = Отключить подсказки типов
+disable-parameter-hints = Отключить подсказки параметров
 line-numbers = Номера строк
 line-numbers-description = Показывать номера рядом с кодом.
 restore-project-tabs = Восстанавливать открытые файлы
@@ -422,18 +429,54 @@ nest-new-service = Сервис NestJS
 nest-new-controller = Контроллер NestJS
 nest-kind = Шаблон
 nest-default = Как в проекте
-nest-yes = Да
-nest-no = Нет
 nest-flat = Создать без вложенной папки
 nest-spec = Создать файлы тестов
+nest-no-flat = Создать вложенную папку
+nest-no-spec = Пропустить файлы тестов
 nest-skip-import = Пропустить регистрацию в модуле
 nest-dry-run = Посмотреть изменения
 nest-preview = Предпросмотр
 nest-run = Создать
 nest-invalid-name = Введите имя или относительный путь для новых файлов.
+nest-invalid-flags = Проверьте флаги генератора или выберите флаг из подсказок.
+nest-invalid-project = Выберите проект, доступный для этого шаблона.
+nest-flags = Флаги генератора
+nest-collection = Использовать набор шаблонов
+nest-spec-file-suffix = Указать суффикс имени тестов
+nest-flags-placeholder = --dry-run --no-spec
+nest-nearest-module = Ближайший модуль: { $path }
+nest-ambiguous-module = В ближайшей папке несколько модулей.
+nest-no-module = Модуль для регистрации не найден.
+nest-settings = NestJS
+nest-checkbox-settings = Флажки генератора
+nest-checkbox-description = Показывать флажки для параметров генератора.
+nest-icon-settings = Значки файлов NestJS
+nest-icon-description = Показывать значки для файлов и тестов NestJS в проекте.
 nest-missing-cli = Установите NestJS CLI в этом проекте и повторите попытку.
 nest-invalid-workspace = Проверьте папку проекта NestJS и его настройки.
 nest-unsaved = Сохраните открытые изменения проекта перед созданием файлов.
+nest-schematic-description =
+    { $kind ->
+       [app] Добавьте приложение в монорепозиторий.
+       [class] Добавьте обычный класс TypeScript.
+       [configuration] Создайте файл настроек Nest CLI.
+       [controller] Обрабатывайте запросы к маршруту.
+       [decorator] Добавляйте к коду переиспользуемые метаданные.
+       [filter] Обрабатывайте исключения и формируйте ответы об ошибках.
+       [gateway] Обрабатывайте подключения и сообщения WebSocket.
+       [guard] Решайте, может ли запрос перейти к обработчику.
+       [interceptor] Выполняйте код до и после обработчика запроса.
+       [interface] Опишите контракт типа в TypeScript.
+       [library] Добавьте общую библиотеку в монорепозиторий.
+       [middleware] Выполняйте код перед обработчиком маршрута.
+       [module] Объедините поставщиков зависимостей и контроллеры.
+       [pipe] Проверяйте или преобразуйте входные значения.
+       [provider] Добавьте класс, который NestJS может передавать как зависимость.
+       [resolver] Обрабатывайте запросы и мутации GraphQL.
+       [resource] Создайте файлы для добавления, чтения, изменения и удаления записей.
+       [service] Поместите общую логику в класс, который можно передавать как зависимость.
+       *[sub-app] Добавьте приложение в монорепозиторий.
+    }
 nest-schematic =
     { $kind ->
        [app] Приложение
@@ -574,6 +617,8 @@ editor-color-alpha = A %
 editor-color-hex = Hex
 editor-color-apply = Применить
 update-whats-new = Что нового в QIWE Code { $version }
+update-hide-notes = Не показывать это окно после обновлений
+update-show-notes = Показывать список изменений после обновлений
 update-no-notes = Для этой платформы в данной версии нет заметок об изменениях.
 update-release-page = Открыть страницу выпуска
 update-continue = Продолжить

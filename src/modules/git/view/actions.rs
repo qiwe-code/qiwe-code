@@ -83,6 +83,10 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
     let Some(dialog) = &app.state.git_actions.dialog else {
         return base;
     };
+    if app.hide_pending_confirmation(dialog.confirmation()) {
+        return base;
+    }
+    let confirmation = dialog.confirmation().map(|kind| app.confirmation(kind));
     let mut content = modal::content(app.i18n.text(action_key(dialog.action))).push(tooltip::view(
         ellipsis::text(&dialog.branch.name, 14.),
         text(&dialog.branch.name).size(12),
@@ -171,6 +175,9 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                 .style(theme::MUTED.text()),
         );
     }
+    if let Some(confirmation) = confirmation {
+        content = content.push(confirmation.checkbox(app.i18n, !app.state.git_actions.pending));
+    }
     content = content.push(
         modal::actions()
             .push(
@@ -191,7 +198,13 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                                 && (matches!(dialog.action, Action::Delete | Action::Checkout)
                                     || !dialog.name.trim().is_empty())
                                 && (dialog.action != Action::Push || !dialog.remote.is_empty()))
-                            .then_some(Message::Git(GitMessage::Submit)),
+                            .then(|| {
+                                let submit = Message::Git(GitMessage::Submit);
+                                match confirmation {
+                                    Some(confirmation) => confirmation.accept(submit),
+                                    None => submit,
+                                }
+                            }),
                         ),
                 )
                 .id("git-confirm"),

@@ -380,7 +380,13 @@ impl App {
 }
 
 pub(crate) fn docker_message(event: crate::modules::docker::Event) -> Message {
-    Message::Module(Event::Docker(event))
+    use crate::modules::docker::{Event as Docker, registry::Event as Registry};
+    match event {
+        Docker::Registry(Registry::Confirmation(choice)) => {
+            Message::Confirmation(choice.map(|event| docker_message(Docker::Registry(event))))
+        }
+        event => Message::Module(Event::Docker(event)),
+    }
 }
 
 fn terminal_message(event: terminal::Event) -> Message {
@@ -388,7 +394,21 @@ fn terminal_message(event: terminal::Event) -> Message {
 }
 
 pub(crate) fn deployment_message(event: crate::modules::deployment::Event) -> Message {
-    Message::Module(Event::Deployment(event))
+    match event {
+        crate::modules::deployment::Event::Confirmation(choice) => {
+            Message::Confirmation(choice.map(deployment_message))
+        }
+        event => Message::Module(Event::Deployment(event)),
+    }
+}
+
+pub(crate) fn kubernetes_message(event: crate::modules::kubernetes::Event) -> Message {
+    match event {
+        crate::modules::kubernetes::Event::Confirmation(choice) => {
+            Message::Confirmation(choice.map(kubernetes_message))
+        }
+        event => Message::Module(Event::Kubernetes(event)),
+    }
 }
 
 #[cfg(test)]
@@ -403,6 +423,7 @@ pub(crate) fn pipelines_message(event: crate::modules::pipelines::Event) -> Mess
 fn git_event(event: crate::modules::git::Event) -> Message {
     use crate::modules::git::Event as E;
     match event {
+        E::Confirmation(choice) => Message::Confirmation(choice.map(git_event)),
         E::Git(v) => Message::Git(v),
         E::BranchSelection(v) => Message::BranchSelection(v),
         E::Refresh => Message::Refresh,

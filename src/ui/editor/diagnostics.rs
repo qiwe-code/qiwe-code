@@ -3,6 +3,7 @@
 use crate::ui::theme::iced;
 use crate::{
     domain::language::{Diagnostic, Position, byte_offset},
+    i18n::{I18n, Key},
     ui::theme,
 };
 use iced::{
@@ -22,6 +23,7 @@ struct Underlines<'a> {
 pub(super) fn view<'a, M: 'a>(
     content: &'a text_editor::Content,
     diagnostics: &'a [Diagnostic],
+    i18n: &'a I18n,
     show_hint: bool,
 ) -> Element<'a, M> {
     let layer = Underlines {
@@ -30,9 +32,18 @@ pub(super) fn view<'a, M: 'a>(
     };
     let lines = stack![canvas(layer).width(Length::Fill).height(Length::Fill)];
     if show_hint {
-        lines.push(Element::new(hint::Hover(layer))).into()
+        lines.push(Element::new(hint::Hover { layer, i18n })).into()
     } else {
         lines.into()
+    }
+}
+
+fn severity(value: Option<u8>) -> (Key, theme::Tone) {
+    match value {
+        Some(1) => (Key::ProblemError, theme::RED),
+        Some(2) => (Key::ProblemWarning, theme::YELLOW),
+        Some(4) => (Key::ProblemHint, theme::MUTED),
+        _ => (Key::ProblemInfo, theme::BLUE),
     }
 }
 
@@ -130,11 +141,7 @@ impl<M> canvas::Program<M, Theme> for Underlines<'_> {
                     down = !down;
                 }
             });
-            let tone = if self.diagnostics[index].severity == Some(1) {
-                theme::RED
-            } else {
-                theme::MUTED
-            };
+            let (_, tone) = severity(self.diagnostics[index].severity);
             frame.stroke(
                 &path,
                 canvas::Stroke::default()

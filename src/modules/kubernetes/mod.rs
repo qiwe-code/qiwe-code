@@ -31,6 +31,7 @@ pub(crate) enum Tab {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Confirmation(crate::domain::confirmation::Choice<Event>),
     Open,
     Hide,
     Refresh,
@@ -122,6 +123,21 @@ pub(crate) struct State {
     picking: bool,
 }
 impl State {
+    pub(crate) fn confirmation(&self) -> Option<(crate::domain::confirmation::Kind, bool)> {
+        let draft = self.draft.as_ref().filter(|draft| draft.review)?;
+        if !self.open || self.plan.is_some() || self.selected.is_none() {
+            return None;
+        }
+        use crate::domain::confirmation::Kind as C;
+        let kind = match draft.op {
+            Operation::Restart => C::KubernetesRestart,
+            Operation::Image => C::KubernetesImage,
+            Operation::Scale => C::KubernetesScale,
+            Operation::Forward => C::KubernetesForward,
+        };
+        Some((kind, !self.busy && self.valid(draft)))
+    }
+
     pub fn switch_project(
         &mut self,
         previous: Option<&Path>,

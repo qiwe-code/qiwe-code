@@ -402,6 +402,9 @@ pub(super) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
     let Some(dialog) = &app.state.git_actions.history.dialog else {
         return base;
     };
+    if app.hide_pending_confirmation(dialog.confirmation()) {
+        return base;
+    }
     let pending = app.state.git_actions.pending;
     let mut body = modal::content(app.i18n.text(key(dialog.action)))
         .push(
@@ -458,6 +461,10 @@ pub(super) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
     } else if !dialog.action.reads() {
         let (fields, enabled) = form(app, dialog);
         body = body.push(fields);
+        let confirmation = dialog.confirmation().map(|kind| app.confirmation(kind));
+        if let Some(confirmation) = confirmation {
+            body = body.push(confirmation.checkbox(app.i18n, enabled && !pending));
+        }
         footer = footer.push(
             theme::text_button(app.i18n.text(key(dialog.action)))
                 .style(
@@ -469,7 +476,13 @@ pub(super) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                         theme::primary
                     },
                 )
-                .on_press_maybe((enabled && !pending).then_some(event(Event::Submit))),
+                .on_press_maybe((enabled && !pending).then(|| {
+                    let submit = event(Event::Submit);
+                    match confirmation {
+                        Some(confirmation) => confirmation.accept(submit),
+                        None => submit,
+                    }
+                })),
         );
     }
     if pending {

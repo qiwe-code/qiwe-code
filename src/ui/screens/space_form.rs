@@ -227,6 +227,8 @@ fn form<'a>(
 
 fn confirm_delete<'a>(app: &'a App, name: &'a str) -> Element<'a, Message> {
     let cancel = Message::Space(spaces::Message::CancelDelete);
+    let confirmation = app.confirmation(crate::domain::confirmation::Kind::DeleteSpace);
+    let ready = !app.modules.git.git_actions.pending;
     let content = modal::content(app.i18n.text(Key::DeleteSpace))
         .push(text(name).size(16).font(theme::semibold()))
         .push(
@@ -234,6 +236,7 @@ fn confirm_delete<'a>(app: &'a App, name: &'a str) -> Element<'a, Message> {
                 .size(14)
                 .style(theme::MUTED.text()),
         )
+        .push(confirmation.checkbox(&app.i18n, ready))
         .push(
             row![
                 space().width(Length::Fill),
@@ -241,10 +244,9 @@ fn confirm_delete<'a>(app: &'a App, name: &'a str) -> Element<'a, Message> {
                 container(
                     theme::text_button(app.i18n.text(Key::DeleteSpace))
                         .style(theme::danger)
-                        .on_press_maybe(
-                            (!app.modules.git.git_actions.pending)
-                                .then_some(Message::Space(spaces::Message::ConfirmDelete))
-                        ),
+                        .on_press_maybe(ready.then(|| {
+                            confirmation.accept(Message::Space(spaces::Message::ConfirmDelete))
+                        })),
                 )
                 .id("space-confirm-delete"),
             ]

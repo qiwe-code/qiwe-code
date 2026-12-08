@@ -42,6 +42,34 @@ pub(crate) struct Dialog {
     pub targets: Vec<Target>,
 }
 
+impl Dialog {
+    pub(crate) fn confirmation(&self) -> Option<crate::domain::confirmation::Kind> {
+        use crate::domain::{confirmation::Kind, repository::ReferenceKind};
+        if self.targets.iter().any(|target| target.error.is_some()) {
+            return None;
+        }
+        match self.action {
+            Action::Delete => {
+                let any_remote = self
+                    .targets
+                    .iter()
+                    .any(|target| target.branch.kind == ReferenceKind::Remote);
+                let any_local = self
+                    .targets
+                    .iter()
+                    .any(|target| target.branch.kind != ReferenceKind::Remote);
+                Some(match (any_local, any_remote) {
+                    (true, true) => Kind::GitBulkDeleteMixed,
+                    (false, true) => Kind::GitBulkDeleteRemote,
+                    _ => Kind::GitBulkDeleteLocal,
+                })
+            }
+            Action::Pull => Some(Kind::GitBulkPull),
+            Action::Push => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Target {
     pub key: BranchKey,

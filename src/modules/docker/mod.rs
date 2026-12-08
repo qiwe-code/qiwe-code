@@ -180,6 +180,52 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn registry_confirmation(
+        &self,
+    ) -> Option<(crate::domain::confirmation::Kind, bool)> {
+        if !self.open || !self.registry_open {
+            return None;
+        }
+        self.registry.confirmation(self.registry_engine())
+    }
+
+    fn registry_engine(&self) -> Option<&str> {
+        self.context
+            .as_deref()
+            .filter(|_| self.connection_error.is_none())
+    }
+
+    pub(crate) fn confirmation(&self) -> Option<(crate::domain::confirmation::Kind, bool)> {
+        if !self.open || self.output.is_some() || self.project_graph.is_some() {
+            return None;
+        }
+        let draft = self.draft.as_ref().or(self.pending_form.as_ref())?;
+        let target = self.find(draft.target.as_deref())?;
+        use crate::domain::confirmation::Kind as C;
+        let kind = match (draft.action, self.kind) {
+            (Action::Stop, Kind::Containers) => C::DockerStopContainer,
+            (Action::Stop, Kind::Compose) => C::DockerStopCompose,
+            (Action::Restart, Kind::Containers) => C::DockerRestartContainer,
+            (Action::Restart, Kind::Compose) => C::DockerRestartCompose,
+            (Action::Pause, Kind::Containers) => C::DockerPauseContainer,
+            (Action::Remove, Kind::Containers) if target.requires_force_removal() => {
+                C::DockerRemoveRunningContainer
+            }
+            (Action::Remove, Kind::Containers) => C::DockerRemoveContainer,
+            (Action::Remove, Kind::Compose) => C::DockerRemoveCompose,
+            (Action::Remove, Kind::Images) => C::DockerRemoveImage,
+            (Action::Remove, Kind::Volumes) => C::DockerRemoveVolume,
+            (Action::Remove, Kind::Networks) => C::DockerRemoveNetwork,
+            _ => return None,
+        };
+        Some((
+            kind,
+            self.draft.is_some()
+                && self.busy.is_none()
+                && draft.arguments(self.kind, Some(target)).is_some(),
+        ))
+    }
+
     pub(crate) fn refresh_interval(&self) -> std::time::Duration {
         std::time::Duration::from_secs(if self.busy.is_some() || self.loading_inventory() {
             1

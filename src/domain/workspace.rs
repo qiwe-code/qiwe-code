@@ -120,6 +120,8 @@ impl Space {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
+    #[serde(skip_serializing_if = "super::confirmation::Preferences::is_empty")]
+    pub confirmations: super::confirmation::Preferences,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub python_interpreters: BTreeMap<PathBuf, PathBuf>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -143,8 +145,11 @@ pub(crate) struct Preferences {
     pub line_numbers: bool,
     pub type_hints: bool,
     pub parameter_hints: bool,
+    pub nestjs_generator_checkboxes: bool,
+    pub nestjs_file_icons: bool,
     pub preview_tab: bool,
     pub interface_animations: bool,
+    pub show_update_notes: bool,
     pub markdown_view_mode: MarkdownViewMode,
     pub restore_project_tabs: bool,
     pub show_spaces_sidebar: bool,
@@ -284,6 +289,7 @@ pub(crate) enum MarkdownViewMode {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            confirmations: Default::default(),
             language_servers: Default::default(),
             python_interpreters: Default::default(),
             build_selections: Default::default(),
@@ -304,8 +310,11 @@ impl Default for Preferences {
             line_numbers: true,
             type_hints: true,
             parameter_hints: true,
+            nestjs_generator_checkboxes: false,
+            nestjs_file_icons: true,
             preview_tab: false,
             interface_animations: true,
+            show_update_notes: true,
             markdown_view_mode: MarkdownViewMode::default(),
             restore_project_tabs: true,
             show_spaces_sidebar: true,

@@ -79,11 +79,11 @@ Use **Copy**, **Cut**, and **Paste** to work with one file or folder inside the 
 use, enter a different name or cancel. To transfer an item between volumes within the project, use
 **Copy** and **Paste**.
 
-**Move to Trash** asks for confirmation. Use the system Trash to restore an item. On macOS, drag the
-item out of Trash if Finder offers no **Put Back** action. If the system Trash is unavailable, the
-operation fails. QIWE Code protects project roots, Git metadata, and folders containing
-repositories. File operations reject symbolic links and their targets reached through a link. Copy
-and move operations protect existing destination entries on all supported platforms.
+**Move to Trash** asks for confirmation by default. Use the system Trash to restore an item. On
+macOS, drag the item out of Trash if Finder offers no **Put Back** action. If the system Trash is
+unavailable, the operation fails. QIWE Code protects project roots, Git metadata, and folders
+containing repositories. File operations reject symbolic links and their targets reached through a
+link. Copy and move operations protect existing destination entries on all supported platforms.
 
 QIWE Code saves affected edits before copying, moving, renaming, or sending an item to Trash. If a
 save fails, the operation stops and the editor keeps your changes. A move updates open local tabs.
@@ -548,8 +548,8 @@ behavior.
 
 Hold Command on macOS or Ctrl on Windows and Linux to select several branches or branch folders.
 Folders select their nested branches. The counter below the branch list shows the selected branch
-count. Right-click the selection for bulk push, delete, and pull. Each action opens a review dialog.
-An ordinary branch click or another workspace click clears selection. See
+count. Right-click the selection for bulk push, delete, and pull. These actions show a review dialog
+by default. An ordinary branch click or another workspace click clears selection. See
 [Git actions](git-actions.md#multiple-branches) for eligibility, confirmation, and retry behavior.
 
 Operation results appear in the lower-right corner without resizing workspace panels. Git
@@ -741,6 +741,12 @@ active button again to collapse its panel. The buttons stay at the bottom of the
 when you open, switch, or collapse a panel. Drag the horizontal divider to resize the open panel. If
 the buttons no longer fit, scroll the toolbar to reach them.
 
+Select **Don’t ask again for this action** and confirm to skip future prompts for that action. For
+unsaved editor changes, **Remember my choice for unsaved changes** saves your selected action.
+Canceling a prompt leaves its preference unchanged. QIWE Code keeps these preferences across
+restarts. In **Settings** → **General** → **Confirmation prompts**, select **Restore prompts** to
+reset them.
+
 On macOS, choose **QIWE Code** → **Settings** to open the settings window. **Spaces**, **Projects**,
 and **Deployment** appear beside the **QIWE Code** application menu. **Deployment** offers separate
 windows for connections and servers. The SFTP key selector opens the shared key manager. **Spaces**
@@ -910,7 +916,9 @@ bar aligns background operations to the right.
 The editor follows trackpad movement in pixels. Mouse wheel scrolling slows smoothly to a stop.
 Disable **Interface animations** to apply mouse wheel movement immediately. Reduce Motion on macOS
 also makes mouse wheel movement immediate. The editor keeps its vertical scrollbar handle visible in
-large files. Drag the handle or click its track to scroll without moving the text cursor.
+large files. Drag the handle or click its track to scroll without moving the text cursor. Long
+source lines also show a horizontal scrollbar. Use a sideways trackpad gesture, Shift with the mouse
+wheel, or drag the horizontal handle to see the rest of a line.
 
 ## Explain with Codex
 

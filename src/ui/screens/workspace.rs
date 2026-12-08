@@ -149,8 +149,15 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let base = crate::ui::activity::overlay(
         base,
         app.modules.deployment.activity_expanded.then(|| {
-            crate::modules::deployment::activity_details(&app.modules.deployment, &app.i18n)
-                .map(crate::app::modules::deployment_message)
+            crate::modules::deployment::activity_details(
+                &app.modules.deployment,
+                &app.i18n,
+                Some(app.confirmation_for(
+                    crate::domain::confirmation::Kind::DeploymentReplaceDownload,
+                    crate::modules::deployment::Event::Confirmation,
+                )),
+            )
+            .map(crate::app::modules::deployment_message)
         }),
     );
     let base = crate::modules::docker::overlay(
@@ -159,6 +166,10 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         app.module_enabled(ModuleId::Terminal),
         base,
         crate::app::modules::docker_message,
+        app.modules
+            .docker
+            .confirmation()
+            .map(|(kind, _)| app.confirmation(kind)),
     );
     let base = super::header_repositories::overlay(app, base);
     let base = super::header_projects::overlay(app, base);
@@ -1387,12 +1398,15 @@ fn project_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Mes
                     context_menu::separator()
                 ];
                 let confirm = app.project_menu_page == ProjectMenuPage::ConfirmRemoval;
+                let confirmation =
+                    app.confirmation(crate::domain::confirmation::Kind::RemoveProjects);
                 if confirm {
                     items = items
                         .push(
                             container(text(app.i18n.text(Key::RemoveProjectsHint)).size(13))
                                 .padding([6, 8]),
                         )
+                        .push(container(confirmation.checkbox(&app.i18n, can_edit)).padding([4, 8]))
                         .push(item(
                             Key::Cancel,
                             Message::ProjectMenuPage(ProjectMenuPage::Actions),
@@ -1401,7 +1415,7 @@ fn project_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Mes
                     items = items.push(transfer());
                 }
                 let remove = if confirm {
-                    Message::RemoveProjectFromSpace
+                    confirmation.accept(Message::RemoveProjectFromSpace)
                 } else {
                     Message::ProjectMenuPage(ProjectMenuPage::ConfirmRemoval)
                 };
@@ -1679,7 +1693,7 @@ fn file_tree<'a>(
                     .is_some_and(|entries| entries.iter().any(|item| item.name == "__init__.py"));
                 file_icons::folder(expanded, package)
             } else {
-                file_icons::file(&entry.path)
+                file_icons::project_file(&entry.path, || app.nestjs_icons_for(&entry.path))
             };
             let status = app.changes.status.status(&entry.path, entry.directory);
             let item = row![
@@ -1910,7 +1924,14 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
                         if preview.remote {
                             icon(Icon::Server, theme::MUTED)
                         } else {
-                            file_icons::file(Path::new(&preview.title))
+                            let path = preview.path.as_deref();
+                            file_icons::project_file(
+                                path.unwrap_or_else(|| Path::new(&preview.title)),
+                                || {
+                                    preview.revision.is_none()
+                                        && path.is_some_and(|path| app.nestjs_icons_for(path))
+                                },
+                            )
                         },
                         text(label)
                             .font(if preview.temporary {

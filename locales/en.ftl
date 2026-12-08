@@ -51,6 +51,11 @@ reorder-projects-hint = Drag to change the order
 remove-project = Remove folder
 create-space = Create space
 cancel = Cancel
+remember-confirmation = Don’t ask again for this action
+remember-unsaved-choice = Remember my choice for unsaved changes
+reset-confirmations = Confirmation prompts
+reset-confirmations-description = Show all confirmation prompts again.
+reset-confirmations-action = Restore prompts
 no-spaces = Your spaces will appear here.
 choose-project = Choose a project
 choose-project-description = Add a project folder to a space in the sidebar, then open it.
@@ -227,10 +232,12 @@ dark = Dark
 light = Light
 font-size = Font size
 font-size-description = Adjusts text size in this area.
-inline-type-hints = Inferred types
+inline-type-hints = Inferred type hints
 inline-type-hints-description = Show the inferred type beside its declaration.
-inline-parameter-hints = Parameter names
+inline-parameter-hints = Parameter name hints
 inline-parameter-hints-description = Show parameter names beside their arguments.
+disable-type-hints = Disable type hints
+disable-parameter-hints = Disable parameter name hints
 line-numbers = Line numbers
 line-numbers-description = Show line numbers beside source code.
 restore-project-tabs = Restore open files
@@ -421,18 +428,54 @@ nest-new-service = NestJS service
 nest-new-controller = NestJS controller
 nest-kind = Template
 nest-default = Project default
-nest-yes = Yes
-nest-no = No
 nest-flat = Create without a subfolder
 nest-spec = Create test files
+nest-no-flat = Create a subfolder
+nest-no-spec = Omit test files
 nest-skip-import = Skip registration in the module
 nest-dry-run = Preview changes
 nest-preview = Preview
 nest-run = Generate
 nest-invalid-name = Enter a name or a relative path for the new files.
+nest-invalid-flags = Check the generator flags or select a suggested flag.
+nest-invalid-project = Choose a project available for this template.
+nest-flags = Generator flags
+nest-collection = Use a template collection
+nest-spec-file-suffix = Set the test filename suffix
+nest-flags-placeholder = --dry-run --no-spec
+nest-nearest-module = Nearest module: { $path }
+nest-ambiguous-module = The nearest folder contains several modules.
+nest-no-module = No module found for registration.
+nest-settings = NestJS
+nest-checkbox-settings = Generator checkboxes
+nest-checkbox-description = Show checkboxes for generator options.
+nest-icon-settings = NestJS file icons
+nest-icon-description = Show icons for NestJS files and tests in the project.
 nest-missing-cli = Install the NestJS CLI in this project and try again.
 nest-invalid-workspace = Check the NestJS project folder and its configuration.
 nest-unsaved = Save open changes in this project before generating files.
+nest-schematic-description =
+    { $kind ->
+       [app] Add an application to the monorepo.
+       [class] Add a plain TypeScript class.
+       [configuration] Create a Nest CLI configuration file.
+       [controller] Handle requests for a route.
+       [decorator] Attach reusable metadata to code.
+       [filter] Handle exceptions and shape error responses.
+       [gateway] Handle WebSocket connections and messages.
+       [guard] Decide whether a request can reach a handler.
+       [interceptor] Run logic around a request handler.
+       [interface] Define a TypeScript type contract.
+       [library] Add a shared library to the monorepo.
+       [middleware] Run logic before a route handler.
+       [module] Group providers and controllers.
+       [pipe] Validate or transform incoming values.
+       [provider] Add a class that NestJS can inject.
+       [resolver] Handle GraphQL queries and mutations.
+       [resource] Generate files for create, read, update, and delete operations.
+       [service] Put reusable logic in an injectable class.
+       *[sub-app] Add an application to the monorepo.
+    }
 nest-schematic =
     { $kind ->
        [app] Application
@@ -572,6 +615,8 @@ editor-color-alpha = A %
 editor-color-hex = Hex
 editor-color-apply = Apply
 update-whats-new = What’s new in QIWE Code { $version }
+update-hide-notes = Don’t show this window after updates
+update-show-notes = Show release notes after updates
 update-no-notes = There are no release notes for this platform in this version.
 update-release-page = View release page
 update-continue = Continue

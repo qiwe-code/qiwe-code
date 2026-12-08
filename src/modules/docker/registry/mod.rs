@@ -16,6 +16,7 @@ pub(crate) const VISIBLE: bool = false;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Confirmation(crate::domain::confirmation::Choice<Event>),
     Open,
     Select(Registry),
     Edit(bool),
@@ -125,6 +126,27 @@ impl Error {
     }
 }
 impl State {
+    pub(crate) fn confirmation(
+        &self,
+        engine: Option<&str>,
+    ) -> Option<(crate::domain::confirmation::Kind, bool)> {
+        use crate::domain::confirmation::Kind;
+        match self.form.as_ref()? {
+            Form::Remove if self.selected.is_some() => {
+                Some((Kind::DockerRemoveRegistry, !self.busy))
+            }
+            Form::Transfer { context, .. } => {
+                let kind = if matches!(self.mode, Mode::Publish(_)) {
+                    Kind::DockerPublishRegistryImage
+                } else {
+                    Kind::DockerPullRegistryImage
+                };
+                Some((kind, !self.busy && engine == Some(context.as_str())))
+            }
+            _ => None,
+        }
+    }
+
     pub fn reset(&mut self) {
         *self = Self {
             revision: self.revision + 1,

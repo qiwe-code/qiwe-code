@@ -798,7 +798,12 @@ fn properties<'a>(
     )
 }
 
-pub(crate) fn panel<'a>(state: &'a State, i18n: &'a I18n, terminal: bool) -> Element<'a, Event> {
+pub(crate) fn panel<'a>(
+    state: &'a State,
+    i18n: &'a I18n,
+    terminal: bool,
+    confirmation: Option<modal::Confirmation<super::registry::Event>>,
+) -> Element<'a, Event> {
     responsive(move |size| {
         let compact = size.width < COMPACT_WIDTH;
         let labeled = size.width >= LABELED_WIDTH;
@@ -810,11 +815,9 @@ pub(crate) fn panel<'a>(state: &'a State, i18n: &'a I18n, terminal: bool) -> Ele
                 crate::ui::focus::form(super::registry::panel(
                     &state.registry,
                     &state.profiles,
-                    state
-                        .context
-                        .as_deref()
-                        .filter(|_| state.connection_error.is_none()),
+                    state.registry_engine(),
                     i18n,
+                    confirmation,
                 ))
                 .map(Event::Registry),
             )
@@ -914,6 +917,7 @@ pub(crate) fn overlay<'a, M: Clone + 'a>(
     terminal: bool,
     base: Element<'a, M>,
     map: fn(Event) -> M,
+    confirmation: Option<modal::Confirmation<M>>,
 ) -> Element<'a, M> {
     if !state.open {
         return base;
@@ -954,7 +958,7 @@ pub(crate) fn overlay<'a, M: Clone + 'a>(
     if let Some(draft) = &state.draft {
         return modal::bounded_overlay(
             base,
-            move |height| form::contents(state, draft, i18n, map, height),
+            move |height| form::contents(state, draft, i18n, map, height, confirmation),
             516.,
             map(Event::Dismiss),
         );

@@ -17,6 +17,8 @@ pub(super) fn context(app: &App) -> git::View<'_> {
             crate::modules::pipelines::PipelineState::Ready(runs) => runs,
             _ => &[],
         },
+        confirmations: app.staged_confirmations(),
+        skipped_confirmations: &app.workspace.preferences.confirmations.skipped,
         bulk_allowed: [
             app.bulk_allowed(Action::Push),
             app.bulk_allowed(Action::Delete),

@@ -5239,13 +5239,82 @@
         "id": "nestjs-cli-generator",
         "category": "added",
         "text": {
-          "en": "Use the file menu to generate NestJS code with your project's CLI. Preview changes or choose a monorepo project.",
-          "ru": "Генерируйте код NestJS из меню файлов через CLI проекта. Просматривайте изменения и выбирайте проект в монорепозитории.",
-          "es": "Genera código NestJS desde el menú de archivos con la CLI del proyecto. Vista previa y selección de proyectos en monorepositorios."
+          "en": "Generate NestJS code from the file menu with your project's CLI. Choose a monorepo project and preview changes. The generator suggests flags and shows the nearest module. NestJS source and test files have distinct icons.",
+          "ru": "Генерируйте код NestJS из меню файлов через CLI проекта. Выбирайте проект в монорепозитории и просматривайте изменения. Генератор предлагает флаги и показывает ближайший модуль. Исходники и тесты NestJS имеют разные значки.",
+          "es": "Genera código NestJS desde el menú de archivos con la CLI del proyecto. Selecciona un proyecto del monorrepositorio y previsualiza los cambios. El generador sugiere opciones y muestra el módulo más cercano. Los archivos de código y de pruebas de NestJS tienen iconos distintos."
         },
         "sources": [
           "src/ui/screens/nestjs.rs",
-          "src/infrastructure/nestjs/mod.rs"
+          "src/infrastructure/nestjs/mod.rs",
+          "src/ui/file_icons/mod.rs"
+        ]
+      },
+      {
+        "id": "editor-diagnostic-cards",
+        "category": "changed",
+        "text": {
+          "en": "Hover over a diagnostic underline to see the severity, message, source, and code. Long messages wrap within the editor.",
+          "ru": "Наведите указатель на подчёркивание, чтобы увидеть важность, сообщение, источник и код диагностики. Длинные сообщения переносятся в пределах редактора.",
+          "es": "Coloca el puntero sobre el subrayado para ver la gravedad, el mensaje, el origen y el código del diagnóstico. Los mensajes largos se ajustan al ancho del editor."
+        },
+        "sources": [
+          "src/ui/editor/diagnostics.rs",
+          "src/ui/editor/diagnostics/hint.rs"
+        ]
+      },
+      {
+        "id": "horizontal-source-scrolling",
+        "category": "fixed",
+        "text": {
+          "en": "Scroll across long source lines with the trackpad, Shift and the mouse wheel, or the horizontal scrollbar.",
+          "ru": "Прокручивайте длинные строки трекпадом, колесом мыши с Shift или горизонтальной полосой прокрутки.",
+          "es": "Desplázate por las líneas largas con el panel táctil, Mayús y la rueda del ratón o la barra horizontal."
+        },
+        "sources": [
+          "src/ui/editor/scrollbar.rs",
+          "vendor/iced_widget/src/text_editor.rs",
+          "vendor/iced_graphics/src/text/editor.rs"
+        ]
+      },
+      {
+        "id": "remember-action-confirmations",
+        "category": "added",
+        "text": {
+          "en": "Skip future confirmation prompts for individual actions, including moving files to Trash. Restore prompts in general settings.",
+          "ru": "Отключайте подтверждения для отдельных действий, включая перенос файлов в корзину. Верните подтверждения в основных настройках.",
+          "es": "Omite futuras confirmaciones de acciones concretas, como mover archivos a la papelera. Restablece las confirmaciones en los ajustes generales."
+        },
+        "sources": [
+          "src/app/confirmations.rs",
+          "src/ui/screens/file_menu.rs",
+          "src/ui/screens/settings.rs"
+        ]
+      },
+      {
+        "id": "hide-post-update-notes",
+        "category": "added",
+        "text": {
+          "en": "Hide the release notes window after future updates. Turn it back on in Settings under About.",
+          "ru": "Скрывайте окно со списком изменений после следующих обновлений. Включите показ в разделе «О приложении».",
+          "es": "Oculta la ventana de novedades después de futuras actualizaciones. Vuelve a activarla en la sección «Acerca de» de los ajustes."
+        },
+        "sources": [
+          "src/ui/updates.rs",
+          "src/app/updates/mod.rs"
+        ]
+      },
+      {
+        "id": "disable-inline-hints-from-editor",
+        "category": "added",
+        "text": {
+          "en": "Right-click a parameter name or inferred type hint to disable that hint category. Turn it back on in the code settings.",
+          "ru": "Щёлкните правой кнопкой по подсказке параметра или типа, чтобы отключить этот вид подсказок. Включите его снова в настройках кода.",
+          "es": "Haz clic derecho en una pista de parámetro o de tipo inferido para desactivar esa categoría. Vuelve a activarla en los ajustes de código."
+        },
+        "sources": [
+          "src/ui/editor/inlays/mod.rs",
+          "src/app/editor/menu/mod.rs",
+          "src/ui/screens/settings.rs"
         ]
       }
     ]

@@ -33,6 +33,274 @@ fn entry(path: &str, directory: bool) -> FileEntry {
     }
 }
 
+#[tokio::test]
+async fn nestjs_file_menu_opens_the_generator_with_localized_flags_and_module() {
+    use crate::infrastructure::language_server::routing::Installed;
+    use iced::{futures::StreamExt, mouse, widget::Id};
+    use iced_test::runtime::{Action, task};
+    use std::{fs, sync::Arc};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let config = root.join("nest-cli.json");
+    fs::write(&config, "{}").unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("src/app.module.ts"), "").unwrap();
+    let profile = crate::domain::language::pack::parse(
+        br#"{"schema":1,"id":"nestjs","version":"1.0.0","routes":[{"languages":{"ts":"typescript"},"server":{"program":"nest-adapter"}}]}"#,
+    )
+    .unwrap();
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = App::new(Rc::new(I18n::new(language)));
+        app.loaded = true;
+        app.navigation = Navigation::Files;
+        app.workspace
+            .create_space("Nest".into(), vec![root.clone()]);
+        app.workspace.preferences.interface_animations = false;
+        let checkboxes = language != Language::English;
+        let _ = app.update(Message::SetNestjsGeneratorCheckboxes(checkboxes));
+        app.sync_panels();
+        app.editor.packs = Arc::new(vec![Installed {
+            profile: profile.clone(),
+            enabled: true,
+            executable: PathBuf::new(),
+        }]);
+        app.tree
+            .insert(root.clone(), vec![entry(config.to_str().unwrap(), false)]);
+        assert!(app.nestjs_icons_for(&root.join("src/app.module.ts")));
+        let _ = app.update(Message::SetNestjsFileIcons(false));
+        assert!(!app.nestjs_icons_for(&root.join("src/app.module.ts")));
+        let settings = iced::Settings {
+            default_font: crate::ui::theme::font(),
+            ..Default::default()
+        };
+        let mut ui = iced_test::Simulator::with_size(settings.clone(), (1080., 720.), app.view());
+        let bounds = ui
+            .find(Id::from(format!("file-tree-{}", config.display())))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        ui.point_at(bounds.center());
+        ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Right,
+        ))]);
+        let clicks = ui.into_messages().collect::<Vec<_>>();
+        let [click @ Message::Files(Event::OpenMenu(path, point))] = clicks.as_slice() else {
+            panic!("right-click on a file must open its menu");
+        };
+        assert_eq!(path, &config);
+        let point = *point;
+        let mut locate = task::into_stream(app.update(click.clone())).unwrap();
+        let Some(Action::Output(located)) = locate.next().await else {
+            panic!("file menu must discover the Nest project");
+        };
+        let _ = app.update(located);
+        let mut ui = iced_test::Simulator::with_size(settings.clone(), (1080., 720.), app.view());
+        let menu = ui
+            .find(Submenu::New.id())
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        drop(ui);
+        let _ = app.update(Message::Files(Event::Options(Submenu::New)));
+        let _ = app.update(Message::Files(Event::OptionsAnchor(
+            Submenu::New,
+            config.clone(),
+            point,
+            Some(menu),
+        )));
+        let service = app.i18n.text(Key::NestNewService);
+        let mut ui = iced_test::Simulator::with_size(settings.clone(), (1080., 720.), app.view());
+        ui.click(service).unwrap();
+        let open = ui
+            .into_messages()
+            .find(|msg| matches!(msg, Message::Files(Event::Nestjs(_))))
+            .unwrap();
+        let mut load = task::into_stream(app.update(open)).unwrap();
+        while let Some(action) = load.next().await {
+            if let Action::Output(located) = action {
+                let _ = app.update(located);
+            }
+        }
+        let flags = app.i18n.text(Key::NestFlags);
+        let mut args = crate::i18n::FluentArgs::new();
+        args.set(
+            "path",
+            PathBuf::from("src")
+                .join("app.module.ts")
+                .to_string_lossy()
+                .into_owned(),
+        );
+        let module = app.i18n.format(Key::NestNearestModule, &args);
+        let mut ui = iced_test::Simulator::with_size(settings.clone(), (1080., 720.), app.view());
+        assert!(ui.find(flags).is_ok());
+        assert!(ui.find(module).is_ok());
+        let omit_tests = app.i18n.text(Key::NestNoSpec);
+        assert_eq!(ui.find(omit_tests.clone()).is_ok(), checkboxes);
+        drop(ui);
+        let _ = app.update(nestjs::message(nestjs::Event::Flags("--dr".into())));
+        let mut ui = iced_test::Simulator::with_size(settings.clone(), (1080., 720.), app.view());
+        ui.click("--dry-run").unwrap();
+        for msg in ui.into_messages() {
+            let _ = app.update(msg);
+        }
+        assert_eq!(app.files.nestjs.draft.as_ref().unwrap().flags, "--dry-run ");
+        let mut ui = iced_test::Simulator::with_size(settings, (1080., 720.), app.view());
+        assert!(ui.find(app.i18n.text(Key::NestPreview)).is_ok());
+        if checkboxes {
+            ui.click(omit_tests).unwrap();
+            for msg in ui.into_messages() {
+                let _ = app.update(msg);
+            }
+            assert_eq!(
+                app.files.nestjs.draft.as_ref().unwrap().flags,
+                "--dry-run --no-spec"
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "requires Node and IWE_TEST_NEST_NODE_MODULES with the installed Nest CLI"]
+async fn nestjs_generator_runs_the_project_cli_in_the_integrated_terminal() {
+    use crate::{
+        app::modules::Event as ModuleEvent,
+        domain::nestjs::Schematic,
+        infrastructure::language_server::routing::Installed,
+        modules::terminal::{Event as TerminalEvent, Program, Status},
+    };
+    use iced::{
+        advanced::subscription::into_recipes,
+        futures::{StreamExt, stream},
+    };
+    use iced_test::runtime::{Action, task};
+    use std::{fs, os::unix::fs::symlink, sync::Arc, time::Duration};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let selected = root.join("apps/api/src/billing");
+    fs::create_dir_all(&selected).unwrap();
+    let dependencies = std::env::var_os("IWE_TEST_NEST_NODE_MODULES").unwrap();
+    symlink(dependencies, root.join("node_modules")).unwrap();
+    fs::write(
+        root.join("nest-cli.json"),
+        r#"{"collection":"@nestjs/schematics","sourceRoot":"apps/api/src","monorepo":true,"root":"apps/api","projects":{"api":{"type":"application","root":"apps/api","sourceRoot":"apps/api/src"}}}"#,
+    ).unwrap();
+    fs::write(root.join("tsconfig.json"), r#"{"compilerOptions":{}}"#).unwrap();
+    fs::write(
+        root.join("package.json"),
+        r#"{"name":"nest-fixture","dependencies":{"@nestjs/core":"11.0.0"}}"#,
+    )
+    .unwrap();
+    let module = root.join("apps/api/src/app.module.ts");
+    let original =
+        "import { Module } from '@nestjs/common';\n@Module({})\nexport class AppModule {}\n";
+    fs::write(&module, original).unwrap();
+    let generated = selected.join("payments.controller.ts");
+
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    app.save_blocked = true;
+    app.workspace
+        .create_space("Nest".into(), vec![root.clone()]);
+    app.editor.packs = Arc::new(vec![Installed {
+        profile: crate::domain::language::pack::parse(
+            br#"{"schema":1,"id":"nestjs","version":"1.0.0","routes":[{"languages":{"ts":"typescript"},"server":{"program":"nest-adapter"}}]}"#,
+        ).unwrap(),
+        enabled: true,
+        executable: PathBuf::new(),
+    }]);
+    for (schematic, name, flags, answer) in [
+        (
+            Schematic::Controller,
+            "payments",
+            "--flat --no-spec --dry-run",
+            None,
+        ),
+        (Schematic::Controller, "payments", "--flat --no-spec", None),
+        (
+            Schematic::Library,
+            "billing-tools",
+            "--dry-run",
+            Some(b"@app\r".as_slice()),
+        ),
+    ] {
+        let locate = app.update(Message::Files(Event::OpenMenu(
+            selected.clone(),
+            iced::Point::ORIGIN,
+        )));
+        run_outputs(&mut app, locate).await;
+        let _ = app.update(nestjs::message(nestjs::Event::Open(schematic)));
+        let _ = app.update(nestjs::message(nestjs::Event::Name(name.into())));
+        let _ = app.update(nestjs::message(nestjs::Event::Flags(flags.into())));
+        let run = app.update(nestjs::message(nestjs::Event::Run));
+        run_outputs(&mut app, run).await;
+        assert!(app.modules.terminal.open);
+        let tab = app.modules.terminal.active_tab().unwrap();
+        assert_eq!(tab.program, Some(Program::Nestjs));
+        let request = tab.request;
+        let mut events = into_recipes(tab.subscription())
+            .pop()
+            .expect("Nest CLI terminal session")
+            .stream(Box::pin(stream::pending()));
+        let mut answered = false;
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while let Some(event) = events.next().await {
+                let _ = app.update(Message::Module(ModuleEvent::Terminal(event)));
+                let tab = app.modules.terminal.active_tab().unwrap();
+                if let Some(answer) = answer
+                    && !answered
+                    && tab.parser.screen().contents().contains("prefix would you")
+                {
+                    answered = true;
+                    let _ = app.update(Message::Module(ModuleEvent::Terminal(
+                        TerminalEvent::Input(request, answer.to_vec()),
+                    )));
+                }
+            }
+        })
+        .await
+        .expect("Nest CLI terminal finishes");
+        let tab = app.modules.terminal.active_tab().unwrap();
+        assert_eq!(tab.status, Status::Exited);
+        let output = tab.parser.screen().contents();
+        if flags.contains("--dry-run") {
+            assert!(output.contains("Dry run enabled"), "{output}");
+            if schematic == Schematic::Controller {
+                assert!(!generated.exists());
+                assert_eq!(fs::read_to_string(&module).unwrap(), original);
+            } else {
+                assert!(answered);
+                assert!(!root.join("libs/billing-tools").exists());
+            }
+        } else {
+            assert!(generated.is_file(), "{output}");
+            assert!(!selected.join("payments.controller.spec.ts").exists());
+            assert!(
+                fs::read_to_string(&module)
+                    .unwrap()
+                    .contains("PaymentsController")
+            );
+        }
+    }
+
+    async fn run_outputs(app: &mut App, task: Task<Message>) {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let mut pending = task::into_stream(task).into_iter().collect::<Vec<_>>();
+            while let Some(mut stream) = pending.pop() {
+                while let Some(action) = stream.next().await {
+                    if let Action::Output(message) = action {
+                        pending.extend(task::into_stream(app.update(message)));
+                    }
+                }
+            }
+        })
+        .await
+        .expect("Nest CLI action finishes");
+    }
+}
+
 #[test]
 fn project_contents_stay_visible_without_a_collapsible_root() {
     use iced::widget::Id;
@@ -702,4 +970,107 @@ fn revealing_an_open_file_expands_uncached_parents_and_selects_the_file() {
         vec![entry("/project/src/deep/file.rs", false)],
     );
     assert!(app.files.reveal.is_none());
+}
+
+#[test]
+fn trash_confirmation_remembers_only_an_accepted_choice_and_can_be_restored() {
+    use crate::domain::{confirmation::Kind, workspace::Preferences};
+    use iced::widget::Id;
+    use operations::{Command, Event as Operation, message};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let file = root.join("sample.txt");
+    std::fs::write(&file, "sample").unwrap();
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    app.navigation = Navigation::Files;
+    app.workspace.create_space("Work".into(), vec![root]);
+    app.workspace.preferences.interface_animations = false;
+    let open = |app: &mut App| {
+        let _ = app.update(Message::Files(Event::OpenMenu(
+            file.clone(),
+            iced::Point::ORIGIN,
+        )));
+        // Do not poll the operation task. The test must keep the fixture out of the system Trash.
+        let _ = app.update(message(Operation::Command(Command::Trash)));
+    };
+    fn click(app: &mut App, target: Id) {
+        let settings = iced::Settings {
+            default_font: crate::ui::theme::font(),
+            ..Default::default()
+        };
+        let mut ui = iced_test::Simulator::with_size(settings, (1280., 900.), app.view());
+        ui.click(target).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+    }
+
+    let remember = Id::new("remember-confirmation");
+    open(&mut app);
+    click(&mut app, remember.clone());
+    assert!(app.confirmation(Kind::FileTrash).checked);
+    click(&mut app, Id::new("file-operation-cancel"));
+    assert!(app.workspace.preferences.confirmations.is_empty());
+    assert!(!app.confirmation(Kind::FileTrash).checked);
+
+    open(&mut app);
+    click(&mut app, remember);
+    click(&mut app, Id::new("file-operation-confirm"));
+    assert!(app.files.operations.busy);
+    assert!(file.exists());
+    assert_eq!(
+        app.workspace
+            .preferences
+            .confirmations
+            .skipped
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [Kind::FileTrash]
+    );
+
+    let encoded = serde_json::to_string(&app.workspace.preferences).unwrap();
+    let mut reopened = App::new(Rc::clone(&app.i18n));
+    reopened.loaded = true;
+    reopened.navigation = Navigation::Files;
+    reopened.workspace = app.workspace.clone();
+    reopened.workspace.preferences = serde_json::from_str::<Preferences>(&encoded).unwrap();
+    open(&mut reopened);
+    assert!(reopened.files.operations.busy);
+    assert!(file.exists());
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1280., 900.), reopened.view());
+    assert!(ui.find(Id::new("remember-confirmation")).is_err());
+
+    let mut reset = App::new(Rc::clone(&app.i18n));
+    reset.loaded = true;
+    reset.workspace = app.workspace;
+    reset.navigation = Navigation::Settings;
+    click(&mut reset, Id::new("settings-restore-confirmations"));
+    assert!(reset.workspace.preferences.confirmations.is_empty());
+    reset.navigation = Navigation::Files;
+    open(&mut reset);
+    assert!(reset.files.operations.draft.is_some());
+    assert!(!reset.files.operations.busy);
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        reset.i18n = Rc::new(I18n::new(language));
+        let settings = iced::Settings {
+            default_font: crate::ui::theme::font(),
+            ..Default::default()
+        };
+        let mut ui = iced_test::Simulator::with_size(settings, (650., 425.), reset.view());
+        let label = ui
+            .find(reset.i18n.text(Key::RememberConfirmation))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let action = ui
+            .find(Id::new("file-operation-confirm"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        assert!(label.y + label.height <= action.y);
+    }
 }

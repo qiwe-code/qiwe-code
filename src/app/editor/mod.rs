@@ -150,6 +150,7 @@ pub(crate) enum Event {
     DocumentEdits(formatting::Report),
     CompletionFrame,
     WheelScrolled(u64),
+    HorizontalScroll(u64, f32),
     ScrollFrame,
     LanguagesMaintained,
     Recommended(u64, Vec<String>),
@@ -798,6 +799,17 @@ impl App {
             }
             Event::WheelScrolled(id) => {
                 if self.preview().id == id {
+                    self.dismiss_editor_popups_for_input(id);
+                }
+            }
+            Event::HorizontalScroll(id, offset) => {
+                if self.preview().id == id
+                    && let Some(buffer) = self.preview_mut().editor.as_mut()
+                    && buffer.content.scroll_horizontally(
+                        offset,
+                        iced::advanced::graphics::text::Editor::set_horizontal_scroll,
+                    )
+                {
                     self.dismiss_editor_popups_for_input(id);
                 }
             }

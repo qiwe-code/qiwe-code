@@ -44,7 +44,11 @@ pub(crate) fn error_key(error: &Error) -> Key {
     }
 }
 
-pub(super) fn status<'a>(state: &State, i18n: &I18n) -> Element<'a, Event> {
+pub(super) fn status<'a>(
+    state: &State,
+    i18n: &I18n,
+    confirmation: Option<crate::ui::modal::Confirmation<Event>>,
+) -> Element<'a, Event> {
     let mut content = column![].spacing(8);
     if !state.operation_name.is_empty() {
         content = content.push(
@@ -102,10 +106,14 @@ pub(super) fn status<'a>(state: &State, i18n: &I18n) -> Element<'a, Event> {
                 );
             }
             Error::Overwrite => {
+                let mut accept = Event::ConfirmDownload;
+                if let Some(confirmation) = confirmation {
+                    content = content.push(confirmation.checkbox(i18n, true));
+                    accept = confirmation.accept(accept);
+                }
                 content = content.push(
                     row![
-                        action(i18n, Key::DeploymentReplace, Event::ConfirmDownload)
-                            .style(theme::danger),
+                        action(i18n, Key::DeploymentReplace, accept).style(theme::danger),
                         action(i18n, Key::DeploymentCancel, Event::Cancel)
                     ]
                     .spacing(6),
@@ -341,7 +349,11 @@ pub(crate) fn activity<'a>(state: &'a State, i18n: &'a I18n) -> Element<'a, Even
         .into()
 }
 
-pub(crate) fn activity_details<'a>(state: &'a State, i18n: &'a I18n) -> Element<'a, Event> {
+pub(crate) fn activity_details<'a>(
+    state: &'a State,
+    i18n: &'a I18n,
+    confirmation: Option<crate::ui::modal::Confirmation<Event>>,
+) -> Element<'a, Event> {
     column![
         row![
             text(i18n.text(Key::Deployment))
@@ -357,7 +369,7 @@ pub(crate) fn activity_details<'a>(state: &'a State, i18n: &'a I18n) -> Element<
         ]
         .align_y(Alignment::Center),
         divider(),
-        status(state, i18n)
+        status(state, i18n, confirmation)
     ]
     .spacing(10)
     .into()

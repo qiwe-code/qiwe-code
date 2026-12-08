@@ -51,6 +51,11 @@ reorder-projects-hint = Arrastra para cambiar el orden
 remove-project = Quitar carpeta
 create-space = Crear espacio
 cancel = Cancelar
+remember-confirmation = No volver a preguntar por esta acción
+remember-unsaved-choice = Recordar mi elección para cambios sin guardar
+reset-confirmations = Confirmaciones
+reset-confirmations-description = Vuelve a mostrar todos los avisos de confirmación.
+reset-confirmations-action = Restaurar confirmaciones
 no-spaces = Tus espacios aparecerán aquí.
 choose-project = Elige un proyecto
 choose-project-description = Añade una carpeta de proyecto a un espacio en la barra lateral y ábrela.
@@ -227,10 +232,12 @@ dark = Oscuro
 light = Claro
 font-size = Tamaño de letra
 font-size-description = Ajusta el tamaño del texto en esta área.
-inline-type-hints = Tipos inferidos
+inline-type-hints = Pistas de tipos inferidos
 inline-type-hints-description = Muestra el tipo inferido junto a su declaración.
-inline-parameter-hints = Nombres de parámetros
+inline-parameter-hints = Pistas de nombres de parámetros
 inline-parameter-hints-description = Muestra los nombres de los parámetros junto a sus argumentos.
+disable-type-hints = Desactivar las pistas de tipos
+disable-parameter-hints = Desactivar las pistas de parámetros
 line-numbers = Números de línea
 line-numbers-description = Muestra los números junto al código.
 restore-project-tabs = Restaurar archivos abiertos
@@ -532,6 +539,8 @@ editor-color-alpha = A %
 editor-color-hex = Hex
 editor-color-apply = Aplicar
 update-whats-new = Novedades de QIWE Code { $version }
+update-hide-notes = No mostrar esta ventana después de actualizar
+update-show-notes = Mostrar las notas después de actualizar
 update-no-notes = No hay notas para esta plataforma en esta versión.
 update-release-page = Ver página de la versión
 update-continue = Continuar
@@ -890,18 +899,54 @@ nest-new-service = Servicio de NestJS
 nest-new-controller = Controlador de NestJS
 nest-kind = Plantilla
 nest-default = Valor del proyecto
-nest-yes = Sí
-nest-no = No
 nest-flat = Crear sin subcarpeta
 nest-spec = Crear archivos de pruebas
+nest-no-flat = Crear una subcarpeta
+nest-no-spec = Omitir archivos de pruebas
 nest-skip-import = Omitir el registro en el módulo
 nest-dry-run = Previsualizar cambios
 nest-preview = Vista previa
 nest-run = Generar
 nest-invalid-name = Introduce un nombre o una ruta relativa para los archivos nuevos.
+nest-invalid-flags = Revisa las opciones del generador o selecciona una opción sugerida.
+nest-invalid-project = Elige un proyecto disponible para esta plantilla.
+nest-flags = Opciones del generador
+nest-collection = Usar una colección de plantillas
+nest-spec-file-suffix = Definir el sufijo de los archivos de pruebas
+nest-flags-placeholder = --dry-run --no-spec
+nest-nearest-module = Módulo más cercano: { $path }
+nest-ambiguous-module = La carpeta más cercana contiene varios módulos.
+nest-no-module = No se encontró un módulo para el registro.
+nest-settings = NestJS
+nest-checkbox-settings = Casillas del generador
+nest-checkbox-description = Muestra casillas para las opciones del generador.
+nest-icon-settings = Iconos de archivos de NestJS
+nest-icon-description = Muestra iconos para los archivos y las pruebas de NestJS del proyecto.
 nest-missing-cli = Instala la CLI de NestJS en este proyecto y vuelve a intentarlo.
 nest-invalid-workspace = Comprueba la carpeta del proyecto NestJS y su configuración.
 nest-unsaved = Guarda los cambios abiertos del proyecto antes de generar archivos.
+nest-schematic-description =
+    { $kind ->
+       [app] Añade una aplicación al monorepositorio.
+       [class] Añade una clase de TypeScript.
+       [configuration] Crea un archivo de configuración de Nest CLI.
+       [controller] Gestiona las solicitudes de una ruta.
+       [decorator] Añade metadatos reutilizables al código.
+       [filter] Gestiona las excepciones y prepara las respuestas de error.
+       [gateway] Gestiona las conexiones y los mensajes de WebSocket.
+       [guard] Decide si una solicitud puede llegar a un controlador.
+       [interceptor] Ejecuta lógica antes y después de un controlador.
+       [interface] Define un contrato de tipos en TypeScript.
+       [library] Añade una biblioteca compartida al monorepositorio.
+       [middleware] Ejecuta lógica antes del controlador de una ruta.
+       [module] Agrupa proveedores y controladores.
+       [pipe] Valida o transforma los valores de entrada.
+       [provider] Añade una clase que NestJS pueda inyectar.
+       [resolver] Gestiona consultas y mutaciones de GraphQL.
+       [resource] Genera archivos para crear, leer, actualizar y eliminar registros.
+       [service] Coloca lógica reutilizable en una clase inyectable.
+       *[sub-app] Añade una aplicación al monorepositorio.
+    }
 nest-schematic =
     { $kind ->
        [app] Aplicación

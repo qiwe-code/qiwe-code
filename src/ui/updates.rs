@@ -43,17 +43,32 @@ pub(crate) fn settings(app: &App) -> Element<'_, Message> {
             |number| version(app, number),
         ),
     };
-    crate::ui::screens::settings::setting(
-        app.i18n.text(Key::Updates),
-        description,
-        container(
-            theme::text_button(app.i18n.text(label))
-                .on_press_maybe(action.map(Message::Update))
-                .style(theme::primary),
-        )
-        .id("settings-update")
-        .into(),
-    )
+    use crate::ui::screens::settings::setting;
+    column![
+        setting(
+            app.i18n.text(Key::Updates),
+            description,
+            container(
+                theme::text_button(app.i18n.text(label))
+                    .on_press_maybe(action.map(Message::Update))
+                    .style(theme::primary),
+            )
+            .id("settings-update")
+            .into(),
+        ),
+        setting(
+            app.i18n.text(Key::UpdateShowNotes),
+            String::new(),
+            container(
+                theme::switch(app.workspace.preferences.show_update_notes)
+                    .on_toggle(|show| Message::Update(Event::ShowNotesAfterUpdate(show))),
+            )
+            .id("settings-show-update-notes")
+            .into(),
+        ),
+    ]
+    .spacing(24)
+    .into()
 }
 
 fn version(app: &App, version: &str) -> String {
@@ -93,7 +108,12 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             crate::ui::modal::content(title.clone())
                 .push(
                     container(scrollable(changes).style(theme::scroll))
-                        .max_height((available - 100.).max(0.)),
+                        .max_height((available - 138.).max(0.)),
+                )
+                .push(
+                    theme::checkbox(!app.workspace.preferences.show_update_notes)
+                        .label(app.i18n.text(Key::UpdateHideNotes))
+                        .on_toggle(|hide| Message::Update(Event::ShowNotesAfterUpdate(!hide))),
                 )
                 .push(
                     crate::ui::modal::actions()

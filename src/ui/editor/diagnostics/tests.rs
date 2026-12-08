@@ -1,6 +1,7 @@
 use super::{Underlines, view};
 use crate::{
-    domain::language::{Diagnostic, Position, Range},
+    domain::language::{Diagnostic, DiagnosticCode, Position, Range},
+    i18n::{I18n, Key, Language},
     ui::theme::iced,
 };
 use iced::{
@@ -9,7 +10,70 @@ use iced::{
 };
 
 #[test]
+fn the_card_places_localized_severity_above_the_message_and_origin_below_it() {
+    let import = "import { Module } from \"@nestjs/common\";";
+    let content = text_editor::Content::with_text(&format!(
+        "{import}\n\n@Module({{}})\nexport class AppModule {{}}"
+    ));
+    let diagnostics = [Diagnostic {
+        source: Some("typescript".into()),
+        code: Some(DiagnosticCode::Number(2307)),
+        range: Range {
+            start: Position {
+                line: 0,
+                character: 24,
+            },
+            end: Position {
+                line: 0,
+                character: 38,
+            },
+        },
+        severity: Some(1),
+        message: "Cannot find module '@nestjs/common' or its corresponding type declarations."
+            .into(),
+    }];
+    for (language, suffix, theme) in [
+        (Language::English, "dark", iced::Theme::Dark),
+        (Language::Russian, "light", iced::Theme::Light),
+        (Language::Spanish, "es", iced::Theme::Dark),
+    ] {
+        let i18n = I18n::new(language);
+        let editor = stack![
+            text_editor(&content)
+                .padding(super::super::TEXT_PADDING)
+                .size(16)
+                .height(Length::Fill),
+            view::<()>(&content, &diagnostics, &i18n, true),
+        ];
+        let mut ui = iced_test::Simulator::with_size(Default::default(), (620., 255.), editor);
+        let mut anchor = None;
+        Underlines {
+            content: &content,
+            diagnostics: &diagnostics,
+        }
+        .regions(None, |_, region| {
+            anchor = Some(region);
+        });
+        ui.point_at(anchor.unwrap().center());
+        let screenshot = ui.snapshot(&theme).unwrap();
+        let severity = ui.find(i18n.text(Key::ProblemError)).unwrap().bounds();
+        let body = ui.find(diagnostics[0].message.as_str()).unwrap().bounds();
+        let origin = ui.find("typescript [2307]").unwrap().bounds();
+        assert!(severity.y + severity.height <= body.y);
+        assert!(body.y + body.height < origin.y);
+        if let Some(folder) = crate::infrastructure::paths::render_dir() {
+            screenshot
+                .matches_image(
+                    std::path::PathBuf::from(folder).join(format!("diagnostic-card-{suffix}")),
+                )
+                .unwrap();
+        }
+    }
+}
+
+#[test]
 fn real_hover_keeps_wrapped_diagnostic_text_inside_the_editor() {
+    let i18n = I18n::new(Language::English);
     let content = text_editor::Content::with_text(
         "package main\n\n\n\n\n\n\n\n\n\n                                    main",
     );
@@ -42,7 +106,7 @@ fn real_hover_keeps_wrapped_diagnostic_text_inside_the_editor() {
             .padding(super::super::TEXT_PADDING)
             .height(Length::Fill)
             .size(16),
-        view::<()>(&content, &diagnostics, true),
+        view::<()>(&content, &diagnostics, &i18n, true),
     ])
     .id("test-editor")
     .width(Length::Fill)
@@ -65,6 +129,10 @@ fn real_hover_keeps_wrapped_diagnostic_text_inside_the_editor() {
         let shot = ui.snapshot(&iced::Theme::Dark).unwrap();
         let bounds = ui
             .find(Id::new("editor-diagnostic-hover"))
+            .unwrap()
+            .bounds();
+        let message_bounds = ui
+            .find(Id::new("editor-diagnostic-message"))
             .unwrap()
             .bounds();
         assert_eq!(pane.intersection(&bounds), Some(bounds));
@@ -94,13 +162,13 @@ fn real_hover_keeps_wrapped_diagnostic_text_inside_the_editor() {
             })
         };
         assert!(
-            visible_ink(bounds.y + 9., bounds.y + 28.),
+            visible_ink(message_bounds.y, message_bounds.y + 18.),
             "first line is missing"
         );
         assert!(
             visible_ink(
-                bounds.y + bounds.height - 29.,
-                bounds.y + bounds.height - 9.
+                message_bounds.y + message_bounds.height - 18.,
+                message_bounds.y + message_bounds.height
             ),
             "last line is missing"
         );
@@ -116,6 +184,7 @@ fn real_hover_keeps_wrapped_diagnostic_text_inside_the_editor() {
 
 #[test]
 fn a_long_diagnostic_scrolls_in_place_inside_a_short_editor() {
+    let i18n = I18n::new(Language::English);
     let content = text_editor::Content::with_text("package main");
     let diagnostics = [Diagnostic {
         source: None,
@@ -141,7 +210,7 @@ fn a_long_diagnostic_scrolls_in_place_inside_a_short_editor() {
             .padding(super::super::TEXT_PADDING)
             .size(16)
             .height(Length::Fill),
-        view::<()>(&content, &diagnostics, true),
+        view::<()>(&content, &diagnostics, &i18n, true),
     ];
     let mut ui = iced_test::Simulator::with_size(Default::default(), (260., 145.), editor);
     let mut anchor = None;

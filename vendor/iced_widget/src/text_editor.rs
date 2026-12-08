@@ -121,6 +121,7 @@ pub struct TextEditor<
     wrapping: Wrapping,
     wheel_scroll_scale: f32,
     pixel_scroll: Option<PixelScroll<'a, Renderer::Editor, Message>>,
+    horizontal_scroll: Option<HorizontalScroll<Renderer::Editor>>,
     class: Theme::Class<'a>,
     key_binding: Option<Box<dyn Fn(KeyPress) -> Option<Binding<Message>> + 'a>>,
     on_edit: Option<Box<dyn Fn(Action) -> Message + 'a>>,
@@ -155,6 +156,7 @@ where
             wrapping: Wrapping::default(),
             wheel_scroll_scale: 1.0,
             pixel_scroll: None,
+            horizontal_scroll: None,
             class: <Theme as Catalog>::default(),
             key_binding: None,
             on_edit: None,
@@ -164,6 +166,16 @@ where
             },
             last_status: None,
         }
+    }
+
+    /// Uses horizontal wheel input to pan the content in logical pixels.
+    pub fn horizontal_scroll(
+        mut self,
+        offset: fn(&Renderer::Editor) -> f32,
+        apply: fn(&mut Renderer::Editor, f32) -> bool,
+    ) -> Self {
+        self.horizontal_scroll = Some(HorizontalScroll { offset, apply });
+        self
     }
 
     /// Sets the [`Id`](widget::Id) of the [`TextEditor`].
@@ -325,6 +337,7 @@ where
             padding: self.padding,
             wheel_scroll_scale: self.wheel_scroll_scale,
             pixel_scroll: self.pixel_scroll,
+            horizontal_scroll: self.horizontal_scroll,
             wrapping: self.wrapping,
             class: self.class,
             key_binding: self.key_binding,
@@ -421,6 +434,11 @@ struct PixelScroll<'a, Editor, Message> {
     on_scroll: Box<dyn Fn(ScrollUpdate) -> Option<Message> + 'a>,
 }
 
+struct HorizontalScroll<Editor> {
+    offset: fn(&Editor) -> f32,
+    apply: fn(&mut Editor, f32) -> bool,
+}
+
 /// The source of an update from [`TextEditor::pixel_scroll`].
 #[derive(Debug, Clone, Copy)]
 pub enum ScrollUpdate {
@@ -486,6 +504,15 @@ where
     /// Companion widgets can use this to align decorations with visible text.
     pub fn with_editor<T>(&self, inspect: impl FnOnce(&R::Editor) -> T) -> T {
         inspect(&self.0.borrow().editor)
+    }
+
+    /// Applies an absolute horizontal offset from a companion scrollbar.
+    pub fn scroll_horizontally(
+        &mut self,
+        offset: f32,
+        apply: fn(&mut R::Editor, f32) -> bool,
+    ) -> bool {
+        apply(&mut self.0.get_mut().editor, offset)
     }
 
     /// Creates an empty [`Content`].
@@ -707,6 +734,7 @@ pub struct State<Highlighter: text::Highlighter> {
     last_click: Option<mouse::Click>,
     drag_click: Option<mouse::click::Kind>,
     partial_scroll: f32,
+    modifiers: keyboard::Modifiers,
     scroll_id: Option<widget::Id>,
     last_theme: RefCell<Option<String>>,
     highlighter: RefCell<Highlighter>,
@@ -783,6 +811,7 @@ where
             last_click: None,
             drag_click: None,
             partial_scroll: 0.0,
+            modifiers: keyboard::Modifiers::empty(),
             scroll_id: None,
             last_theme: RefCell::default(),
             highlighter: RefCell::new(Highlighter::new(
@@ -921,8 +950,12 @@ where
         );
 
         match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.modifiers = *modifiers;
+            }
             Event::Window(window::Event::Unfocused) => {
                 self.content.0.borrow_mut().wheel_motion = None;
+                state.modifiers = keyboard::Modifiers::empty();
                 if let Some(focus) = &mut state.focus {
                     focus.is_window_focused = false;
                 }
@@ -1014,6 +1047,51 @@ where
                         return;
                     }
 
+                    let (x, y, pixel_input) = match delta {
+                        mouse::ScrollDelta::Lines { x, y } => (x, y, false),
+                        mouse::ScrollDelta::Pixels { x, y } => (x, y, true),
+                    };
+                    let (x, y) = if self.horizontal_scroll.is_some()
+                        && state.modifiers.shift()
+                        && x == 0.0
+                    {
+                        (y, 0.0)
+                    } else {
+                        (x, y)
+                    };
+                    let delta = if pixel_input {
+                        mouse::ScrollDelta::Pixels { x, y }
+                    } else {
+                        mouse::ScrollDelta::Lines { x, y }
+                    };
+                    let row_height = self
+                        .line_height
+                        .to_absolute(
+                            self.text_size.unwrap_or_else(|| renderer.default_size()),
+                        )
+                        .0;
+                    if let Some(scroll) = &self.horizontal_scroll
+                        && self.wheel_scroll_scale != 0.0
+                        && x.is_finite()
+                        && x != 0.0
+                    {
+                        let horizontal = if pixel_input {
+                            -x
+                        } else {
+                            -x * 4.0 * self.wheel_scroll_scale * row_height
+                        };
+                        if (scroll.apply)(&mut internal.editor, horizontal) {
+                            if y == 0.0
+                                && let Some(scroll) = &self.pixel_scroll
+                                && let Some(message) = (scroll.on_scroll)(ScrollUpdate::Input)
+                            {
+                                shell.publish(message);
+                            }
+                            shell.request_redraw();
+                            shell.capture_event();
+                        }
+                    }
+
                     let lines = match delta {
                         mouse::ScrollDelta::Lines { y, .. } if y != 0.0 => {
                             -y.signum() * (y.abs() * 4.0).max(1.0)
@@ -1024,17 +1102,7 @@ where
 
                     if let Some(scroll) = &self.pixel_scroll {
                         let pixels = match delta {
-                            mouse::ScrollDelta::Lines { .. } => {
-                                lines
-                                    * self
-                                        .line_height
-                                        .to_absolute(
-                                            self.text_size.unwrap_or_else(
-                                                || renderer.default_size(),
-                                            ),
-                                        )
-                                        .0
-                            }
+                            mouse::ScrollDelta::Lines { .. } => lines * row_height,
                             mouse::ScrollDelta::Pixels { y, .. } => -y,
                         };
                         if self.wheel_scroll_scale == 0.0
@@ -1304,9 +1372,13 @@ where
                 );
             }
         } else {
+            let offset = self
+                .horizontal_scroll
+                .as_ref()
+                .map_or(0.0, |scroll| (scroll.offset)(&internal.editor));
             renderer.fill_editor(
                 &internal.editor,
-                text_bounds.position(),
+                text_bounds.position() - Vector::new(offset, 0.0),
                 style.value,
                 text_bounds,
             );

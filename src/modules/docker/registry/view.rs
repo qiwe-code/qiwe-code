@@ -79,6 +79,7 @@ pub(crate) fn panel<'a>(
     profiles: &'a [Registry],
     engine: Option<&'a str>,
     i: &'a I18n,
+    confirmation: Option<crate::ui::modal::Confirmation<Event>>,
 ) -> Element<'a, Event> {
     let ready = !s.busy;
     let mut top = row![
@@ -120,32 +121,34 @@ pub(crate) fn panel<'a>(
     }
     let form_view = match &s.form {
         Some(Form::Remove) => s.selected.as_ref().map(|reg| {
-            column![
-                choice(i, Key::RegistryRemove, &reg.endpoint),
-                action(i, Key::DockerRemove, Some(Event::Confirm)).style(theme::danger),
-            ]
+            let mut form = column![choice(i, Key::RegistryRemove, &reg.endpoint)];
+            let mut accept = Event::Confirm;
+            if let Some(confirmation) = confirmation {
+                form = form.push(confirmation.checkbox(i, ready));
+                accept = confirmation.accept(accept);
+            }
+            form.push(action(i, Key::DockerRemove, ready.then_some(accept)).style(theme::danger))
         }),
         Some(Form::Transfer { context, target }) => {
             let mut form = column![];
             if let Mode::Publish(image) = &s.mode {
                 form = form.push(choice(i, Key::RegistrySource, &image.id));
             }
-            Some(
-                form.push(choice(i, Key::DockerConnection, context))
-                    .push(choice(i, Key::RegistryTarget, &target.to_string()))
-                    .push(
-                        action(
-                            i,
-                            if matches!(s.mode, Mode::Publish(_)) {
-                                Key::RegistryPublish
-                            } else {
-                                Key::DockerPull
-                            },
-                            ready.then_some(Event::Confirm),
-                        )
-                        .style(theme::primary),
-                    ),
-            )
+            form = form
+                .push(choice(i, Key::DockerConnection, context))
+                .push(choice(i, Key::RegistryTarget, &target.to_string()));
+            let ready = ready && engine == Some(context.as_str());
+            let mut accept = Event::Confirm;
+            if let Some(confirmation) = confirmation {
+                form = form.push(confirmation.checkbox(i, ready));
+                accept = confirmation.accept(accept);
+            }
+            let key = if matches!(s.mode, Mode::Publish(_)) {
+                Key::RegistryPublish
+            } else {
+                Key::DockerPull
+            };
+            Some(form.push(action(i, key, ready.then_some(accept)).style(theme::primary)))
         }
         _ => None,
     };

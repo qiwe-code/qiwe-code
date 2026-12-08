@@ -90,10 +90,10 @@ async fn editor_runs_one_test_saves_drafts_and_reruns_failures() {
         let _ = app.update(menu::message(menu::Event::Open(
             tab,
             Point::ORIGIN,
-            Some(iced::widget::text_editor::Position {
+            Some(menu::Hit::Source(iced::widget::text_editor::Position {
                 line: pos,
                 column: 4,
-            }),
+            })),
         )));
         assert!(
             app.editor_menu_items(app.editor.menu.as_ref().unwrap())

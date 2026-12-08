@@ -15,7 +15,7 @@ use crate::{
 };
 use iced::{
     Alignment, Element, Length,
-    widget::{column, row, scrollable, text},
+    widget::{column, container, row, scrollable, text},
 };
 use std::path::Path;
 
@@ -194,6 +194,19 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
     };
     let msg = operations::message;
     let busy = app.files.operations.busy || app.editor.pending.is_some();
+    let trash = crate::domain::confirmation::Kind::FileTrash;
+    if draft.title == Key::FileTrash
+        && busy
+        && app
+            .workspace
+            .preferences
+            .confirmations
+            .skipped
+            .contains(&trash)
+    {
+        return base;
+    }
+    let confirmation = (draft.title == Key::FileTrash).then(|| app.confirmation(trash));
     let mut content = modal::content(app.i18n.text(draft.title));
     if let Some(parent) = &draft.parent {
         let root = app.workspace.directory().map(|root| root.as_path());
@@ -226,6 +239,9 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
     if busy {
         content = content.push(text(app.i18n.text(Key::FileBusy)).size(13));
     }
+    if let Some(confirmation) = confirmation {
+        content = content.push(confirmation.checkbox(&app.i18n, !busy));
+    }
     let mut actions = modal::actions();
     if matches!(
         draft.error,
@@ -239,17 +255,29 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
     content = content.push(
         actions
             .push(
-                theme::text_button(app.i18n.text(Key::Cancel))
-                    .on_press_maybe((!busy).then(|| msg(operations::Event::Cancel))),
+                container(
+                    theme::text_button(app.i18n.text(Key::Cancel))
+                        .on_press_maybe((!busy).then(|| msg(operations::Event::Cancel))),
+                )
+                .id("file-operation-cancel"),
             )
             .push(
-                theme::text_button(app.i18n.text(draft.title))
-                    .style(if draft.title == Key::FileTrash {
-                        theme::danger
-                    } else {
-                        theme::primary
-                    })
-                    .on_press_maybe((!busy).then(|| msg(operations::Event::Confirm))),
+                container(
+                    theme::text_button(app.i18n.text(draft.title))
+                        .style(if draft.title == Key::FileTrash {
+                            theme::danger
+                        } else {
+                            theme::primary
+                        })
+                        .on_press_maybe((!busy).then(|| {
+                            let action = msg(operations::Event::Confirm);
+                            match confirmation {
+                                Some(confirmation) => confirmation.accept(action),
+                                None => action,
+                            }
+                        })),
+                )
+                .id("file-operation-confirm"),
             ),
     );
     crate::ui::modal::overlay(base, content.into(), 480., Message::DismissDialog)

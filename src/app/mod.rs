@@ -11,6 +11,7 @@ use crate::ui::theme::iced;
 pub(crate) mod auth;
 pub(crate) use modules::git::branch_selection;
 pub(crate) mod changes;
+mod confirmations;
 mod dialog_motion;
 pub(crate) mod files;
 pub(crate) use modules::git::git_actions;
@@ -283,6 +284,7 @@ pub(crate) struct App {
     pub file_panel_visible: bool,
     panel_motion: panel_motion::Motion,
     dialog_motion: dialog_motion::State,
+    confirmation_state: confirmations::State,
     pub explain: explain::State,
     pub project_menu_page: spaces::ProjectMenuPage,
     pub project_selection: Option<crate::domain::workspace::ProjectSelection>,
@@ -350,6 +352,7 @@ pub(crate) struct App {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
+    Confirmation(crate::domain::confirmation::Choice<Message>),
     Dependencies(dependencies::Event),
     TerminalsStopped,
     Explain(explain::Event),
@@ -530,6 +533,8 @@ pub(crate) enum Message {
     SetLineNumbers(bool),
     SetTypeHints(bool),
     SetParameterHints(bool),
+    SetNestjsGeneratorCheckboxes(bool),
+    SetNestjsFileIcons(bool),
     SetRestoreProjectTabs(bool),
     CopyPath,
     PathCopied(u64, PathBuf),
@@ -594,6 +599,7 @@ impl App {
             file_panel_visible: true,
             panel_motion: panel_motion::Motion::default(),
             dialog_motion: dialog_motion::State::default(),
+            confirmation_state: confirmations::State::default(),
             explain: explain::State::default(),
             project_menu_page: spaces::ProjectMenuPage::Actions,
             project_selection: None,
@@ -673,11 +679,17 @@ impl App {
             Ok(message) => message,
             Err(task) => return task,
         };
+        let (message, remembered) = match self.confirmation_input(message) {
+            Ok(input) => input,
+            Err(task) => return task,
+        };
+        let previous_confirmations = self.remembered_confirmation_windows();
         let before = self.window_id.is_some().then(|| self.panel_targets());
         if before.is_some() {
             self.retain_outgoing_zone(&message);
         }
         let task = self.handle_message(message);
+        let task = self.apply_remembered_confirmations(&previous_confirmations, task);
         if let Some(before) = before {
             self.sync_panel_motion(before);
         }
@@ -690,6 +702,11 @@ impl App {
         self.dismiss_stale_documentation();
         self.dismiss_stale_hierarchy();
         self.dismiss_stale_code_actions();
+        let task = if remembered {
+            Task::batch([task, self.save()])
+        } else {
+            task
+        };
         let task = self.sync_file_recommendations(task);
         self.sync_dependencies(task)
     }
@@ -1308,6 +1325,9 @@ impl App {
                     Ok((workspace, directory)) => {
                         self.workspace = workspace;
                         self.workspace.normalize();
+                        if !self.workspace.preferences.show_update_notes {
+                            self.whats_new = None;
+                        }
                         self.file_panel = self.workspace.preferences.first_file_panel();
                         if let Some(directory) = directory {
                             dialog = self.open_space(vec![directory]);
@@ -2314,6 +2334,14 @@ impl App {
             }
             Message::SetParameterHints(value) => {
                 self.workspace.preferences.parameter_hints = value;
+                return self.save();
+            }
+            Message::SetNestjsGeneratorCheckboxes(value) => {
+                self.workspace.preferences.nestjs_generator_checkboxes = value;
+                return self.save();
+            }
+            Message::SetNestjsFileIcons(value) => {
+                self.workspace.preferences.nestjs_file_icons = value;
                 return self.save();
             }
             Message::SetRestoreProjectTabs(value) => {

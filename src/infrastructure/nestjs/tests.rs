@@ -57,6 +57,7 @@ fn constructs_a_direct_command_to_the_installed_cli_with_separate_arguments() {
                 flat: Some(false),
                 spec: Some(false),
                 skip_import: true,
+                ..Options::default()
             },
             &[runtime],
         )
@@ -104,4 +105,55 @@ fn rejects_generation_roots_outside_the_workspace() {
     assert!(!valid_name("billing//invoice"));
     assert!(!valid_name("--project=other"));
     assert!(!valid_name("billing/../invoice"));
+}
+
+#[test]
+fn finds_the_module_under_the_selected_project_and_respects_flat_and_skip_import() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let source = root.join("apps/api/src");
+    let area = source.join("billing");
+    let nested = area.join("invoices/payment-service");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        root.join(CONFIG),
+        r#"{"sourceRoot":"apps/api/src","projects":{"api":{"sourceRoot":"apps/api/src"}}}"#,
+    )
+    .unwrap();
+    let outer_module = area.join("billing.module.ts");
+    let inner_module = nested.join("payment.module.ts");
+    for module in [&outer_module, &inner_module] {
+        fs::write(module, "").unwrap();
+    }
+    let workspace = Workspace::discover(&root, &area).unwrap();
+    let find = |options: &Options| {
+        workspace
+            .module_search_start(
+                Schematic::Service,
+                "invoices/PaymentService",
+                Some("api"),
+                options,
+            )
+            .map(|start| closest_module(&root, &start))
+    };
+    assert_eq!(
+        find(&Options::default()),
+        Some(ModuleTarget::Found(inner_module))
+    );
+    let flat = Options {
+        flat: Some(true),
+        ..Options::default()
+    };
+    assert_eq!(find(&flat), Some(ModuleTarget::Found(outer_module)));
+    let skip = Options {
+        skip_import: true,
+        ..Options::default()
+    };
+    assert_eq!(find(&skip), None);
+    fs::write(area.join("another.module.ts"), "").unwrap();
+    assert_eq!(find(&flat), Some(ModuleTarget::Ambiguous));
+    assert_eq!(
+        closest_module(&root, &root.join("other")),
+        ModuleTarget::Missing
+    );
 }

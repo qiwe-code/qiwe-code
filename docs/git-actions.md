@@ -50,16 +50,16 @@ branches**, and **Pull selected branches**. An action requires every selected br
 Push requires local branches and a configured remote. Delete excludes the current branch. Remove
 that branch from selection before deleting the remaining branches.
 
-Every batch opens a confirmation dialog with its branch list and repository names. Push offers a
-remote selector for each repository and preserves branch names. Deletion describes remote effects
-when remote branches are selected. Existing deletion safeguards still apply. Pull uses the same
-update behavior as the individual branch action.
+A batch shows its branch list and repository names in a confirmation dialog by default. You can skip
+future prompts for the same type of deletion or pull. Push offers a remote selector for each
+repository and preserves branch names. Deletion describes remote effects when remote branches are
+selected. Existing deletion safeguards still apply. Pull uses the same update behavior as the
+individual branch action.
 
 The batch executes sequentially in each branch's owning repository. One pending batch blocks other
 Git writes. Completion reports success and failure counts. Failed branches remain in the dialog with
 their individual errors. Confirm again to retry only those failed branches. Completed branches never
-enter that retry. Project generations and request identifiers reject obsolete completions. No batch
-operation starts without confirmation.
+enter that retry. Project generations and request identifiers reject obsolete completions.
 
 Pending actions disable further Git actions. Failures retain dialog inputs and never retry the
 operation automatically. Refresh repository state before retrying an ambiguous failure. Subprocesses

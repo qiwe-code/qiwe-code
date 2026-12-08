@@ -103,6 +103,33 @@ pub(crate) struct Dialog {
     pub error: Option<crate::domain::git::Error>,
 }
 
+impl Dialog {
+    pub(crate) fn confirmation(&self) -> Option<crate::domain::confirmation::Kind> {
+        use crate::domain::confirmation::Kind;
+        if self.output.is_some()
+            || (self.context.unfinished.is_some()
+                && !matches!(self.action, Action::Continue | Action::Abort))
+        {
+            return None;
+        }
+        match self.action {
+            Action::Merge => Some(Kind::GitMerge),
+            Action::Rebase => Some(Kind::GitRebase),
+            Action::SwitchRebase => Some(Kind::GitSwitchRebase),
+            Action::PullMerge => Some(Kind::GitPullMerge),
+            Action::PullRebase => Some(Kind::GitPullRebase),
+            Action::DeleteTag => Some(Kind::GitDeleteTag),
+            Action::Detach => Some(Kind::GitDetach),
+            Action::Pick if self.context.parents.len() <= 1 => Some(Kind::GitPick),
+            Action::Revert if self.context.parents.len() <= 1 => Some(Kind::GitRevert),
+            Action::Undo => Some(Kind::GitUndo),
+            Action::Continue => Some(Kind::GitContinue),
+            Action::Abort => Some(Kind::GitAbort),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Output {
     Done,

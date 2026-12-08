@@ -57,7 +57,10 @@ fn all_catalogs_have_the_complete_key_set_and_resolve_without_errors() {
             let mut args = FluentArgs::new();
             match key {
                 Key::WindowZoomPercentage => args.set("zoom", 110),
-                Key::NestSchematic => args.set("kind", "controller"),
+                Key::NestSchematic | Key::NestSchematicDescription => {
+                    args.set("kind", "controller")
+                }
+                Key::NestNearestModule => args.set("path", "src/app.module.ts"),
                 Key::StoreCount | Key::LanguageServerCount | Key::EditorUsageLocations => {
                     args.set("count", 3)
                 }

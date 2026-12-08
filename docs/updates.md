@@ -32,8 +32,10 @@ binaries cannot install updates. macOS development runs outside an application b
 install updates.
 
 After a successful in-app update, QIWE Code shows the installed version and its release notes. The
-window uses your application language. Choose **Continue** or press Escape to dismiss it. The
-package includes these notes, so the window also works offline.
+window uses your application language. Select **Don’t show this window after updates** to hide it
+after future updates. Choose **Continue** or press Escape to dismiss it. To restore the window, turn
+on **Show release notes after updates** in **Settings → About**. The package includes these notes,
+so the window also works offline.
 
 ## Package verification
 

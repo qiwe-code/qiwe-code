@@ -48,6 +48,7 @@ pub(crate) enum NameAction {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Confirmation(crate::domain::confirmation::Choice<Event>),
     SaveText {
         profile: String,
         token: u64,
@@ -207,6 +208,15 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn replace_confirmation(&self) -> Option<bool> {
+        (self.error == Some(Error::Overwrite)
+            && self
+                .failed
+                .as_ref()
+                .is_some_and(|request| matches!(request.operation, Operation::Download(_, false))))
+        .then_some(!self.busy)
+    }
+
     pub(crate) fn comparison_error(&self, profile: &str, path: &Path) -> Option<Error> {
         let matches = |request: &&Request| {
             request.profile.id == profile

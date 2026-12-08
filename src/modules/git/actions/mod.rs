@@ -56,6 +56,20 @@ pub(crate) struct Dialog {
     pub expected: Option<(history::Target, history::Context)>,
 }
 
+impl Dialog {
+    pub(crate) fn confirmation(&self) -> Option<crate::domain::confirmation::Kind> {
+        use crate::domain::confirmation::Kind;
+        match self.action {
+            Action::Checkout => Some(Kind::GitCheckout),
+            Action::Delete if self.branch.kind == ReferenceKind::Remote => {
+                Some(Kind::GitDeleteRemoteBranch)
+            }
+            Action::Delete => Some(Kind::GitDeleteBranch),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
     Menu(BranchKey, Point),

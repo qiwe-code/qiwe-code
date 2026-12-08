@@ -13,33 +13,68 @@ use iced::{
 pub(super) struct Scrollbar<'a> {
     pub content: &'a text_editor::Content,
     pub tab: u64,
-    pub row_height: f32,
+    pub axis: Axis,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Axis {
+    Vertical { row_height: f32 },
+    Horizontal,
+}
+
+impl Axis {
+    fn along(self, point: Point) -> f32 {
+        match self {
+            Self::Vertical { .. } => point.y,
+            Self::Horizontal => point.x,
+        }
+    }
+
+    fn length(self, bounds: Rectangle) -> f32 {
+        self.along(Point::new(bounds.width, bounds.height))
+    }
 }
 
 impl Scrollbar<'_> {
     fn thumb(&self, bounds: Rectangle) -> Option<(Rectangle, f32, f32)> {
-        let rows = self.content.line_count() as f32;
-        let visible = (bounds.height - 2. * super::TEXT_PADDING).max(0.) / self.row_height;
-        let overflow = rows - visible;
-        if overflow <= 0. || bounds.height <= 0. {
+        let length = self.axis.length(bounds);
+        let (visible, position, overflow) = self.content.with_editor(|editor| match self.axis {
+            Axis::Vertical { row_height } => {
+                let visible = (length - 2. * super::TEXT_PADDING).max(0.) / row_height;
+                let scroll = editor.buffer().scroll();
+                (
+                    visible,
+                    scroll.line as f32 + scroll.vertical / row_height,
+                    self.content.line_count() as f32 - visible,
+                )
+            }
+            Axis::Horizontal => {
+                use iced::advanced::text::Editor as _;
+                let (offset, maximum) = editor.horizontal_scroll();
+                (editor.bounds().width, offset, maximum)
+            }
+        });
+        if overflow <= 0. || length <= 0. || visible <= 0. {
             return None;
         }
-        let height = (bounds.height * visible / rows).max(28_f32.min(bounds.height / 2.));
-        let line = self.content.with_editor(|editor| {
-            let scroll = editor.buffer().scroll();
-            scroll.line as f32 + scroll.vertical / self.row_height
-        });
-        let width = theme::CODE_SCROLLBAR_THUMB_WIDTH;
-        Some((
-            Rectangle {
-                x: (bounds.width - width) / 2.,
-                y: (bounds.height - height) * (line / overflow).clamp(0., 1.),
-                width,
-                height,
+        let handle = (length * visible / (visible + overflow)).max(28_f32.min(length / 2.));
+        let offset = (length - handle) * (position / overflow).clamp(0., 1.);
+        let thickness = theme::CODE_SCROLLBAR_THUMB_WIDTH;
+        let rectangle = match self.axis {
+            Axis::Vertical { .. } => Rectangle {
+                x: (bounds.width - thickness) / 2.,
+                y: offset,
+                width: thickness,
+                height: handle,
             },
-            line,
-            overflow,
-        ))
+            Axis::Horizontal => Rectangle {
+                x: offset,
+                y: (bounds.height - thickness) / 2.,
+                width: handle,
+                height: thickness,
+            },
+        };
+        Some((rectangle, position, overflow))
     }
 }
 
@@ -75,15 +110,20 @@ impl canvas::Program<Message, Theme> for Scrollbar<'_> {
         ) {
             return grabbed.take().map(|_| canvas::Action::request_redraw());
         }
-        let (thumb, line, overflow) = self.thumb(bounds)?;
-        let travel = bounds.height - thumb.height;
+        let (thumb, current, overflow) = self.thumb(bounds)?;
+        let start = self.axis.along(thumb.position());
+        let handle = self.axis.length(thumb);
+        let travel = self.axis.length(bounds) - handle;
+        if travel <= 0. {
+            return None;
+        }
         let (offset, pressed) = match event {
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                let y = cursor.position_in(bounds)?.y;
-                let offset = if (thumb.y..=thumb.y + thumb.height).contains(&y) {
-                    y - thumb.y
+                let point = self.axis.along(cursor.position_in(bounds)?);
+                let offset = if (start..=start + handle).contains(&point) {
+                    point - start
                 } else {
-                    thumb.height / 2.
+                    handle / 2.
                 };
                 *grabbed = Some((self.tab, offset));
                 (offset, true)
@@ -93,18 +133,27 @@ impl canvas::Program<Message, Theme> for Scrollbar<'_> {
             }
             _ => return None,
         };
-        let y = cursor.position()?.y - bounds.y;
-        let target = ((y - offset) / travel).clamp(0., 1.) * overflow.ceil();
-        let lines = (target - line).round() as i32;
-        Some(if lines == 0 && !pressed {
-            canvas::Action::request_redraw().and_capture()
-        } else {
-            canvas::Action::publish(Message::Editor(EditorEvent::Action(
+        let point = self.axis.along(cursor.position()?) - self.axis.along(bounds.position());
+        let fraction = ((point - offset) / travel).clamp(0., 1.);
+        let event = match self.axis {
+            Axis::Vertical { .. } => EditorEvent::Action(
                 self.tab,
-                text_editor::Action::Scroll { lines },
-            )))
-            .and_capture()
-        })
+                text_editor::Action::Scroll {
+                    lines: (fraction * overflow.ceil() - current).round() as i32,
+                },
+            ),
+            Axis::Horizontal => EditorEvent::HorizontalScroll(self.tab, fraction * overflow),
+        };
+        if !pressed
+            && matches!(
+                event,
+                EditorEvent::Action(_, text_editor::Action::Scroll { lines: 0 })
+            )
+        {
+            Some(canvas::Action::request_redraw().and_capture())
+        } else {
+            Some(canvas::Action::publish(Message::Editor(event)).and_capture())
+        }
     }
 
     fn draw(

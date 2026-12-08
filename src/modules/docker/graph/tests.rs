@@ -76,7 +76,14 @@ fn graph_selection_drag_zoom_and_repeated_open_keep_the_active_view() {
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (920., 430.),
-        overlay(&state, &i18n, true, panel(&state, &i18n, true), |e| e),
+        overlay(
+            &state,
+            &i18n,
+            true,
+            panel(&state, &i18n, true, None),
+            |e| e,
+            None,
+        ),
     );
     let box_ = ui
         .find(WidgetId::new("docker-graph-canvas"))
@@ -118,7 +125,14 @@ fn graph_selection_drag_zoom_and_repeated_open_keep_the_active_view() {
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (920., 430.),
-        overlay(&state, &i18n, true, panel(&state, &i18n, true), |e| e),
+        overlay(
+            &state,
+            &i18n,
+            true,
+            panel(&state, &i18n, true, None),
+            |e| e,
+            None,
+        ),
     );
     ui.click(i18n.text(Key::DockerOpenResource)).unwrap();
     assert!(
@@ -212,7 +226,14 @@ fn project_context_window_preserves_inventory_and_ignores_late_results() {
         let mut menu = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (800., 480.),
-            overlay(&state, &i18n, true, panel(&state, &i18n, true), |e| e),
+            overlay(
+                &state,
+                &i18n,
+                true,
+                panel(&state, &i18n, true, None),
+                |e| e,
+                None,
+            ),
         );
         menu.click(WidgetId::new("docker-menu-project-graph"))
             .unwrap();
@@ -239,7 +260,14 @@ fn project_context_window_preserves_inventory_and_ignores_late_results() {
         let mut window = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (520., 370.),
-            overlay(&state, &i18n, true, panel(&state, &i18n, true), |e| e),
+            overlay(
+                &state,
+                &i18n,
+                true,
+                panel(&state, &i18n, true, None),
+                |e| e,
+                None,
+            ),
         );
         assert!(
             window
@@ -265,7 +293,7 @@ fn project_context_window_preserves_inventory_and_ignores_late_results() {
         let mut properties = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (800., 480.),
-            panel(&state, &i18n, true),
+            panel(&state, &i18n, true, None),
         );
         properties.click(i18n.text(Key::DockerGraph)).unwrap();
         for event in properties.into_messages() {
@@ -298,7 +326,7 @@ fn docker_navigation_contains_only_resource_sections() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (800., 480.),
-            panel(&state, &i18n, true),
+            panel(&state, &i18n, true, None),
         );
         for id in [
             "docker-kind-containers",

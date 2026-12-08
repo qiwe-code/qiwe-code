@@ -22,6 +22,7 @@ struct Internal {
     selection: RwLock<Option<Selection>>,
     font: Font,
     bounds: Size,
+    horizontal_width: f32,
     topmost_line_changed: Option<usize>,
     version: text::Version,
 }
@@ -52,8 +53,42 @@ impl Editor {
             scroll.vertical += pixels;
             buffer.set_scroll(scroll);
             buffer.shape_until_scroll(font_system.raw(), false);
-            buffer.scroll() != previous
+            update_horizontal_extent(internal);
+            buffer_from_editor(&internal.editor).scroll() != previous
         })
+    }
+
+    /// Returns the horizontal offset and the maximum offset for measured rows.
+    pub fn horizontal_scroll(&self) -> (f32, f32) {
+        let internal = self.internal();
+        (
+            self.buffer().scroll().horizontal,
+            (internal.horizontal_width - internal.bounds.width).max(0.0),
+        )
+    }
+
+    /// Sets the horizontal offset without moving the cursor or vertical viewport.
+    pub fn set_horizontal_scroll(&mut self, offset: f32) -> bool {
+        if !offset.is_finite() {
+            return false;
+        }
+        let (previous, maximum) = self.horizontal_scroll();
+        let offset = offset.clamp(0.0, maximum);
+        if offset == previous {
+            return false;
+        }
+        self.with_internal_mut(|internal| {
+            let buffer = buffer_mut_from_editor(&mut internal.editor);
+            let mut scroll = buffer.scroll();
+            scroll.horizontal = offset;
+            buffer.set_scroll(scroll);
+        });
+        true
+    }
+
+    /// Scrolls along the horizontal axis by a logical pixel distance.
+    pub fn scroll_horizontally_by_pixels(&mut self, pixels: f32) -> bool {
+        self.set_horizontal_scroll(self.horizontal_scroll().0 + pixels)
     }
 
     /// Creates a [`Weak`] reference to the [`Editor`].
@@ -66,7 +101,11 @@ impl Editor {
 
         Weak {
             raw: Arc::downgrade(editor),
-            bounds: editor.bounds,
+            // Keep the visible right edge when the widget shifts the text origin left.
+            bounds: Size::new(
+                editor.bounds.width + self.buffer().scroll().horizontal.max(0.0),
+                editor.bounds.height,
+            ),
         }
     }
 
@@ -196,7 +235,7 @@ impl editor::Editor for Editor {
                     .filter_map(|(visual_line, (x, width))| {
                         if width > 0.0 {
                             Some(Rectangle {
-                                x,
+                                x: x - buffer.scroll().horizontal,
                                 width,
                                 y: (visual_line as i32 + visual_lines_offset)
                                     as f32
@@ -279,7 +318,7 @@ impl editor::Editor for Editor {
                     ));
 
                 Selection::Caret(Point::new(
-                    offset,
+                    offset - buffer.scroll().horizontal,
                     (visual_lines_offset + visual_line as i32) as f32
                         * line_height
                         - buffer.scroll().vertical,
@@ -326,6 +365,9 @@ impl editor::Editor for Editor {
             text::font_system().write().expect("Write font system");
 
         self.with_internal_mut(|internal| {
+            if action.is_edit() {
+                internal.horizontal_width = 0.0;
+            }
             let editor = &mut internal.editor;
 
             match action {
@@ -489,7 +531,9 @@ impl editor::Editor for Editor {
                     editor.action(
                         font_system.raw(),
                         cosmic_text::Action::Click {
-                            x: position.x as i32,
+                            x: (position.x
+                                + buffer_from_editor(editor).scroll().horizontal)
+                                as i32,
                             y: position.y as i32,
                         },
                     );
@@ -498,7 +542,9 @@ impl editor::Editor for Editor {
                     editor.action(
                         font_system.raw(),
                         cosmic_text::Action::Drag {
-                            x: position.x as i32,
+                            x: (position.x
+                                + buffer_from_editor(editor).scroll().horizontal)
+                                as i32,
                             y: position.y as i32,
                         },
                     );
@@ -586,6 +632,7 @@ impl editor::Editor for Editor {
 
                 internal.version = font_system.version();
                 internal.topmost_line_changed = Some(0);
+                internal.horizontal_width = 0.0;
             }
 
             if new_font != internal.font {
@@ -599,6 +646,7 @@ impl editor::Editor for Editor {
 
                 internal.font = new_font;
                 internal.topmost_line_changed = Some(0);
+                internal.horizontal_width = 0.0;
             }
 
             let metrics = buffer.metrics();
@@ -613,6 +661,7 @@ impl editor::Editor for Editor {
                     font_system.raw(),
                     cosmic_text::Metrics::new(new_size.0, new_line_height.0),
                 );
+                internal.horizontal_width = 0.0;
             }
 
             let new_wrap = text::to_wrap(new_wrapping);
@@ -621,6 +670,7 @@ impl editor::Editor for Editor {
                 log::trace!("Updating `Wrap` strategy of `Editor`...");
 
                 buffer.set_wrap(font_system.raw(), new_wrap);
+                internal.horizontal_width = 0.0;
             }
 
             if new_bounds != internal.bounds {
@@ -647,6 +697,7 @@ impl editor::Editor for Editor {
             }
 
             internal.editor.shape_as_needed(font_system.raw(), false);
+            update_horizontal_extent(internal);
         });
     }
 
@@ -759,10 +810,25 @@ impl Default for Internal {
             selection: RwLock::new(None),
             font: Font::default(),
             bounds: Size::ZERO,
+            horizontal_width: 0.0,
             topmost_line_changed: None,
             version: text::Version::default(),
         }
     }
+}
+
+fn update_horizontal_extent(internal: &mut Internal) {
+    let buffer = buffer_mut_from_editor(&mut internal.editor);
+    internal.horizontal_width = buffer
+        .layout_runs()
+        .map(|run| run.line_w)
+        .fold(internal.horizontal_width, f32::max);
+    let mut scroll = buffer.scroll();
+    scroll.horizontal = scroll.horizontal.clamp(
+        0.0,
+        (internal.horizontal_width - internal.bounds.width).max(0.0),
+    );
+    buffer.set_scroll(scroll);
 }
 
 impl fmt::Debug for Internal {

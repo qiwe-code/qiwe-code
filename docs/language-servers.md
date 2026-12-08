@@ -14,9 +14,11 @@ Open **Parameter information** inside a call to see its signature and active par
 follows the cursor as you move between arguments or type a comma. It also lists other available
 signatures.
 
-In **Settings → Code**, choose **Inferred types** and **Parameter names** independently. The editor
-places these hints next to declarations and call arguments. Selection and copying use the source
-text. For PHP projects, install PHPantom to see supported hints.
+In **Settings → Code**, toggle **Inferred type hints** and **Parameter name hints** independently.
+The editor places these hints next to declarations and call arguments. Right-click a hint to select
+the highlighted command that disables that hint category. The corresponding switch also changes in
+settings. Selection and copying use the source text. For PHP projects, install PHPantom to see
+supported hints.
 
 Open **Call hierarchy** on a function or method. Use Control+Option+H on macOS or Ctrl+Alt+H on
 Windows and Linux. The editor menu and command search also open the hierarchy. Select **Callers** or
@@ -109,9 +111,14 @@ literal injection token. Install it to use these features alongside TypeScript s
 With the NestJS package and Terminal enabled, right-click a file or folder in a Nest project. Open
 **New** to run the NestJS generator or create a module, controller, or service directly. QIWE finds
 the nearest `nest-cli.json` and uses the project's installed Nest CLI. In a monorepo, the generator
-preselects the project that contains the selected folder. Use the generator to choose the schematic,
-destination, and options. Select **Dry run** to preview changes in the terminal without writing
-files.
+preselects the project that contains the selected folder. Choose a template and enter a name or a
+relative path. The generator shows the nearest module for templates that register with one.
+
+Type `--` in **Generator flags** to see available flags. Select a suggestion or press Enter to use
+the first suggestion. Use `--dry-run` to preview changes in the terminal without writing files. The
+installed Nest CLI version determines which flags it accepts. Open **Settings → Code → NestJS** to
+add checkboxes or hide NestJS file icons. The file panel shows different icons for NestJS source
+files and their tests.
 
 The editor starts a server when an open document needs its features. Each profile can associate file
 extensions with language identifiers. The nearest matching ancestor selects the server's working
@@ -263,12 +270,13 @@ Use Command+B on macOS to open a definition. Use Control+B on Windows and Linux.
 shortcut in Settings, Shortcuts. You can also hold Command on macOS or Control on Windows and Linux
 and point at a symbol. A link underline and hand cursor appear when QIWE finds its definition. Click
 the symbol while holding the key to open the definition. Multiple definitions appear in a selection
-list. Code errors have separate underlines. Hover over a diagnostic underline to read its message,
-source, and code. Open **Problems** to see the current file’s diagnostics. Select a row to open its
-source location. The panel discards results after a change to the open file. Open it from the
-sidebar, the editor menu, or command search. Its default shortcut is Command+Shift+M on macOS and
-Ctrl+Shift+M on Windows and Linux. Long messages wrap within the editor. The tooltip opens above or
-below the underline, depending on the available space.
+list. Diagnostic underlines use the color of their severity. Hover over one to see its severity and
+message. The card shows the source and code below the message when the tool provides them. Open
+**Problems** to see the current file’s diagnostics. Select a row to open its source location. The
+panel discards results after a change to the open file. Open it from the sidebar, the editor menu,
+or command search. Its default shortcut is Command+Shift+M on macOS and Ctrl+Shift+M on Windows and
+Linux. Long messages wrap within the editor. The tooltip opens above or below the underline,
+depending on the available space.
 
 For JavaScript, TypeScript and React, use **Go to type definition** to open the symbol's type. Use
 **Go to implementation** to find its implementations. On macOS, use Command+Shift+B and

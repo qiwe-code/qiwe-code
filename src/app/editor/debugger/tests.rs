@@ -286,7 +286,10 @@ async fn check_editor(
     let _ = app.update(menu::message(menu::Event::Open(
         tab,
         Point::ORIGIN,
-        Some(iced::widget::text_editor::Position { line, column: 2 }),
+        Some(menu::Hit::Source(iced::widget::text_editor::Position {
+            line,
+            column: 2,
+        })),
     )));
     assert!(
         app.editor_menu_items(app.editor.menu.as_ref().unwrap())

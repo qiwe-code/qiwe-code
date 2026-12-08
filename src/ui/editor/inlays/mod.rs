@@ -42,6 +42,7 @@ pub(super) struct LayoutMap<'a> {
 }
 
 struct Label {
+    kind: Kind,
     source_x: f32,
     width: f32,
     paragraph: Paragraph,
@@ -57,26 +58,30 @@ struct Geometry {
     pan: f32,
 }
 impl Geometry {
-    fn source(&self, mut point: Point) -> Point {
+    fn source(&self, point: Point) -> Point {
+        self.hit(point).0
+    }
+
+    fn hit(&self, mut point: Point) -> (Point, Option<Kind>) {
         point.x += self.pan;
         let Some(row) = self
             .rows
             .iter()
             .find(|r| (r.y..r.y + r.height).contains(&point.y))
         else {
-            return point;
+            return (point, None);
         };
         for label in &row.labels {
             if point.x < label.source_x {
                 break;
             }
-            if point.x <= label.source_x + label.width {
+            if point.x < label.source_x + label.width {
                 point.x = label.source_x;
-                break;
+                return (point, Some(label.kind));
             }
             point.x -= label.width;
         }
-        point
+        (point, None)
     }
     fn visual_x(&self, line: usize, x: f32) -> f32 {
         self.rows
@@ -167,6 +172,7 @@ impl<'a> LayoutMap<'a> {
                     if let Some(source_x) = x_at(hint.byte) {
                         let paragraph = self.label(&hint.label);
                         labels.push(Label {
+                            kind: hint.kind,
                             source_x,
                             width: paragraph.min_width().ceil() + 4.,
                             paragraph,
@@ -193,8 +199,20 @@ impl<'a> LayoutMap<'a> {
         });
         geometry
     }
-    pub(super) fn source(&self, point: Point) -> Point {
-        self.geometry().source(point)
+    pub(super) fn hit(&self, point: Point) -> (Point, Option<Kind>) {
+        let (source, hint) = self.geometry().hit(point);
+        let hint = hint.filter(|_| {
+            self.buffer.content.with_editor(|editor| {
+                let (width, height) = editor.buffer().size();
+                let x = point.x - TEXT_PADDING;
+                let y = point.y - TEXT_PADDING;
+                x >= 0.
+                    && y >= 0.
+                    && width.is_none_or(|width| x < width)
+                    && height.is_none_or(|height| y < height)
+            })
+        });
+        (source, hint)
     }
     pub(super) fn visual_x(&self, line: usize, x: f32) -> f32 {
         self.geometry().visual_x(line, x)

@@ -1701,6 +1701,150 @@ fn wheel(delta: iced::mouse::ScrollDelta) -> iced::Event {
     iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta })
 }
 
+fn long_json_editor() -> App {
+    let mut app = app();
+    let _ = app.open_file(PathBuf::from("project/nest-cli.json"));
+    let id = app.preview().id;
+    let text = r#"{"collection":"@nestjs/schematics","sourceRoot":"apps/api/src","monorepo":true,"root":"apps/api","projects":{"api":{"type":"application","root":"apps/api","sourceRoot":"apps/api/src"}}}"#;
+    let _ = app.finish_preview(id, Ok(Document::new(text.into(), "json")));
+    app
+}
+
+#[test]
+fn horizontally_scrolls_a_long_json_line_with_a_trackpad_and_shift_wheel() {
+    use iced::{keyboard, mouse, widget::Id};
+
+    let mut app = long_json_editor();
+    let id = app.preview().id;
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (960., 540.), app.view());
+    let pane = ui
+        .find(Id::from(format!("text-editor-{id}")))
+        .unwrap()
+        .bounds();
+    ui.point_at(pane.center());
+    let buffer = app.editor_buffer().unwrap();
+    let cursor = buffer.content.cursor();
+    let position = || {
+        buffer
+            .content
+            .with_editor(|editor| editor.horizontal_scroll())
+    };
+    let (initial, maximum) = position();
+    assert_eq!(initial, 0.);
+    assert!(maximum > 100.);
+
+    ui.simulate([wheel(mouse::ScrollDelta::Pixels { x: -37.5, y: 0. })]);
+    assert_eq!(position().0, 37.5);
+    ui.simulate([
+        iced::Event::Keyboard(keyboard::Event::ModifiersChanged(
+            keyboard::Modifiers::SHIFT,
+        )),
+        wheel(mouse::ScrollDelta::Lines { x: 0., y: -1. }),
+        iced::Event::Keyboard(keyboard::Event::ModifiersChanged(
+            keyboard::Modifiers::empty(),
+        )),
+    ]);
+    assert!(position().0 > 37.5);
+    assert_eq!(editor_scroll_y(&app), 0.);
+    assert_eq!(buffer.content.cursor(), cursor);
+
+    ui.simulate([wheel(mouse::ScrollDelta::Pixels { x: -10_000., y: 0. })]);
+    assert_eq!(position().0, maximum);
+    let after = ui.snapshot(&iced::Theme::Dark).unwrap();
+    let stamps = tempfile::tempdir().unwrap();
+    after.matches_image(stamps.path().join("end")).unwrap();
+    let png = std::fs::read_dir(stamps.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let pixels = image::open(png.path()).unwrap().to_rgb8();
+    let scale = pixels.width() as f32 / 960.;
+    let ink = ((scale * (pane.y + 12.)) as u32..(scale * (pane.y + 35.)) as u32).any(|y| {
+        ((scale * (pane.x + 12.)) as u32..(scale * (pane.x + pane.width - 12.)) as u32).any(|x| {
+            pixels
+                .get_pixel(x, y)
+                .0
+                .iter()
+                .any(|channel| *channel > 150)
+        })
+    });
+    assert!(
+        ink,
+        "the tail of the source line must still be rendered at the right edge"
+    );
+    if let Some(folder) = crate::infrastructure::paths::render_dir() {
+        after
+            .matches_image(PathBuf::from(folder).join("long-json-horizontal-scroll"))
+            .unwrap();
+    }
+
+    let point = buffer.content.with_editor(|editor| {
+        let run = editor.buffer().layout_runs().next().unwrap();
+        let glyph = run.glyphs.iter().find(|glyph| glyph.start == 164).unwrap();
+        let x = pane.x + 12. + glyph.x - maximum;
+        let y = pane.y + 12. + run.line_top + run.line_height / 2.;
+        iced::Point::new(x + glyph.w / 4., y)
+    });
+    ui.point_at(point);
+    ui.simulate(iced_test::simulator::click());
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    for message in messages {
+        let _ = app.update(message);
+    }
+    let buffer = app.editor_buffer().unwrap();
+    assert_eq!(buffer.content.cursor().position.column, 164);
+    assert!(!buffer.document.dirty());
+}
+
+#[test]
+fn dragging_the_horizontal_scrollbar_reaches_the_end_without_moving_the_cursor() {
+    use iced::{Event as IcedEvent, mouse, widget::Id};
+
+    let mut app = long_json_editor();
+    let id = app.preview().id;
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (960., 540.), app.view());
+    let rail = ui
+        .find(Id::new("editor-horizontal-scrollbar"))
+        .unwrap()
+        .bounds();
+    let cursor = app.editor_buffer().unwrap().content.cursor();
+    let maximum = app
+        .editor_buffer()
+        .unwrap()
+        .content
+        .with_editor(|editor| editor.horizontal_scroll().1);
+    ui.point_at((rail.x + 10., rail.center_y()));
+    ui.simulate([IcedEvent::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    ))]);
+    let position = iced::Point::new(rail.x + rail.width - 1., rail.center_y());
+    ui.point_at(position);
+    ui.simulate([
+        IcedEvent::Mouse(mouse::Event::CursorMoved { position }),
+        IcedEvent::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(messages.iter().any(|message| matches!(
+        message,
+        Message::Editor(Event::HorizontalScroll(tab, offset)) if *tab == id && *offset == maximum
+    )));
+    for message in messages {
+        let _ = app.update(message);
+    }
+    let buffer = app.editor_buffer().unwrap();
+    assert_eq!(
+        buffer
+            .content
+            .with_editor(|editor| editor.horizontal_scroll().0),
+        maximum
+    );
+    assert_eq!(buffer.content.cursor(), cursor);
+    assert!(!buffer.document.dirty());
+}
+
 fn editor_wheel_step(app: &App) -> f32 {
     app.editor_buffer()
         .unwrap()
@@ -2694,7 +2838,7 @@ fn grouped_editor_actions_share_one_menu_and_keyboard_skips_headings() {
         let open = menu::Event::Open(
             id,
             iced::Point::new(1075., 710.),
-            Some(Position { line: 0, column: 5 }),
+            Some(menu::Hit::Source(Position { line: 0, column: 5 })),
         );
         let _ = app.update_editor(Event::Menu(open.clone()));
         fn view(app: &App) -> iced_test::Simulator<'_, Message, iced::Theme> {
@@ -3989,4 +4133,210 @@ async fn setup_notice_changes_preserve_editor_focus_for_russian_undo_and_redo_af
         ),
     );
     assert_eq!(app.editor_buffer().unwrap().document.text.as_str(), after);
+}
+
+#[test]
+fn unsaved_confirmation_remembers_the_selected_action() {
+    use crate::domain::confirmation::{Choice, Kind, Unsaved};
+
+    for (action, expected) in [
+        (Event::SaveAll, Unsaved::Save),
+        (Event::Discard, Unsaved::Discard),
+    ] {
+        let mut app = app();
+        edit(&mut app, "first draft");
+        // A failed autosave leaves a choice the next time the user closes the editor.
+        app.preview_mut().editor.as_mut().unwrap().error = Some(Key::EditorConflict);
+        let _ = app.update(Message::CloseActiveTab);
+        assert!(app.editor.pending.is_some());
+
+        let _ = app.update(Message::Confirmation(Choice::Remember(
+            Kind::UnsavedEditor,
+            true,
+        )));
+        let accept = app
+            .confirmation(Kind::UnsavedEditor)
+            .accept(Message::Editor(action));
+        let _ = app.update(accept);
+        assert_eq!(
+            app.workspace.preferences.confirmations.unsaved,
+            Some(expected)
+        );
+        assert_eq!(app.editor.saving_all, expected == Unsaved::Save);
+
+        let mut next = self::app();
+        next.workspace.preferences.confirmations = app.workspace.preferences.confirmations.clone();
+        edit(&mut next, "next draft");
+        next.preview_mut().editor.as_mut().unwrap().error = Some(Key::EditorConflict);
+        let _ = next.update(Message::CloseActiveTab);
+        if expected == Unsaved::Save {
+            assert!(next.editor.saving_all);
+            assert!(next.editor_buffer().unwrap().saving);
+        } else {
+            assert!(next.editor.pending.is_none());
+            assert!(next.editor_buffer().is_none());
+        }
+    }
+}
+
+#[test]
+fn right_clicking_inline_hints_highlights_their_disable_action_and_updates_settings() {
+    use crate::{
+        app::{Navigation, SettingsTab},
+        domain::language::inlays::{Hint, Kind},
+    };
+    use iced::{Point, keyboard::key::Named, mouse, widget::Id};
+
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        for (kind, line, byte, command, setting, label, switch) in [
+            (
+                Kind::Parameter,
+                1,
+                6,
+                Key::DisableParameterHints,
+                Key::ParameterHints,
+                "operation:",
+                "settings-parameter-hints",
+            ),
+            (
+                Kind::Type,
+                0,
+                9,
+                Key::DisableTypeHints,
+                Key::TypeHints,
+                ": number",
+                "settings-type-hints",
+            ),
+        ] {
+            let mut app = app();
+            app.i18n = Rc::new(I18n::new(language));
+            let tab = app.preview().id;
+            let source = "let total = 1;\nscale(41);";
+            let _ = app.finish_preview(tab, Ok(Document::plain(source.into())));
+            app.editor.diagnostics = Some(diagnostics::Report {
+                generation: app.generation,
+                tab,
+                text: app.editor_buffer().unwrap().document.text.clone(),
+                diagnostics: Vec::new(),
+                tokens: None,
+                hints: Some(Arc::new(
+                    [(
+                        line,
+                        vec![Hint {
+                            kind,
+                            byte,
+                            label: label.into(),
+                        }],
+                    )]
+                    .into(),
+                )),
+                navigation: Default::default(),
+                failed: false,
+                issue: None,
+            });
+            let _ = app.update_editor(Event::Action(tab, text_editor::Action::SelectAll));
+            let cursor = app.editor_buffer().unwrap().content.cursor();
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (1080., 720.),
+                app.view(),
+            );
+            let bounds = ui
+                .find(Id::from(format!("text-editor-{tab}")))
+                .unwrap()
+                .visible_bounds()
+                .unwrap();
+            let pointer = app.editor_buffer().unwrap().content.with_editor(|editor| {
+                let run = editor
+                    .buffer()
+                    .layout_runs()
+                    .find(|run| run.line_i == line)
+                    .unwrap();
+                let glyph = run.glyphs.iter().find(|glyph| glyph.start == byte).unwrap();
+                Point::new(
+                    bounds.x + 12. + glyph.x + 6.,
+                    bounds.y + 12. + run.line_top + run.line_height / 2.,
+                )
+            });
+            ui.point_at(pointer);
+            ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Right,
+            ))]);
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            let menu = app.editor.menu.as_ref().unwrap();
+            assert_eq!(menu.selected, 0);
+            assert_eq!(
+                app.editor_menu_items(menu),
+                [menu::Action::DisableHints(kind)]
+            );
+            assert_eq!(app.editor_buffer().unwrap().content.cursor(), cursor);
+
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (1080., 720.),
+                app.view(),
+            );
+            assert!(
+                ui.find(app.i18n.text(command))
+                    .unwrap()
+                    .visible_bounds()
+                    .is_some()
+            );
+            if kind == Kind::Parameter {
+                ui.tap_key(Named::Enter);
+            } else {
+                ui.click(app.i18n.text(command)).unwrap();
+            }
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            assert!(app.editor.menu.is_none());
+            assert_eq!(app.editor_buffer().unwrap().document.text.as_str(), source);
+            assert_eq!(app.editor_buffer().unwrap().content.cursor(), cursor);
+            assert_eq!(app.workspace.preferences.type_hints, kind != Kind::Type);
+            assert_eq!(
+                app.workspace.preferences.parameter_hints,
+                kind != Kind::Parameter
+            );
+
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (1080., 720.),
+                app.view(),
+            );
+            ui.point_at(pointer);
+            ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Right,
+            ))]);
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            let items = app.editor_menu_items(app.editor.menu.as_ref().unwrap());
+            assert!(!items.contains(&menu::Action::DisableHints(kind)));
+            let _ = app.update_editor_menu(menu::Event::Close);
+
+            app.navigation = Navigation::Settings;
+            app.settings_tab = SettingsTab::Code;
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (1080., 720.),
+                app.view(),
+            );
+            assert!(
+                ui.find(app.i18n.text(setting))
+                    .unwrap()
+                    .visible_bounds()
+                    .is_some()
+            );
+            ui.click(Id::new(switch)).unwrap();
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            assert!(
+                app.workspace.preferences.type_hints && app.workspace.preferences.parameter_hints
+            );
+        }
+    }
 }
