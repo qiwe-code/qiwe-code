@@ -1,5 +1,6 @@
 //! Draw diagnostic ranges and attach a measured hover card to the active range.
 
+use super::inlays::LayoutMap;
 use crate::ui::theme::iced;
 use crate::{
     domain::language::{Diagnostic, Position, byte_offset},
@@ -10,14 +11,16 @@ use iced::{
     Element, Length, Point, Rectangle, Renderer, Theme, mouse,
     widget::{canvas, stack, text_editor},
 };
+use std::rc::Rc;
 mod hint;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Underlines<'a> {
     content: &'a text_editor::Content,
     diagnostics: &'a [Diagnostic],
+    projection: Option<Rc<LayoutMap<'a>>>,
 }
 
 pub(super) fn view<'a, M: 'a>(
@@ -25,12 +28,18 @@ pub(super) fn view<'a, M: 'a>(
     diagnostics: &'a [Diagnostic],
     i18n: &'a I18n,
     show_hint: bool,
+    projection: Option<Rc<LayoutMap<'a>>>,
 ) -> Element<'a, M> {
     let layer = Underlines {
         content,
         diagnostics,
+        projection,
     };
-    let lines = stack![canvas(layer).width(Length::Fill).height(Length::Fill)];
+    let lines = stack![
+        canvas(layer.clone())
+            .width(Length::Fill)
+            .height(Length::Fill)
+    ];
     if show_hint {
         lines.push(Element::new(hint::Hover { layer, i18n })).into()
     } else {
@@ -49,6 +58,10 @@ fn severity(value: Option<u8>) -> (Key, theme::Tone) {
 
 impl Underlines<'_> {
     fn regions(&self, pointer_y: Option<f32>, mut visit: impl FnMut(usize, Rectangle)) {
+        let geometry = self
+            .projection
+            .as_ref()
+            .map(|projection| projection.geometry());
         self.content.with_editor(|editor| {
             let offset = super::TEXT_PADDING - editor.buffer().scroll().horizontal;
             for run in editor.buffer().layout_runs() {
@@ -105,7 +118,11 @@ impl Underlines<'_> {
                             height: run.line_height,
                         };
 
-                        visit(index, area);
+                        if let Some(geometry) = &geometry {
+                            geometry.project_range(run.line_i, area, |part| visit(index, part));
+                        } else {
+                            visit(index, area);
+                        }
                     }
                 }
             }
@@ -124,7 +141,7 @@ impl<M> canvas::Program<M, Theme> for Underlines<'_> {
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let visible = Rectangle::with_size(bounds.size());
+        let visible = Rectangle::with_size(bounds.size()).shrink(super::TEXT_PADDING);
         self.regions(None, |index, area| {
             let Some(region) = area.intersection(&visible) else {
                 return;

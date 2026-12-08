@@ -51,10 +51,11 @@ Escape or clicking outside closes the repository list.
 Choose **Select Opened File** beside **Project Files** to expand its parent folders and reveal the
 selected local file. The control becomes available for local file tabs inside the project. Open **…
 → Behavior → Enable Preview Tab** to enable single-click previews. A single click reuses one
-temporary tab. Italic text identifies the temporary tab. Double-click its file or edit the document
-to keep the tab. Clicking an existing permanent tab preserves it. Disabling previews makes existing
-temporary tabs permanent. QIWE remembers this setting after restart. New installations and existing
-workspaces start with previews disabled.
+temporary tab. Italic text identifies the temporary tab. Double-click the tab or its file in
+**Project Files** to keep the tab. Editing the document also keeps the tab. Clicking an existing
+permanent tab preserves it. Disabling previews makes existing temporary tabs permanent. QIWE
+remembers this setting after restart. New installations and existing workspaces start with previews
+disabled.
 
 Git colors ignored files and directories orange. Tab labels use the same Git status colors as file
 rows. Click a colored mark beside the editor's line numbers to see the previous and current lines.
@@ -379,10 +380,11 @@ Press Shift+Command+F on macOS or Ctrl+Shift+F on Windows and Linux to open **Fi
 a query to search the selected project. Add a folder or file mask to narrow the results. Each result
 shows a source line and its location relative to the project. The results and preview use the
 editor's syntax colors and highlight matches. Select a result to preview nearby lines. Double-click
-a result or press Enter to open its file at the match. The preview keeps its size when you select
-another result. Scroll to see more lines. Press Command+F on macOS or Ctrl+F on Windows and Linux to
-find text in the current file. Drag either search window by its title. Use the marked bottom corner
-to resize it. Each search window keeps its position and size until you close the application.
+a result or press Enter to open its file at the match. Drag the divider between results and code to
+give either panel more room. Scroll each panel to see more. Press Command+F on macOS or Ctrl+F on
+Windows and Linux to find text in the current file. Drag either search window by its title. Use the
+marked bottom corner to resize it. The results and code expand to fill **Find in Files**. Each
+search window keeps its position and size until you close the application.
 
 Side-by-side comparisons use the selected source column, defaulting to the current version when it
 exists. Deleted files default to their previous version. Unified comparisons prefer current source
@@ -913,12 +915,13 @@ The file panel, file tabs, and deployment panel have borders against the code ar
 follow the cursor. File lists scroll horizontally when a visible row exceeds their width. The status
 bar aligns background operations to the right.
 
-The editor follows trackpad movement in pixels. Mouse wheel scrolling slows smoothly to a stop.
-Disable **Interface animations** to apply mouse wheel movement immediately. Reduce Motion on macOS
-also makes mouse wheel movement immediate. The editor keeps its vertical scrollbar handle visible in
-large files. Drag the handle or click its track to scroll without moving the text cursor. Long
-source lines also show a horizontal scrollbar. Use a sideways trackpad gesture, Shift with the mouse
-wheel, or drag the horizontal handle to see the rest of a line.
+The editor follows trackpad movement in pixels. Mouse wheel scrolling slows smoothly to a stop. When
+every line fits vertically, the editor keeps the vertical position fixed. Disable **Interface
+animations** to apply mouse wheel movement immediately. Reduce Motion on macOS also makes mouse
+wheel movement immediate. The editor keeps its vertical scrollbar handle visible in large files.
+Drag the handle or click its track to scroll without moving the text cursor. Long source lines also
+show a horizontal scrollbar. Use a sideways trackpad gesture, Shift with the mouse wheel, or drag
+the horizontal handle to see the rest of a line.
 
 ## Explain with Codex
 

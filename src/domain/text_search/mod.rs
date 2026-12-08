@@ -21,7 +21,7 @@ pub(crate) struct Match {
     pub text_start: usize,
 }
 
-const PREVIEW_RADIUS: usize = 4;
+const PREVIEW_RADIUS: usize = 32;
 
 /// A short excerpt of source. Line numbers stay separate from the source text.
 #[derive(Debug)]

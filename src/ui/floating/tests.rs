@@ -20,6 +20,7 @@ fn view(anchor: Anchor, placement: Placement) -> Element<'static, Message> {
             placement,
             Bounds {
                 width: 200.,
+                height: None,
                 minimum: Size::new(150., 80.),
                 anchor,
             },

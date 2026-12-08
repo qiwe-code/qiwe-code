@@ -124,13 +124,14 @@ editor-usage-locations = { $count ->
     [one] { $count } uso
    *[other] { $count } usos
 }
-editor-no-usages = No se encontraron usos.
+editor-locations = Ubicaciones
+editor-no-usages = No se encontraron usos
 editor-rename-local = Renombrar símbolo
 editor-rename-preview = Archivos y reemplazos
 editor-new-name = Nombre nuevo
 editor-language-unavailable = El servidor de lenguaje no puede realizar esta acción.
 editor-analysis-pending = El editor sigue analizando el proyecto. Vuelve a intentarlo en unos momentos.
-editor-no-locations = No se encontraron ubicaciones.
+editor-no-locations = Sin coincidencias
 editor-rename-scope = El editor no puede modificar uno o más archivos de este cambio.
 editor-rename-pending = El editor sigue analizando el proyecto. Vuelve a intentar el cambio de nombre en unos momentos.
 editor-rename-failed = El servidor de lenguaje no pudo renombrar este símbolo.

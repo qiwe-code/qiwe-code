@@ -5316,6 +5316,72 @@
           "src/app/editor/menu/mod.rs",
           "src/ui/screens/settings.rs"
         ]
+      },
+      {
+        "id": "short-file-scroll-bounds",
+        "category": "fixed",
+        "text": {
+          "en": "The editor stays still when all lines fit. Vertical scrolling stops at the last line.",
+          "ru": "Редактор остаётся на месте, когда все строки помещаются. Прокрутка останавливается на последней строке.",
+          "es": "El editor permanece fijo cuando caben todas las líneas. El desplazamiento vertical se detiene en la última línea."
+        },
+        "sources": [
+          "vendor/iced_graphics/src/text/editor.rs",
+          "vendor/iced_widget/src/text_editor.rs"
+        ]
+      },
+      {
+        "id": "editor-scroll-with-hints-and-diagnostics",
+        "category": "fixed",
+        "text": {
+          "en": "Scrolling responds faster in files with inline hints and diagnostic underlines.",
+          "ru": "Прокрутка быстрее реагирует в файлах с подсказками в строках и подчёркиваниями диагностики.",
+          "es": "El desplazamiento responde mejor en archivos con pistas en línea y subrayados de diagnóstico."
+        },
+        "sources": [
+          "src/ui/editor/inlays/widget.rs",
+          "src/ui/editor/diagnostics.rs",
+          "docs/performance.md"
+        ]
+      },
+      {
+        "id": "keep-preview-tab-with-double-click",
+        "category": "added",
+        "text": {
+          "en": "Double-click a preview tab to keep it open while you preview other files.",
+          "ru": "Дважды щёлкните по вкладке предпросмотра, чтобы сохранить её при просмотре других файлов.",
+          "es": "Haz doble clic en una pestaña de vista previa para mantenerla abierta al previsualizar otros archivos."
+        },
+        "sources": [
+          "src/ui/screens/workspace.rs",
+          "src/app/tabs.rs"
+        ]
+      },
+      {
+        "id": "resizable-project-search-panes",
+        "category": "added",
+        "text": {
+          "en": "Find in Files resizes the results and code preview with the window. Drag their divider to give either pane more space.",
+          "ru": "Результаты и предпросмотр кода подстраиваются под размер окна поиска. Перетащите разделитель, чтобы увеличить нужную область.",
+          "es": "Los resultados y la vista previa de Buscar en archivos se ajustan al tamaño de la ventana. Arrastra el separador para ampliar el panel que necesites."
+        },
+        "sources": [
+          "src/ui/screens/text_search.rs",
+          "src/app/text_search.rs"
+        ]
+      },
+      {
+        "id": "editor-location-search-feedback",
+        "category": "changed",
+        "text": {
+          "en": "Search feedback appears beside the caret. Usage results show file locations while code previews load in the background.",
+          "ru": "Статус поиска отображается рядом с кареткой. Список использований показывает файлы и строки, пока фрагменты кода загружаются в фоне.",
+          "es": "El estado de la búsqueda aparece junto al cursor. Los resultados de usos muestran las ubicaciones mientras se cargan las vistas previas."
+        },
+        "sources": [
+          "src/app/editor/definition.rs",
+          "src/ui/editor/definition.rs"
+        ]
       }
     ]
   }

@@ -221,14 +221,17 @@ where
 
     /// Uses logical pixels for vertical scrolling. Pixel input follows the
     /// device directly. An optional duration eases line-based wheel input.
+    /// The direction check prevents animation at the edges of the document.
     pub fn pixel_scroll(
         mut self,
         duration: Option<Duration>,
+        can_scroll: fn(&Renderer::Editor, f32) -> bool,
         apply: fn(&mut Renderer::Editor, f32) -> bool,
         on_scroll: impl Fn(ScrollUpdate) -> Option<Message> + 'a,
     ) -> Self {
         self.pixel_scroll = Some(PixelScroll {
             duration,
+            can_scroll,
             apply,
             on_scroll: Box::new(on_scroll),
         });
@@ -430,6 +433,7 @@ type ScrollLine<Editor> = fn(&Editor) -> usize;
 
 struct PixelScroll<'a, Editor, Message> {
     duration: Option<Duration>,
+    can_scroll: fn(&Editor, f32) -> bool,
     apply: fn(&mut Editor, f32) -> bool,
     on_scroll: Box<dyn Fn(ScrollUpdate) -> Option<Message> + 'a>,
 }
@@ -1070,7 +1074,7 @@ where
                             self.text_size.unwrap_or_else(|| renderer.default_size()),
                         )
                         .0;
-                    if let Some(scroll) = &self.horizontal_scroll
+                    let moved_horizontally = if let Some(scroll) = &self.horizontal_scroll
                         && self.wheel_scroll_scale != 0.0
                         && x.is_finite()
                         && x != 0.0
@@ -1080,17 +1084,10 @@ where
                         } else {
                             -x * 4.0 * self.wheel_scroll_scale * row_height
                         };
-                        if (scroll.apply)(&mut internal.editor, horizontal) {
-                            if y == 0.0
-                                && let Some(scroll) = &self.pixel_scroll
-                                && let Some(message) = (scroll.on_scroll)(ScrollUpdate::Input)
-                            {
-                                shell.publish(message);
-                            }
-                            shell.request_redraw();
-                            shell.capture_event();
-                        }
-                    }
+                        (scroll.apply)(&mut internal.editor, horizontal)
+                    } else {
+                        false
+                    };
 
                     let lines = match delta {
                         mouse::ScrollDelta::Lines { y, .. } if y != 0.0 => {
@@ -1105,31 +1102,41 @@ where
                             mouse::ScrollDelta::Lines { .. } => lines * row_height,
                             mouse::ScrollDelta::Pixels { y, .. } => -y,
                         };
-                        if self.wheel_scroll_scale == 0.0
-                            || !pixels.is_finite()
-                            || pixels == 0.0
-                        {
-                            return;
+                        let moved_vertically =
+                            if self.wheel_scroll_scale == 0.0
+                                || !pixels.is_finite()
+                                || pixels == 0.0
+                            {
+                                false
+                            } else {
+                                let pending = internal.wheel_motion.take();
+                                if scroll.duration.is_some() && !pixel_input {
+                                    let can_scroll = (scroll.can_scroll)(
+                                        &internal.editor,
+                                        pixels,
+                                    );
+                                    if can_scroll {
+                                        internal.wheel_motion = Some(
+                                            WheelMotion::new(pending, pixels),
+                                        );
+                                    }
+                                    can_scroll
+                                } else {
+                                    (scroll.apply)(&mut internal.editor, pixels)
+                                }
+                            };
+                        if moved_vertically || moved_horizontally {
+                            if let Some(message) = (scroll.on_scroll)(ScrollUpdate::Input) {
+                                shell.publish(message);
+                            }
+                            shell.request_redraw();
+                            shell.capture_event();
                         }
-
-                        let pending = internal.wheel_motion.take();
-                        if scroll.duration.is_some()
-                            && matches!(delta, mouse::ScrollDelta::Lines { .. })
-                        {
-                            internal.wheel_motion =
-                                Some(WheelMotion::new(pending, pixels));
-                        } else {
-                            let _ =
-                                (scroll.apply)(&mut internal.editor, pixels);
-                        }
-                        if let Some(message) =
-                            (scroll.on_scroll)(ScrollUpdate::Input)
-                        {
-                            shell.publish(message);
-                        }
-                        shell.request_redraw();
-                        shell.capture_event();
                         return;
+                    }
+
+                    if moved_horizontally {
+                        shell.request_redraw();
                     }
 
                     let lines = lines + state.partial_scroll;
@@ -1308,9 +1315,12 @@ where
         _defaults: &renderer::Style,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
+        let Some(clip) = bounds.intersection(viewport) else {
+            return;
+        };
 
         let mut internal = self.content.0.borrow_mut();
         let state = tree.state.downcast_ref::<State<Highlighter>>();
@@ -1339,16 +1349,29 @@ where
         let style = theme
             .style(&self.class, self.last_status.unwrap_or(Status::Active));
 
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds,
-                border: style.border,
-                ..renderer::Quad::default()
-            },
-            style.background,
-        );
+        let background = renderer::Quad {
+            bounds,
+            border: style.border,
+            ..renderer::Quad::default()
+        };
+        if clip == bounds || style.border == crate::core::Border::default() {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: clip,
+                    ..background
+                },
+                style.background,
+            );
+        } else {
+            renderer.with_layer(clip, |renderer| {
+                renderer.fill_quad(background, style.background);
+            });
+        }
 
         let text_bounds = bounds.shrink(self.padding);
+        let Some(text_clip) = text_bounds.intersection(&clip) else {
+            return;
+        };
 
         if internal.editor.is_empty() {
             if let Some(placeholder) = self.placeholder.clone() {
@@ -1368,7 +1391,7 @@ where
                     },
                     text_bounds.position(),
                     style.placeholder,
-                    text_bounds,
+                    text_clip,
                 );
             }
         } else {
@@ -1380,7 +1403,7 @@ where
                 &internal.editor,
                 text_bounds.position() - Vector::new(offset, 0.0),
                 style.value,
-                text_bounds,
+                text_clip,
             );
         }
 
@@ -1403,7 +1426,7 @@ where
                         );
 
                     if let Some(clipped_cursor) =
-                        text_bounds.intersection(&cursor)
+                        text_clip.intersection(&cursor)
                     {
                         renderer.fill_quad(
                             renderer::Quad {
@@ -1416,7 +1439,7 @@ where
                 }
                 Selection::Range(ranges) => {
                     for range in ranges.into_iter().filter_map(|range| {
-                        text_bounds.intersection(&(range + translation))
+                        text_clip.intersection(&(range + translation))
                     }) {
                         renderer.fill_quad(
                             renderer::Quad {

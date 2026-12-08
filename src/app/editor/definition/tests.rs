@@ -28,20 +28,21 @@ async fn usage_rows_share_syntax_across_equal_lines_and_preserve_each_match() {
         }
     }
     targets.push(targets[0].clone());
-    let found = Locations::usages(
-        targets,
-        "Login".into(),
-        vec![(path, Arc::new(source))],
-        CancellationToken::new(),
-    )
-    .await
-    .unwrap();
+    let found = Locations::usages(targets, "Login".into(), vec![(path, Arc::new(source))]);
     assert_eq!(found.targets.len(), 256);
-    let colors = &found.targets[0].excerpt.as_ref().unwrap().colors;
+    let positions = found
+        .targets
+        .iter()
+        .map(|target| (target.path.clone(), target.range))
+        .collect();
+    let excerpts = Locations::excerpts(positions, found.drafts, CancellationToken::new())
+        .await
+        .unwrap();
+    let colors = &excerpts[0].as_ref().unwrap().colors;
     let started = std::time::Instant::now();
     for theme in [Theme::Dark, Theme::Light] {
-        for target in &found.targets {
-            let excerpt = target.excerpt.as_ref().unwrap();
+        for excerpt in &excerpts {
+            let excerpt = excerpt.as_ref().unwrap();
             assert!(Arc::ptr_eq(colors, &excerpt.colors));
             let spans = code::emphasized_spans(
                 &excerpt.colors,
@@ -78,6 +79,6 @@ async fn usage_rows_share_syntax_across_equal_lines_and_preserve_each_match() {
 async fn cancelled_usage_search_stops_before_reading_previews() {
     let cancel = CancellationToken::new();
     cancel.cancel();
-    let result = Locations::usages(vec![], "Unused".into(), vec![], cancel).await;
+    let result = Locations::excerpts(vec![], vec![], cancel).await;
     assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
 }

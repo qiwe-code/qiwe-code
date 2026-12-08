@@ -17,6 +17,10 @@ use iced::{
     Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse,
     widget::{button, canvas, column, row, text, text_editor, tooltip},
 };
+use std::{
+    cell::{Ref, RefCell},
+    rc::Rc,
+};
 
 fn message(event: Event) -> Message {
     Message::Editor(editor::Event::Color(event))
@@ -27,19 +31,72 @@ fn iced_color(rgba: Rgba) -> Color {
     Color::from_rgba8(red, green, blue, f32::from(alpha) / 255.)
 }
 
+#[derive(Clone)]
 pub(super) struct Markers<'a> {
-    pub variables: Option<&'a crate::infrastructure::language_server::css::Colors>,
-    pub content: &'a text_editor::Content,
-    pub tab: u64,
+    variables: Option<&'a crate::infrastructure::language_server::css::Colors>,
+    content: &'a text_editor::Content,
+    tab: u64,
+    cached: Rc<RefCell<Option<MarkerViewport>>>,
 }
 
-impl Markers<'_> {
-    fn visible(
-        &self,
-        bounds: Rectangle,
-        hit_y: Option<f32>,
-        mut visit: impl FnMut(Rectangle, text_editor::Position, Rgba, bool),
-    ) {
+struct Marker {
+    area: Rectangle,
+    position: text_editor::Position,
+    color: Rgba,
+    variable: bool,
+}
+
+struct MarkerViewport {
+    bounds: Size,
+    scroll: iced::advanced::graphics::text::cosmic_text::Scroll,
+    markers: Vec<Marker>,
+}
+
+impl<'a> Markers<'a> {
+    pub(super) fn new(
+        variables: Option<&'a crate::infrastructure::language_server::css::Colors>,
+        content: &'a text_editor::Content,
+        tab: u64,
+    ) -> Self {
+        Self {
+            variables,
+            content,
+            tab,
+            cached: Rc::default(),
+        }
+    }
+
+    pub(super) fn has_visible_markers(&self, bounds: Rectangle) -> bool {
+        !self.visible(bounds).is_empty()
+    }
+
+    fn visible(&self, bounds: Rectangle) -> Ref<'_, [Marker]> {
+        // Each view shares these markers between pointer handling and painting.
+        let scroll = self.content.with_editor(|editor| editor.buffer().scroll());
+        let size = bounds.size();
+        if self
+            .cached
+            .borrow()
+            .as_ref()
+            .is_none_or(|viewport| viewport.bounds != size || viewport.scroll != scroll)
+        {
+            let mut markers = Vec::new();
+            self.collect_visible(bounds, &mut markers);
+            *self.cached.borrow_mut() = Some(MarkerViewport {
+                bounds: size,
+                scroll,
+                markers,
+            });
+        }
+        Ref::map(self.cached.borrow(), |viewport| {
+            viewport
+                .as_ref()
+                .map(|viewport| viewport.markers.as_slice())
+                .unwrap_or_default()
+        })
+    }
+
+    fn collect_visible(&self, bounds: Rectangle, markers: &mut Vec<Marker>) {
         use super::TEXT_PADDING as PAD;
         self.content.with_editor(|editor| {
             let buffer = editor.buffer();
@@ -48,7 +105,6 @@ impl Markers<'_> {
                 let y = PAD + run.line_top;
                 if y + run.line_height <= PAD
                     || y >= bounds.height - PAD
-                    || hit_y.is_some_and(|point| !(y..y + run.line_height).contains(&point))
                     || !run.text.contains(['#', '('])
                 {
                     continue;
@@ -137,15 +193,15 @@ impl Markers<'_> {
                         && area.y >= PAD
                         && area.y + area.height <= bounds.height - PAD
                     {
-                        visit(
+                        markers.push(Marker {
                             area,
-                            text_editor::Position {
+                            position: text_editor::Position {
                                 line: run.line_i,
                                 column: start,
                             },
                             color,
                             variable,
-                        );
+                        });
                     }
                 }
             }
@@ -158,13 +214,11 @@ impl Markers<'_> {
         cursor: mouse::Cursor,
     ) -> Option<(Rectangle, text_editor::Position, bool)> {
         let point = cursor.position_in(bounds)?;
-        let mut hit = None;
-        self.visible(bounds, Some(point.y), |area, position, _, variable| {
-            if area.contains(point) {
-                hit = Some((area, position, variable));
-            }
-        });
-        hit
+        self.visible(bounds)
+            .iter()
+            .rev()
+            .find(|marker| marker.area.contains(point))
+            .map(|marker| (marker.area, marker.position, marker.variable))
     }
 }
 
@@ -230,11 +284,15 @@ impl canvas::Program<Message, Theme> for Markers<'_> {
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
+        let markers = self.visible(bounds);
+        if markers.is_empty() {
+            return Vec::new();
+        }
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.with_clip(Rectangle::with_size(bounds.size()), |frame| {
-            self.visible(bounds, None, |area, _, color, _| {
-                swatch(frame, area, color, theme)
-            });
+            for marker in markers.iter() {
+                swatch(frame, marker.area, marker.color, theme);
+            }
         });
         vec![frame.into_geometry()]
     }

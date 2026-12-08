@@ -125,13 +125,14 @@ editor-usage-locations = { $count ->
     [few] { $count } использования
    *[other] { $count } использований
 }
-editor-no-usages = Использований не найдено.
+editor-locations = Результаты поиска
+editor-no-usages = Использований нет
 editor-rename-local = Переименовать символ
 editor-rename-preview = Файлы и количество замен
 editor-new-name = Новое имя
 editor-language-unavailable = Языковой сервер не может выполнить это действие.
 editor-analysis-pending = Редактор ещё анализирует проект. Повторите действие чуть позже.
-editor-no-locations = Совпадений нет.
+editor-no-locations = Совпадений нет
 editor-rename-scope = Редактор не может изменить один или несколько файлов при переименовании.
 editor-rename-pending = Редактор ещё анализирует проект. Повторите переименование чуть позже.
 editor-rename-failed = Языковой сервер не смог переименовать этот символ.

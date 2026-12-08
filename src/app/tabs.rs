@@ -770,6 +770,19 @@ impl App {
         }
     }
 
+    pub(super) fn keep_preview_tab(&mut self, id: u64) -> Task<Message> {
+        let Some(tab) = self
+            .tabs
+            .files
+            .iter_mut()
+            .find(|tab| tab.id == id && tab.temporary)
+        else {
+            return Task::none();
+        };
+        tab.temporary = false;
+        self.save()
+    }
+
     fn open_source(&mut self, source: Source) -> Task<Message> {
         self.open_source_mode(source, false)
     }

@@ -22,7 +22,7 @@ pub(crate) struct Suggestions {
 }
 
 impl App {
-    pub(super) fn schedule_completion(&self, tab: u64) -> Task<Message> {
+    pub(super) fn schedule_completion(&mut self, tab: u64) -> Task<Message> {
         let Some(buffer) = self.editor_buffer() else {
             return Task::none();
         };
@@ -42,6 +42,7 @@ impl App {
         {
             return Task::none();
         }
+        self.editor.completion_scheduled = true;
         let revision = self.editor.completion_revision;
         Task::perform(
             async move {

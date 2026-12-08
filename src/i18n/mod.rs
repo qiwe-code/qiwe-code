@@ -1010,6 +1010,7 @@ message_keys! {
     EditorRefactor => "editor-refactor",
     EditorUsages => "editor-usages",
     EditorUsageLocations => "editor-usage-locations",
+    EditorLocations => "editor-locations",
     EditorNoUsages => "editor-no-usages",
     EditorRenameLocal => "editor-rename-local",
     EditorRenamePreview => "editor-rename-preview",

@@ -6,7 +6,7 @@ use crate::{
     ui::theme::{self, iced},
 };
 use iced::{
-    Font, Point, Size,
+    Font, Point, Rectangle, Size,
     advanced::{
         graphics::text::Paragraph,
         text::{self, Paragraph as _},
@@ -16,7 +16,7 @@ use iced::{
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 mod widget;
-pub(super) use widget::wrap;
+pub(super) use widget::{wrap, wrap_overlays};
 
 pub(super) fn anchor_x(app: &App, line: usize, x: f32) -> f32 {
     app.editor_buffer().map_or(x, |buffer| {
@@ -53,7 +53,7 @@ struct Row {
     height: f32,
     labels: Vec<Label>,
 }
-struct Geometry {
+pub(super) struct Geometry {
     rows: Vec<Row>,
     pan: f32,
 }
@@ -97,6 +97,39 @@ impl Geometry {
             })
             - self.pan
     }
+
+    pub(super) fn project_range(
+        &self,
+        line: usize,
+        area: Rectangle,
+        mut visit: impl FnMut(Rectangle),
+    ) {
+        let mut left = area.x;
+        let right = area.x + area.width;
+        let mut delta = -self.pan;
+        let labels = self
+            .rows
+            .iter()
+            .find(|row| row.line == line)
+            .into_iter()
+            .flat_map(|row| &row.labels);
+        for label in labels.take_while(|label| label.source_x < right) {
+            if label.source_x > left {
+                visit(Rectangle {
+                    x: left + delta,
+                    width: label.source_x - left,
+                    ..area
+                });
+                left = label.source_x;
+            }
+            delta += label.width;
+        }
+        visit(Rectangle {
+            x: left + delta,
+            width: right - left,
+            ..area
+        });
+    }
 }
 
 impl<'a> LayoutMap<'a> {
@@ -132,7 +165,7 @@ impl<'a> LayoutMap<'a> {
         labels.insert(value.to_owned(), paragraph.clone());
         paragraph
     }
-    fn geometry(&self) -> Geometry {
+    pub(super) fn geometry(&self) -> Geometry {
         let mut geometry = Geometry {
             rows: Vec::new(),
             pan: 0.,

@@ -49,10 +49,11 @@ fn a_late_usage_list_at_the_same_caret_cannot_replace_the_latest_command() {
             tab,
             source.clone(),
             definition::Origin::Caret(caret, revision),
-            Ok(definition::Locations {
-                targets: Vec::new(),
-                usages: Some("old".into()),
-            }),
+            Ok(definition::Locations::usages(
+                Vec::new(),
+                "old".into(),
+                Vec::new(),
+            )),
         ))
     };
     let first = app.update_editor(Event::Definition);
@@ -78,6 +79,142 @@ fn a_late_usage_list_at_the_same_caret_cannot_replace_the_latest_command() {
     assert!(app.editor.location_search.is_none());
     let _ = app.update(late);
     assert!(app.editor.usage_symbol.is_none());
+}
+
+#[test]
+fn an_empty_location_search_shows_localized_feedback_above_the_caret() {
+    use iced::widget::Id;
+
+    for (index, language) in [Language::English, Language::Russian, Language::Spanish]
+        .into_iter()
+        .enumerate()
+    {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        let tab = app.preview().id;
+        let _ = app.update_editor(Event::Replace(tab, "\n\n\nmissing\n".into()));
+        let caret = text_editor::Position { line: 3, column: 3 };
+        app.preview_mut()
+            .editor
+            .as_mut()
+            .unwrap()
+            .content
+            .move_to(text_editor::Cursor {
+                position: caret,
+                selection: None,
+            });
+        let buffer = app.editor_buffer().unwrap();
+        let source = semantic_source::Snapshot::Editor(buffer.document.text.clone());
+        let mut ui = screen(&app);
+        let editor = ui
+            .find(Id::from(format!("text-editor-{tab}")))
+            .unwrap()
+            .bounds();
+        drop(ui);
+        let caret_top = editor.y
+            + buffer.content.with_editor(|editor| {
+                editor
+                    .buffer()
+                    .layout_runs()
+                    .find(|run| run.line_i == caret.line)
+                    .unwrap()
+                    .line_top
+            });
+
+        let _ = app.update_editor(Event::Definition);
+        let revision = app.editor.definition_revision;
+        let _ = app.update(Message::Editor(Event::Definitions(
+            app.generation,
+            tab,
+            source,
+            definition::Origin::Caret(caret, revision),
+            Ok(definition::Locations::definitions(Vec::new())),
+        )));
+        assert!(app.notifications.items.is_empty());
+        assert_eq!(
+            app.editor.location_notice.as_ref().unwrap().key,
+            Key::EditorNoLocations
+        );
+        let mut ui = screen(&app);
+        let notice = ui.find(Id::new("editor-location-status")).unwrap().bounds();
+        assert!(notice.y + notice.height < caret_top + 12.);
+        assert!(ui.find(app.i18n.text(Key::EditorNoLocations)).is_ok());
+        if let Some(folder) = crate::infrastructure::paths::render_dir() {
+            ui.snapshot(&app.theme())
+                .unwrap()
+                .matches_image(PathBuf::from(folder).join(format!("location-empty-{index}")))
+                .unwrap();
+        }
+        drop(ui);
+        let _ = app.update(Message::Editor(Event::ClearLocationNotice(revision - 1)));
+        assert!(app.editor.location_notice.is_some());
+        let _ = app.update(Message::Editor(Event::ClearLocationNotice(revision)));
+        assert!(app.editor.location_notice.is_none());
+    }
+}
+
+#[tokio::test]
+async fn usage_locations_open_before_source_previews_finish() {
+    use crate::domain::language::{Position, Range};
+    use iced::{futures::StreamExt, widget::Id};
+
+    let mut app = app();
+    let tab = app.preview().id;
+    let buffer = app.editor_buffer().unwrap();
+    let caret = buffer.content.cursor().position;
+    let draft = Arc::clone(&buffer.document.text);
+    let path = app.preview().path.clone().unwrap();
+    let source = semantic_source::Snapshot::Editor(Arc::clone(&draft));
+    drop(screen(&app));
+    let _ = app.update_editor(Event::Definition);
+    let revision = app.editor.definition_revision;
+    let preview = app.update(Message::Editor(Event::Definitions(
+        app.generation,
+        tab,
+        source,
+        definition::Origin::Caret(caret, revision),
+        Ok(definition::Locations::usages(
+            vec![definition::Definition {
+                path: path.clone(),
+                range: Range {
+                    start: Position {
+                        line: 0,
+                        character: 0,
+                    },
+                    end: Position {
+                        line: 0,
+                        character: 3,
+                    },
+                },
+                context: None,
+                excerpt: None,
+            }],
+            "original".into(),
+            vec![(path, draft)],
+        )),
+    )));
+    assert!(app.editor.definitions[0].excerpt.is_none());
+    let bounds = |app: &App| {
+        screen(app)
+            .find(Id::new("definition-location-0"))
+            .unwrap()
+            .bounds()
+    };
+    let initial = bounds(&app);
+    let mut stream = iced_test::runtime::task::into_stream(preview).unwrap();
+    while let Some(iced_test::runtime::Action::Output(message)) = stream.next().await {
+        let _ = app.update(message);
+    }
+    let excerpt = app.editor.definitions[0].excerpt.as_ref().unwrap();
+    assert_eq!(excerpt.highlight, 0..3);
+    assert_eq!(bounds(&app), initial);
+    if let Some(folder) = crate::infrastructure::paths::render_dir() {
+        screen(&app)
+            .snapshot(&app.theme())
+            .unwrap()
+            .matches_image(PathBuf::from(folder).join("location-results"))
+            .unwrap();
+    }
 }
 
 fn app() -> App {
@@ -1853,6 +1990,83 @@ fn editor_wheel_step(app: &App) -> f32 {
 }
 
 #[test]
+fn wheel_and_trackpad_leave_a_fully_visible_document_in_place() {
+    use iced::{
+        Event as IcedEvent,
+        mouse::ScrollDelta::{Lines, Pixels},
+        time::Instant,
+        window,
+    };
+
+    for animate_wheel in [false, true] {
+        let mut app = app();
+        let tab = app.preview().id;
+        let _ = app.finish_preview(tab, Ok(Document::plain("const value = 1;\n".repeat(19))));
+        let content = &app.editor_buffer().unwrap().content;
+        let view = crate::ui::editor::view(&app, app.editor_buffer().unwrap(), animate_wheel);
+        let mut ui = scroll_at_editor(&app, view);
+        let cursor = content.cursor();
+
+        ui.simulate([wheel(Pixels { x: 0., y: -4. })]);
+        assert_eq!(
+            editor_scroll_y(&app),
+            0.,
+            "trackpad moved a fully visible file"
+        );
+
+        ui.simulate([wheel(Lines { x: 0., y: -1. })]);
+        let start = Instant::now();
+        for ms in [4, 15, 40, 110] {
+            ui.simulate([IcedEvent::Window(window::Event::RedrawRequested(
+                start + Duration::from_millis(ms),
+            ))]);
+            assert_eq!(
+                editor_scroll_y(&app),
+                0.,
+                "wheel moved a fully visible file"
+            );
+        }
+        assert_eq!(content.cursor(), cursor);
+        assert!(!ui.into_messages().any(|message| matches!(
+            message,
+            Message::Editor(Event::WheelScrolled(_) | Event::ScrollFrame)
+        )));
+    }
+}
+
+#[test]
+fn scroll_stops_at_the_bottom_while_showing_the_first_line_and_clamps_on_resize() {
+    use iced::advanced::{
+        graphics::text::Editor,
+        text::{Editor as _, LineHeight, Wrapping, highlighter::PlainText},
+    };
+
+    let mut editor = Editor::with_text("one\ntwo\nthree");
+    let resize = |editor: &mut Editor, height| {
+        editor.update(
+            iced::Size::new(300., height),
+            iced::Font::MONOSPACE,
+            iced::Pixels(14.),
+            LineHeight::Absolute(iced::Pixels(20.)),
+            Wrapping::None,
+            &mut PlainText,
+        );
+    };
+    resize(&mut editor, 55.);
+    assert!(editor.scroll_by_pixels(3.));
+    assert!(editor.scroll_by_pixels(7.));
+    assert_eq!(editor.buffer().scroll().line, 0);
+    assert_eq!(editor.buffer().scroll().vertical, 5.);
+    assert!(!editor.scroll_by_pixels(4.));
+    assert!(editor.scroll_by_pixels(-2.));
+    assert_eq!(editor.buffer().scroll().vertical, 3.);
+
+    resize(&mut editor, 60.);
+    assert_eq!(editor.buffer().scroll().vertical, 0.);
+    assert!(!editor.can_scroll_vertically(4.));
+}
+
+#[test]
 fn trackpad_scrolls_by_fractional_pixels_and_preserves_the_caret() {
     use iced::mouse::ScrollDelta::Pixels;
 
@@ -1881,10 +2095,40 @@ fn trackpad_scrolls_by_fractional_pixels_and_preserves_the_caret() {
     assert!((editor_scroll_y(&app) - (bottom - 2.5)).abs() < 0.001);
     assert_eq!(content.cursor(), cursor);
     assert!(!app.editor_buffer().unwrap().document.dirty());
-    assert!(ui.into_messages().any(|message| matches!(
+    assert!(!ui.into_messages().any(|message| matches!(
         message,
         Message::Editor(Event::WheelScrolled(target)) if target == app.preview().id
     )));
+}
+
+#[test]
+fn scrolling_cancels_a_delayed_completion() {
+    let mut app = scrollable_editor();
+    let tab = app.preview().id;
+    let _ = app.update_editor(Event::Action(
+        tab,
+        text_editor::Action::Edit(text_editor::Edit::Insert('a')),
+    ));
+    let revision = app.editor.completion_revision;
+    assert!(app.editor.completion_scheduled);
+    let mut ui = scroll_at_editor(&app, app.view());
+    ui.simulate([wheel(iced::mouse::ScrollDelta::Pixels { x: 0., y: -8. })]);
+    let message = ui
+        .into_messages()
+        .find(|message| {
+            matches!(
+                message, Message::Editor(Event::WheelScrolled(id)) if *id == tab
+            )
+        })
+        .unwrap();
+    let _ = app.update(message);
+
+    assert!(!app.editor.completion_scheduled);
+    assert_eq!(
+        app.update_editor(Event::CompleteAfter(tab, revision))
+            .units(),
+        0
+    );
 }
 
 #[test]
@@ -4336,6 +4580,148 @@ fn right_clicking_inline_hints_highlights_their_disable_action_and_updates_setti
             }
             assert!(
                 app.workspace.preferences.type_hints && app.workspace.preferences.parameter_hints
+            );
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "profiles editable TypeScript frames using local fixture files"]
+async fn hinted_typescript_scroll_frames() {
+    use crate::domain::language::inlays::{Hint, Kind};
+    use crate::domain::language::{Diagnostic, Position, Range};
+    use iced::{Event as Input, mouse, widget::Id, window};
+    use iced_test::{
+        core::{clipboard, renderer::Headless},
+        runtime::{UserInterface, user_interface},
+    };
+
+    let project = PathBuf::from(std::env::var_os("QIWE_PROFILE_TYPESCRIPT").unwrap());
+    let backend = std::env::var("IWE_PROFILE_BACKEND").ok();
+    let mut renderer = iced_test::renderer::Renderer::new(
+        crate::ui::theme::font(),
+        16.into(),
+        Some(backend.as_deref().unwrap_or("tiny-skia")),
+    )
+    .await
+    .unwrap();
+    let size = iced::Size::new(1200., 800.);
+
+    let mut files = std::fs::read_dir(project)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "ts"))
+        .collect::<Vec<_>>();
+    files.sort();
+    assert!(
+        !files.is_empty(),
+        "The probe needs at least one TypeScript file"
+    );
+    for path in files {
+        let file = path.file_name().unwrap().to_str().unwrap();
+        let source = std::fs::read_to_string(&path).unwrap();
+        let mut app = app();
+        let _ = app.open_file(PathBuf::from("project").join(file));
+        let tab = app.preview().id;
+        let _ = app.finish_preview(tab, Ok(Document::new(source.clone(), "ts")));
+        let hints = source
+            .lines()
+            .enumerate()
+            .filter_map(|(line, text)| {
+                let byte = text.find('(')? + 1;
+                Some((
+                    line,
+                    vec![Hint {
+                        byte,
+                        kind: Kind::Parameter,
+                        label: "argument:".into(),
+                    }],
+                ))
+            })
+            .collect();
+        let diagnostics = source
+            .lines()
+            .enumerate()
+            .filter_map(|(line, text)| {
+                let end = text.encode_utf16().count() as u32;
+                (end > 140).then(|| Diagnostic {
+                    source: None,
+                    code: None,
+                    severity: Some(2),
+                    message: "Long source line".into(),
+                    range: Range {
+                        start: Position {
+                            line: line as u32,
+                            character: 12,
+                        },
+                        end: Position {
+                            line: line as u32,
+                            character: end,
+                        },
+                    },
+                })
+            })
+            .collect();
+        app.editor.diagnostics = Some(diagnostics::Report {
+            generation: app.generation,
+            tab,
+            text: app.editor_buffer().unwrap().document.text.clone(),
+            diagnostics,
+            tokens: None,
+            hints: Some(Arc::new(hints)),
+            navigation: Default::default(),
+            failed: false,
+            issue: None,
+        });
+        let mut simulator =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        let bounds = simulator
+            .find(Id::from(format!("text-editor-{tab}")))
+            .unwrap()
+            .bounds();
+        drop(simulator);
+        let cursor = mouse::Cursor::Available(bounds.center());
+        let mut cache = user_interface::Cache::default();
+        let mut timings = Vec::new();
+        for frame in 0..84 {
+            let started = std::time::Instant::now();
+            let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+            let delta = if frame < 42 { -62. } else { 62. };
+            let mut messages = Vec::new();
+            ui.update(
+                &[
+                    Input::Window(window::Event::RedrawRequested(iced::time::Instant::now())),
+                    wheel(mouse::ScrollDelta::Pixels { x: 0., y: delta }),
+                ],
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            ui.draw(&mut renderer, &app.theme(), &Default::default(), cursor);
+            let draw = started.elapsed().as_secs_f64() * 1000.;
+            if backend.is_some() {
+                let pixels =
+                    renderer.screenshot(iced::Size::new(2400, 1600), 2., iced::Color::BLACK);
+                assert_eq!(pixels.len(), 2400 * 1600 * 4);
+            }
+            let total = started.elapsed().as_secs_f64() * 1000.;
+            cache = ui.into_cache();
+            for message in messages {
+                let _ = app.update(message);
+            }
+            if frame >= 4 {
+                timings.push([draw, total]);
+            }
+        }
+        for (index, phase) in ["CPU", "total"].iter().enumerate() {
+            let mut values: Vec<_> = timings.iter().map(|timing| timing[index]).collect();
+            values.sort_by(f64::total_cmp);
+            eprintln!(
+                "{file} {phase} ({}): median {:.2} ms, p95 {:.2} ms",
+                renderer.name(),
+                values[values.len() / 2],
+                values[values.len() * 95 / 100],
             );
         }
     }

@@ -4,6 +4,7 @@ use super::{Event, Target, semantic_source::Snapshot};
 use crate::{
     app::{App, Message},
     domain::language::{Position, Range},
+    i18n::Key,
     infrastructure::language_server::usage_previews,
     ui::{code, theme::Tone},
 };
@@ -36,6 +37,7 @@ pub(crate) struct Definition {
 pub(crate) struct Locations {
     pub targets: Vec<Definition>,
     pub usages: Option<String>,
+    drafts: Vec<(PathBuf, Arc<String>)>,
 }
 
 impl Locations {
@@ -43,53 +45,62 @@ impl Locations {
         Self {
             targets,
             usages: None,
+            drafts: Vec::new(),
         }
     }
-    async fn usages(
+    pub(super) fn usages(
         mut targets: Vec<Definition>,
         symbol: String,
-        buffers: Vec<(PathBuf, Arc<String>)>,
+        drafts: Vec<(PathBuf, Arc<String>)>,
+    ) -> Self {
+        targets.sort_by(|a, b| {
+            a.path.cmp(&b.path).then_with(|| {
+                (a.range.start.line, a.range.start.character)
+                    .cmp(&(b.range.start.line, b.range.start.character))
+            })
+        });
+        targets.dedup_by(|a, b| a.path == b.path && a.range.start == b.range.start);
+        Self {
+            targets,
+            usages: Some(symbol),
+            drafts,
+        }
+    }
+
+    async fn excerpts(
+        positions: Vec<(PathBuf, Range)>,
+        drafts: Vec<(PathBuf, Arc<String>)>,
         cancel: CancellationToken,
-    ) -> std::io::Result<Self> {
+    ) -> std::io::Result<Vec<Option<Excerpt>>> {
         tokio::task::spawn_blocking(move || {
             if cancel.is_cancelled() {
                 return Err(std::io::ErrorKind::Interrupted.into());
             }
-            targets.sort_by(|a, b| {
-                a.path.cmp(&b.path).then_with(|| {
-                    (a.range.start.line, a.range.start.character)
-                        .cmp(&(b.range.start.line, b.range.start.character))
-                })
-            });
-            targets.dedup_by(|a, b| a.path == b.path && a.range.start == b.range.start);
-            let positions = targets
+            let languages: Vec<_> = positions
                 .iter()
-                .map(|target| (target.path.clone(), target.range))
+                .map(|(path, _)| code::syntax_for(path))
                 .collect();
             let mut syntax = std::collections::HashMap::new();
-            for (target, excerpt) in targets
-                .iter_mut()
-                .zip(usage_previews::read(positions, buffers, &cancel)?)
-            {
-                if cancel.is_cancelled() {
-                    return Err(std::io::ErrorKind::Interrupted.into());
-                }
-                if let Some(excerpt) = excerpt {
-                    let colors = syntax
-                        .entry((code::syntax_for(&target.path), excerpt.text))
-                        .or_insert_with_key(|(language, text)| {
-                            Arc::new(code::snippets::colored_line(language, text))
-                        });
-                    target.excerpt = Some(Excerpt {
-                        highlight: excerpt.highlight,
-                        colors: Arc::clone(colors),
-                    });
-                }
-            }
-            Ok(Self {
-                targets,
-                usages: Some(symbol),
-            })
+            languages
+                .into_iter()
+                .zip(usage_previews::read(positions, drafts, &cancel)?)
+                .map(|(language, excerpt)| {
+                    if cancel.is_cancelled() {
+                        return Err(std::io::ErrorKind::Interrupted.into());
+                    }
+                    Ok(excerpt.map(|excerpt| {
+                        let colors = syntax.entry((language, excerpt.text)).or_insert_with_key(
+                            |(language, text)| {
+                                Arc::new(code::snippets::colored_line(language, text))
+                            },
+                        );
+                        Excerpt {
+                            highlight: excerpt.highlight,
+                            colors: Arc::clone(colors),
+                        }
+                    }))
+                })
+                .collect()
         })
         .await
         .map_err(std::io::Error::other)?
@@ -144,7 +155,7 @@ impl Location {
 pub(crate) enum Origin {
     Caret(text_editor::Position, u64),
     Hover(u64),
-    Click(u64),
+    Click(text_editor::Position, u64),
     Package(text_editor::Position, u64),
 }
 
@@ -171,7 +182,17 @@ pub(crate) struct Search {
     tab: u64,
     source: Snapshot,
     caret: Option<text_editor::Position>,
+    pub anchor: text_editor::Position,
     pub(super) cancel: CancellationToken,
+}
+
+pub(crate) struct Notice {
+    tab: u64,
+    revision: u64,
+    source: Snapshot,
+    caret: Option<text_editor::Position>,
+    pub anchor: text_editor::Position,
+    pub key: Key,
 }
 
 impl Drop for Search {
@@ -192,6 +213,14 @@ impl App {
     }
 
     pub(in crate::app) fn dismiss_stale_definition_hover(&mut self) {
+        if self.editor.location_notice.as_ref().is_some_and(|notice| {
+            self.navigation != crate::app::Navigation::Files
+                || self.preview().id != notice.tab
+                || !notice.source.matches(self)
+                || notice.source.caret(self) != notice.caret
+        }) {
+            self.editor.location_notice = None;
+        }
         if self.editor.location_search.as_ref().is_some_and(|search| {
             self.navigation != crate::app::Navigation::Files
                 || self.preview().id != search.tab
@@ -212,6 +241,8 @@ impl App {
             self.editor.definition_request = None;
             self.editor.definitions.clear();
             self.editor.usage_symbol = None;
+            self.editor.definition_anchor = None;
+            self.editor.location_previews = None;
         }
         if let Some(hover) = &self.editor.definition_hover
             && (hover.generation != self.generation
@@ -261,7 +292,18 @@ impl App {
                     .iter()
                     .any(|target| target.declares(path, start, name))
                 {
-                    return self.follow_definitions(Locations::definitions(targets.clone()));
+                    let Some((source, _)) = Snapshot::current(self) else {
+                        return Task::none();
+                    };
+                    let anchor = text_editor::Position {
+                        line: symbol.line,
+                        column: symbol.bytes.start,
+                    };
+                    return self.follow_definitions(
+                        Locations::definitions(targets.clone()),
+                        source,
+                        anchor,
+                    );
                 }
             }
         }
@@ -291,7 +333,7 @@ impl App {
             return self.begin_location_search(
                 cursor,
                 Location::Definition,
-                Origin::Click(revision),
+                Origin::Click(cursor, revision),
             );
         }
         let cancel = tokio_util::sync::CancellationToken::new();
@@ -345,12 +387,16 @@ impl App {
         self.editor.definition_request = Some((tab, revision));
         self.editor.definitions.clear();
         self.editor.usage_symbol = None;
+        self.editor.definition_anchor = None;
+        self.editor.location_notice = None;
+        self.editor.location_previews = None;
         self.editor.location_search = Some(Search {
             tab,
             revision,
             session: self.editor.session_revision,
             source,
             caret: matches!(origin, Origin::Caret(..)).then_some(cursor),
+            anchor: cursor,
             cancel: cancel.clone(),
         });
         self.request_locations_at(cursor, location, origin, cancel)
@@ -487,10 +533,10 @@ impl App {
                     targets.retain(|target| !is_declaration(target));
                 }
                 drop(service);
-                tokio::select! {
+                let mut targets = tokio::select! {
                     ()=cancel.cancelled()=>return Err(std::io::ErrorKind::Interrupted.into()),
-                    ()=prepare_paths(&mut targets, &root, !matches!(origin, Origin::Caret(..)))=>{}
-                }
+                    paths=prepare_paths(targets, root, !matches!(origin, Origin::Caret(..)), cancel.clone())=>paths?,
+                };
                 if matches!(origin, Origin::Package(..)) {
                     for target in &mut targets {
                         if let Ok(path) = tokio::fs::canonicalize(&target.path).await {
@@ -500,7 +546,7 @@ impl App {
                 }
                 if on_declaration || matches!(location, Location::References) {
                     let symbol = token.map(|(name, _)| name).unwrap_or_default();
-                    Locations::usages(targets, symbol, drafts, cancel.clone()).await
+                    Ok(Locations::usages(targets, symbol, drafts))
                 } else {
                     Ok(Locations::definitions(targets))
                 }
@@ -534,7 +580,7 @@ impl App {
         if generation != self.generation || self.preview().id != tab || !source.matches(self) {
             return Task::none();
         }
-        if let Origin::Click(revision) | Origin::Caret(_, revision) = origin
+        if let Origin::Click(_, revision) | Origin::Caret(_, revision) = origin
             && self
                 .editor
                 .location_search
@@ -559,10 +605,12 @@ impl App {
                         Some(definitions.map(|found| found.targets).unwrap_or_default());
                 }
             }
-            Origin::Click(revision) if self.editor.definition_request == Some((tab, revision)) => {
+            Origin::Click(anchor, revision)
+                if self.editor.definition_request == Some((tab, revision)) =>
+            {
                 self.editor.definition_request = None;
                 if let Ok(found) = definitions {
-                    return self.follow_definitions(found);
+                    return self.follow_definitions(found, source, anchor);
                 }
             }
             Origin::Caret(cursor, revision)
@@ -571,7 +619,7 @@ impl App {
             {
                 match definitions {
                     Err(key) => self.notifications.error(key, None),
-                    Ok(found) => return self.follow_definitions(found),
+                    Ok(found) => return self.follow_definitions(found, source, cursor),
                 }
             }
             _ => {}
@@ -579,10 +627,20 @@ impl App {
         Task::none()
     }
 
-    fn follow_definitions(&mut self, found: Locations) -> Task<Message> {
+    fn follow_definitions(
+        &mut self,
+        found: Locations,
+        source: Snapshot,
+        anchor: text_editor::Position,
+    ) -> Task<Message> {
         self.editor.definition_hover = None;
-        self.editor.definition_request = Some((self.preview().id, self.editor.definition_revision));
+        self.editor.location_notice = None;
+        self.editor.location_previews = None;
+        let tab = self.preview().id;
+        let revision = self.editor.definition_revision;
+        self.editor.definition_request = Some((tab, revision));
         self.editor.definition_selected = 0;
+        self.editor.definition_anchor = Some(anchor);
         self.editor.usage_symbol = found.usages;
         self.editor.definitions = found.targets;
         if self.editor.definitions.is_empty() {
@@ -591,11 +649,69 @@ impl App {
             } else {
                 crate::i18n::Key::EditorNoLocations
             };
-            self.notifications.success(key, None);
+            self.editor.location_notice = Some(Notice {
+                tab,
+                revision,
+                caret: source.caret(self),
+                source,
+                anchor,
+                key,
+            });
+            return Task::perform(
+                async { tokio::time::sleep(std::time::Duration::from_millis(2400)).await },
+                move |()| Message::Editor(Event::ClearLocationNotice(revision)),
+            );
         } else if self.editor.definitions.len() == 1 && self.editor.usage_symbol.is_none() {
             return self.open_definition(0);
         }
-        Task::none()
+        if self.editor.usage_symbol.is_none() {
+            return Task::none();
+        }
+        let positions = self
+            .editor
+            .definitions
+            .iter()
+            .map(|target| (target.path.clone(), target.range))
+            .collect();
+        let cancel = CancellationToken::new();
+        self.editor.location_previews = Some(cancel.clone().drop_guard());
+        Task::perform(
+            Locations::excerpts(positions, found.drafts, cancel),
+            move |result| {
+                Message::Editor(Event::LocationPreviews(tab, revision, source, result.ok()))
+            },
+        )
+    }
+
+    pub(super) fn clear_location_notice(&mut self, revision: u64) {
+        if self
+            .editor
+            .location_notice
+            .as_ref()
+            .is_some_and(|notice| notice.revision == revision)
+        {
+            self.editor.location_notice = None;
+        }
+    }
+
+    pub(super) fn receive_location_previews(
+        &mut self,
+        tab: u64,
+        revision: u64,
+        source: Snapshot,
+        excerpts: Option<Vec<Option<Excerpt>>>,
+    ) {
+        if self.preview().id != tab || self.editor.definition_request != Some((tab, revision)) {
+            return;
+        }
+        self.editor.location_previews = None;
+        if let Some(excerpts) = excerpts
+            && source.matches(self)
+        {
+            for (definition, excerpt) in self.editor.definitions.iter_mut().zip(excerpts) {
+                definition.excerpt = excerpt;
+            }
+        }
     }
 
     pub(super) fn open_definition(&mut self, index: usize) -> Task<Message> {
@@ -603,48 +719,64 @@ impl App {
             return Task::none();
         };
         self.editor.definitions.clear();
+        self.editor.definition_request = None;
+        self.editor.location_previews = None;
         self.jump_to_definition(target)
     }
 }
 
 /// Open a linked dependency from its real directory when it lives outside the project.
-async fn prepare_paths(targets: &mut Vec<Definition>, root: &std::path::Path, existing_only: bool) {
-    use std::collections::HashMap;
-
-    let root = tokio::fs::canonicalize(root).await.ok();
-    let mut files = HashMap::new();
-    for target in targets.iter() {
-        if files.contains_key(&target.path) {
-            continue;
-        }
-        let resolved = tokio::fs::canonicalize(&target.path).await.ok();
-        let resolved = if existing_only {
-            if let Some(path) = resolved
-                && tokio::fs::metadata(&path)
-                    .await
-                    .is_ok_and(|metadata| metadata.is_file())
-            {
-                Some(path)
-            } else {
-                None
-            }
-        } else {
-            resolved
-        };
-        files.insert(target.path.clone(), resolved);
+async fn prepare_paths(
+    mut targets: Vec<Definition>,
+    root: PathBuf,
+    existing_only: bool,
+    cancel: CancellationToken,
+) -> std::io::Result<Vec<Definition>> {
+    if targets.is_empty() {
+        return Ok(targets);
     }
-    targets.retain_mut(|target| {
-        let Some(resolved) = files.get(&target.path).and_then(Option::as_ref) else {
-            return !existing_only;
-        };
-        if root
-            .as_ref()
-            .is_some_and(|root| !resolved.starts_with(root))
-        {
-            target.path.clone_from(resolved);
+    tokio::task::spawn_blocking(move || {
+        use std::collections::HashMap;
+
+        let root = root.canonicalize().ok();
+        let mut files = HashMap::new();
+        for target in targets.iter() {
+            if cancel.is_cancelled() {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            if files.contains_key(&target.path) {
+                continue;
+            }
+            let resolved = target.path.canonicalize().ok();
+            let resolved = if existing_only {
+                if let Some(path) = resolved
+                    && path.is_file()
+                {
+                    Some(path)
+                } else {
+                    None
+                }
+            } else {
+                resolved
+            };
+            files.insert(target.path.clone(), resolved);
         }
-        true
-    });
+        targets.retain_mut(|target| {
+            let Some(resolved) = files.get(&target.path).and_then(Option::as_ref) else {
+                return !existing_only;
+            };
+            if root
+                .as_ref()
+                .is_some_and(|root| !resolved.starts_with(root))
+            {
+                target.path.clone_from(resolved);
+            }
+            true
+        });
+        Ok(targets)
+    })
+    .await
+    .map_err(std::io::Error::other)?
 }
 
 fn parse(value: Value, root: &std::path::Path) -> Vec<Definition> {

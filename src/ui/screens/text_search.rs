@@ -5,22 +5,26 @@ use crate::ui::theme::iced;
 use crate::{
     app::{
         App, Message,
-        text_search::{Event, Search},
+        text_search::{Event, Search, SearchPane},
     },
     i18n::Key,
     ui::{code, context_menu, ellipsis, floating, icons, modal, theme},
 };
 use iced::{
-    Element, Length, Size,
-    widget::{Row, button, column, container, rich_text, row, scrollable, space, stack, text},
+    Element, Length, Rectangle, Size, Task, Vector,
+    advanced::widget::{self, Id, Operation, operation::Scrollable},
+    widget::{
+        Row, button, column, container, pane_grid, rich_text, row, rule, scrollable, space, stack,
+        text,
+    },
 };
 use std::path::Path;
 
 pub(crate) const RESULTS_ID: &str = "project-search-results";
 pub(crate) const RESULT_HEIGHT: f32 = 27.;
 pub(crate) const PREVIEW_ID: &str = "project-search-preview";
-pub(crate) const PREVIEW_LINE_HEIGHT: f32 = 19.;
-pub(crate) const PREVIEW_VISIBLE_ROWS: usize = 5;
+const PREVIEW_LINE_HEIGHT: f32 = 19.;
+const PREVIEW_LINE_INSET: f32 = 5.;
 fn message(event: Event) -> Message {
     Message::TextSearch(event)
 }
@@ -203,6 +207,7 @@ pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
                     false,
                     heading,
                     controls(app, search, false),
+                    false,
                 )),
                 move |event| key(event, false, app),
             )
@@ -289,12 +294,14 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
     .spacing(8)
     .align_y(iced::Alignment::Center);
 
+    let has_results = !search.busy && search.error.is_none() && !search.results.hits.is_empty();
     let mut body = column![controls(app, search, true), filters].spacing(8);
     if !search.busy && search.error.is_none() {
-        if !search.results.hits.is_empty() {
-            body = body.push(results(app, search));
+        if has_results {
             if let Some(preview) = &search.preview {
-                body = body.push(preview_view(app, preview, &search.root));
+                body = body.push(search_panes(app, search, preview));
+            } else {
+                body = body.push(results(app, search));
             }
             let mut actions = modal::actions();
             if !app.text_search.pinned {
@@ -337,7 +344,7 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
         .style(theme::panel)
         .into()
     } else {
-        search_window(app, true, heading, body.into())
+        search_window(app, true, heading, body.into(), has_results)
     }
 }
 
@@ -346,6 +353,7 @@ fn search_window<'a>(
     project: bool,
     heading: Row<'a, Message>,
     body: Element<'a, Message>,
+    fill_body: bool,
 ) -> Element<'a, Message> {
     use floating::{Anchor, Bounds};
     let (placement, bounds, id) = if project {
@@ -353,7 +361,8 @@ fn search_window<'a>(
             app.text_search.project_window,
             Bounds {
                 width: 920.,
-                minimum: Size::new(440., 138.),
+                height: fill_body.then_some(440.),
+                minimum: Size::new(440., if fill_body { 340. } else { 138. }),
                 anchor: Anchor::Center {
                     top: theme::SEARCH_OVERLAY_TOP_INSET,
                 },
@@ -365,6 +374,7 @@ fn search_window<'a>(
             app.text_search.file_window,
             Bounds {
                 width: 620.,
+                height: None,
                 minimum: Size::new(400., 90.),
                 anchor: Anchor::Right { top: 60. },
             },
@@ -380,7 +390,14 @@ fn search_window<'a>(
             false,
         ))
         .height(26.);
-    let body = scrollable(body).width(Length::Fill).style(theme::scroll);
+    let body: Element<'_, Message> = if fill_body {
+        body
+    } else {
+        scrollable(body)
+            .width(Length::Fill)
+            .style(theme::scroll)
+            .into()
+    };
     let content = container(column![heading, body].width(Length::Fill).spacing(8))
         .id(id)
         .padding(12)
@@ -395,6 +412,37 @@ fn refresh_button(app: &App) -> Element<'_, Message> {
     theme::text_button(app.i18n.text(Key::FindRefresh))
         .on_press(message(Event::Refresh))
         .into()
+}
+
+fn search_panes<'a>(
+    app: &'a App,
+    search: &'a Search,
+    preview: &'a source::Preview,
+) -> Element<'a, Message> {
+    pane_grid(&app.text_search.panes.0, |_, pane, _| {
+        let content: Element<'_, Message> = match pane {
+            SearchPane::Results => column![
+                results(app, search),
+                container(
+                    container(rule::horizontal(2).style(|theme| rule::Style {
+                        color: theme::FAINT.resolve(theme),
+                        ..rule::default(theme.native())
+                    }))
+                    .width(32),
+                )
+                .center_x(Length::Fill)
+                .id("project-search-divider"),
+            ]
+            .into(),
+            SearchPane::Preview => preview_view(app, preview, &search.root),
+        };
+        pane_grid::Content::new(content)
+    })
+    .spacing(6)
+    .min_size(88)
+    .on_resize(8, |event| message(Event::ResizePanes(event)))
+    .style(theme::panes)
+    .into()
 }
 
 fn results<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
@@ -428,11 +476,15 @@ fn results<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
             .style(theme::search_result(index == search.selected))
             .into()
         });
-    container(scrollable(column(rows)).id(RESULTS_ID).style(theme::scroll))
-        .width(Length::Fill)
-        .max_height(RESULT_HEIGHT * 6.)
-        .style(theme::search_panel)
-        .into()
+    container(
+        scrollable(column(rows))
+            .id(RESULTS_ID)
+            .height(Length::Fill)
+            .style(theme::scroll),
+    )
+    .width(Length::Fill)
+    .style(theme::search_panel)
+    .into()
 }
 
 fn preview_view<'a>(
@@ -480,10 +532,10 @@ fn preview_view<'a>(
             color: theme::LINE.resolve(theme),
             ..iced::widget::rule::default(theme.native())
         }),
-        scrollable(container(source).padding([5, 8]))
+        scrollable(container(source).padding([PREVIEW_LINE_INSET, 8.]))
             .id(PREVIEW_ID)
             .width(Length::Fill)
-            .height(PREVIEW_LINE_HEIGHT * PREVIEW_VISIBLE_ROWS as f32 + 10.)
+            .height(Length::Fill)
             .direction(scrollable::Direction::Both {
                 horizontal: scrollable::Scrollbar::default(),
                 vertical: scrollable::Scrollbar::default(),
@@ -493,6 +545,49 @@ fn preview_view<'a>(
     .width(Length::Fill)
     .style(theme::search_preview)
     .into()
+}
+
+pub(crate) fn reveal_preview_match(
+    preview: &source::Preview,
+    reset_horizontal: bool,
+) -> Task<Message> {
+    let line = preview.selected_line.saturating_sub(preview.first_line);
+    widget::operate(RevealPreview {
+        target: PREVIEW_ID.into(),
+        line_center: PREVIEW_LINE_INSET + (line as f32 + 0.5) * PREVIEW_LINE_HEIGHT,
+        reset_horizontal,
+    })
+}
+
+struct RevealPreview {
+    target: Id,
+    line_center: f32,
+    reset_horizontal: bool,
+}
+
+impl Operation<Message> for RevealPreview {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Message>)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        _: Vector,
+        state: &mut dyn Scrollable,
+    ) {
+        if id == Some(&self.target) {
+            state.scroll_to(widget::operation::scrollable::AbsoluteOffset {
+                x: self.reset_horizontal.then_some(0.),
+                y: Some(
+                    (self.line_center - bounds.height / 2.)
+                        .clamp(0., (content.height - bounds.height).max(0.)),
+                ),
+            });
+        }
+    }
 }
 
 fn location(root: &Path, path: &Path, line: usize) -> String {

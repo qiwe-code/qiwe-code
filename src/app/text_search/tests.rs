@@ -346,3 +346,98 @@ fn preview_stays_in_place_when_a_different_result_loads() {
         paths[1],
     );
 }
+
+#[test]
+fn project_search_corner_and_divider_resize_the_results_and_preview() {
+    use crate::{
+        infrastructure::text_search::Hit,
+        ui::screens::text_search::{PREVIEW_ID, RESULTS_ID},
+    };
+    use iced::{Event as Input, Point, Rectangle, Vector, mouse, widget::Id};
+
+    let mut app = editor_app(Language::English);
+    let _ = app.update_text_search(Event::Open(true));
+    let path = PathBuf::from("project/first.rs");
+    let pattern = text_search::compile("word", &Options::default()).unwrap();
+    let source = "let word = 1;\n".repeat(36);
+    let mut excerpt = Excerpt::new(0);
+    source.lines().for_each(|line| excerpt.push(line));
+    let search = app.text_search.project.as_mut().unwrap();
+    search.query = "word".into();
+    search.results.hits = text_search::matches(&source, &pattern, 36)
+        .into_iter()
+        .map(|found| Hit {
+            path: path.clone(),
+            found,
+        })
+        .collect();
+    search.prepare_results();
+    search.preview = Some(Arc::new(source::Preview::new(path, 9, excerpt, &pattern)));
+
+    let mut bounds = [Rectangle::default(); 4];
+    for step in 0..4 {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+        let [window, results, preview, divider] = [
+            "project-search-window",
+            RESULTS_ID,
+            PREVIEW_ID,
+            "project-search-divider",
+        ]
+        .map(|id| ui.find(Id::new(id)).unwrap().visible_bounds().unwrap());
+        if step == 1 {
+            assert!(window.width > bounds[0].width && window.height > bounds[0].height);
+            assert!(results.width > bounds[1].width && results.height > bounds[1].height);
+            assert!(preview.width > bounds[2].width && preview.height > bounds[2].height);
+        }
+        if step == 2 {
+            assert_eq!(window, bounds[0]);
+            assert!(results.height > bounds[1].height + 60.);
+            assert!(preview.height < bounds[2].height - 60.);
+            assert!(divider.y > bounds[3].y + 60.);
+        }
+        if let Some(output) = crate::infrastructure::paths::render_dir() {
+            ui.snapshot(&app.theme())
+                .unwrap()
+                .matches_image(PathBuf::from(output).join(format!("search-resize-{step}")))
+                .unwrap();
+        }
+        if step == 3 {
+            assert_eq!(window, bounds[0]);
+            assert!(results.height < bounds[1].height - 90.);
+            assert!(preview.height > bounds[2].height + 90.);
+            break;
+        }
+        bounds = [window, results, preview, divider];
+        let (start, delta) = if step == 0 {
+            (
+                Point::new(window.x + window.width - 5., window.y + window.height - 5.),
+                Vector::new(90., 180.),
+            )
+        } else {
+            (
+                divider.center(),
+                Vector::new(0., if step == 1 { 70. } else { -110. }),
+            )
+        };
+        ui.point_at(start);
+        ui.simulate([Input::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        let end = start + delta;
+        ui.point_at(end);
+        ui.simulate([
+            Input::Mouse(mouse::Event::CursorMoved { position: end }),
+            Input::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(messages.iter().any(|message| match message {
+            Message::TextSearch(Event::Place(true, _)) => step == 0,
+            Message::TextSearch(Event::ResizePanes(_)) => step > 0,
+            _ => false,
+        }));
+        for message in messages {
+            let _ = app.update(message);
+        }
+    }
+}

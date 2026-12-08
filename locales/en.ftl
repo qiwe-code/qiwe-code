@@ -124,13 +124,14 @@ editor-usage-locations = { $count ->
     [one] { $count } usage
    *[other] { $count } usages
 }
-editor-no-usages = No usages found.
+editor-locations = Locations
+editor-no-usages = No usages found
 editor-rename-local = Rename symbol
 editor-rename-preview = Files and replacements
 editor-new-name = New name
 editor-language-unavailable = The language service cannot perform this action.
 editor-analysis-pending = Project analysis is still running. Try again shortly.
-editor-no-locations = No locations found.
+editor-no-locations = No matches
 editor-rename-scope = The editor cannot change one or more files in this rename.
 editor-rename-pending = Project analysis is still updating. Try Rename again shortly.
 editor-rename-failed = The language service could not rename this symbol.

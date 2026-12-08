@@ -101,14 +101,18 @@ pub(crate) struct State {
     diagnostics_busy: bool,
     pub definitions: Vec<definition::Definition>,
     pub usage_symbol: Option<String>,
+    pub definition_anchor: Option<text_editor::Position>,
     definition_hover: Option<definition::Hover>,
     definition_revision: u64,
     definition_request: Option<(u64, u64)>,
     pub location_search: Option<definition::Search>,
+    pub location_notice: Option<definition::Notice>,
+    location_previews: Option<tokio_util::sync::DropGuard>,
     definition_target: Option<navigation_history::Pending>,
     history: navigation_history::History,
     pub definition_selected: usize,
     completion_revision: u64,
+    completion_scheduled: bool,
     completion_cancel: Option<tokio_util::sync::CancellationToken>,
     pub suggestions: Option<completion::Suggestions>,
     pub(in crate::app) packs: Arc<Vec<crate::infrastructure::language_server::routing::Installed>>,
@@ -129,6 +133,7 @@ pub(crate) struct State {
 impl State {
     fn invalidate_completion(&mut self) {
         self.completion_revision += 1;
+        self.completion_scheduled = false;
         if let Some(request) = self.completion_cancel.take() {
             request.cancel();
         }
@@ -166,6 +171,13 @@ pub(crate) enum Event {
         Result<Vec<crate::infrastructure::language_server::routing::Installed>, Key>,
     ),
     DismissDefinitions,
+    ClearLocationNotice(u64),
+    LocationPreviews(
+        u64,
+        u64,
+        semantic_source::Snapshot,
+        Option<Vec<Option<definition::Excerpt>>>,
+    ),
     OpenProblem(u64, Arc<String>, crate::domain::language::Diagnostic),
     RefreshDiagnostics,
     Diagnostics(diagnostics::Report),
@@ -207,7 +219,20 @@ pub(crate) enum Event {
 }
 
 impl App {
+    pub(crate) fn scroll_needs_popup_dismissal(&self, id: u64) -> bool {
+        self.editor.completion_scheduled
+            || self.editor.completion_cancel.is_some()
+            || self.editor.suggestions.is_some()
+            || self.editor.location_notice.is_some()
+            || self
+                .editor
+                .documentation
+                .as_ref()
+                .is_some_and(|request| !request.follows_caret(id))
+    }
+
     fn dismiss_editor_popups_for_input(&mut self, id: u64) {
+        self.editor.location_notice = None;
         if !self
             .editor
             .documentation
@@ -694,6 +719,14 @@ impl App {
                 self.editor.location_search = None;
                 self.editor.definition_request = None;
                 self.editor.definitions.clear();
+                self.editor.usage_symbol = None;
+                self.editor.definition_anchor = None;
+                self.editor.location_notice = None;
+                self.editor.location_previews = None;
+            }
+            Event::ClearLocationNotice(revision) => self.clear_location_notice(revision),
+            Event::LocationPreviews(tab, revision, source, excerpts) => {
+                self.receive_location_previews(tab, revision, source, excerpts)
             }
             Event::OpenProblem(tab, text, diagnostic) => {
                 return self.open_file_problem(tab, &text, &diagnostic);

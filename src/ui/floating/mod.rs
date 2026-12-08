@@ -30,6 +30,7 @@ pub(crate) enum Anchor {
 #[derive(Clone, Copy)]
 pub(crate) struct Bounds {
     pub width: f32,
+    pub height: Option<f32>,
     pub minimum: Size,
     pub anchor: Anchor,
 }
@@ -209,7 +210,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Panel<'_, Message> {
         let height = self
             .placement
             .size
-            .map(|size| size.height.clamp(minimum, area.height));
+            .map(|size| size.height)
+            .or(self.bounds.height)
+            .map(|height| height.clamp(minimum, area.height));
         let limits = layout::Limits::new(
             Size::new(width, height.unwrap_or(minimum)),
             Size::new(width, height.unwrap_or(area.height)),

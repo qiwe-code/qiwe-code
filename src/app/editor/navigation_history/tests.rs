@@ -1715,6 +1715,7 @@ async fn finish_reads(app: &mut App, first: Task<Message>) {
                         | Message::EditorFileRead(..)
                         | Message::Editor(
                             Event::DefinitionPage(..)
+                                | Event::LocationPreviews(..)
                                 | Event::SessionResult(..)
                                 | Event::Documentation(..)
                                 | Event::Tests(..)
@@ -2315,8 +2316,14 @@ async fn definition_shortcut_on_declaration_lists_import_jsx_and_reexport() {
     point(&mut app, "class Unused", 8);
     shortcut(&mut app, false).await;
     assert!(app.editor.definitions.is_empty());
+    assert!(
+        app.notifications
+            .items
+            .iter()
+            .all(|item| item.message != Key::EditorNoUsages)
+    );
     assert_eq!(
-        app.notifications.items.back().unwrap().message,
+        app.editor.location_notice.as_ref().unwrap().key,
         Key::EditorNoUsages
     );
 }

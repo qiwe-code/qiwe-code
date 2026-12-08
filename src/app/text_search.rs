@@ -6,15 +6,12 @@ use crate::{
     infrastructure::text_search::{Request, Results},
     ui::{
         floating::Placement,
-        screens::text_search::{
-            PREVIEW_ID, PREVIEW_LINE_HEIGHT, PREVIEW_VISIBLE_ROWS, RESULT_HEIGHT, RESULTS_ID,
-            source,
-        },
+        screens::text_search::{RESULT_HEIGHT, RESULTS_ID, reveal_preview_match, source},
     },
 };
 use iced::{
     Task,
-    widget::{operation, text_editor},
+    widget::{operation, pane_grid, text_editor},
 };
 use std::{ops::Range, path::PathBuf, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
@@ -27,11 +24,32 @@ pub(crate) struct State {
     pub pinned: bool,
     pub file_window: Placement,
     pub project_window: Placement,
+    pub panes: SearchPanes,
     last_click: Option<(usize, std::time::Instant)>,
     serial: u64,
     replacement_request: u64,
     cancelled: CancellationToken,
     preview_cancelled: CancellationToken,
+}
+
+pub(crate) enum SearchPane {
+    Results,
+    Preview,
+}
+
+pub(crate) struct SearchPanes(pub pane_grid::State<SearchPane>);
+
+impl Default for SearchPanes {
+    fn default() -> Self {
+        Self(pane_grid::State::with_configuration(
+            pane_grid::Configuration::Split {
+                axis: pane_grid::Axis::Horizontal,
+                ratio: 0.5,
+                a: Box::new(pane_grid::Configuration::Pane(SearchPane::Results)),
+                b: Box::new(pane_grid::Configuration::Pane(SearchPane::Preview)),
+            },
+        ))
+    }
 }
 #[derive(Clone)]
 pub(crate) struct Search {
@@ -109,6 +127,7 @@ pub(crate) enum Event {
     ),
     Open(bool),
     Place(bool, Placement),
+    ResizePanes(pane_grid::ResizeEvent),
     Query(bool, String),
     Replacement(String),
     ToggleReplace,
@@ -142,8 +161,18 @@ impl App {
     }
     pub(super) fn update_text_search(&mut self, event: Event) -> Task<Message> {
         match event {
-            Event::Place(true, placement) => self.text_search.project_window = placement,
+            Event::Place(true, placement) => {
+                let resized = placement.size != self.text_search.project_window.size;
+                self.text_search.project_window = placement;
+                if resized {
+                    return self.reveal_search_preview();
+                }
+            }
             Event::Place(false, placement) => self.text_search.file_window = placement,
+            Event::ResizePanes(event) => {
+                self.text_search.panes.0.resize(event.split, event.ratio);
+                return self.reveal_search_preview();
+            }
             Event::Preview(serial, index, cancelled, value)
                 if serial == self.text_search.serial && !cancelled.is_cancelled() =>
             {
@@ -155,7 +184,7 @@ impl App {
                 {
                     search.preview = value;
                     if let Some(preview) = &search.preview {
-                        return scroll_to_preview_match(preview);
+                        return reveal_preview_match(preview, true);
                     }
                 }
             }
@@ -779,20 +808,13 @@ impl App {
         }
         Task::none()
     }
-}
-
-fn scroll_to_preview_match(preview: &source::Preview) -> Task<Message> {
-    let offset = preview
-        .selected_line
-        .saturating_sub(preview.first_line + PREVIEW_VISIBLE_ROWS / 2)
-        .min(preview.line_count.saturating_sub(PREVIEW_VISIBLE_ROWS));
-    operation::scroll_to(
-        PREVIEW_ID,
-        operation::AbsoluteOffset {
-            x: 0.,
-            y: offset as f32 * PREVIEW_LINE_HEIGHT,
-        },
-    )
+    fn reveal_search_preview(&self) -> Task<Message> {
+        self.text_search
+            .project
+            .as_ref()
+            .and_then(|search| search.preview.as_deref())
+            .map_or_else(Task::none, |preview| reveal_preview_match(preview, false))
+    }
 }
 
 impl State {

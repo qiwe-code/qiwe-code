@@ -341,10 +341,11 @@ regular file viewer for other formats.
 ## Editor context menu
 
 Press Command+B on macOS or Ctrl+B on Windows and Linux to follow a symbol to its definition. Repeat
-the command on its declaration to list the usages reported by its language service. Each usage shows
-the file, line and colored source. A bold highlight marks the referenced symbol. Open drafts supply
-the current line text. Use the arrow keys and Enter to open a usage. **Find usages** also opens this
-list from a reference.
+the command on its declaration to list the usages reported by its language service. The list shows
+file locations first and adds colored source as previews finish. A bold highlight marks the
+referenced symbol. Open drafts supply the current line text. Use the arrow keys and Enter to open a
+usage. **Find usages** also opens this list from a reference. A short message appears by the caret
+when the search finds no matches.
 
 Use Command+[ and Command+] on macOS to move backward and forward through definition jumps. Use
 Control+[ and Control+] on Windows and Linux. Both shortcuts can change in Settings. Arrow keys

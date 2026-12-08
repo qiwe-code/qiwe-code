@@ -2008,19 +2008,28 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
                 text(app.i18n.text(Key::CloseTab)).size(12),
                 tooltip::Position::Bottom,
             );
+            let content = column![
+                row![select, close, space().width(theme::FILE_TAB_END_GAP)]
+                    .align_y(Alignment::Center),
+                container(space())
+                    .height(2)
+                    .width(Length::Fill)
+                    .style(theme::tab_indicator(active)),
+            ];
+            let content: Element<'_, Message> = if preview.temporary {
+                mouse_area(content)
+                    .on_press(Message::SelectTab(preview.id))
+                    .on_double_click(Message::KeepPreviewTab(preview.id))
+                    .into()
+            } else {
+                content.into()
+            };
             mouse_area(
-                button(column![
-                    row![select, close, space().width(theme::FILE_TAB_END_GAP)]
-                        .align_y(Alignment::Center),
-                    container(space())
-                        .height(2)
-                        .width(Length::Fill)
-                        .style(theme::tab_indicator(active)),
-                ])
-                .width(width)
-                .padding(0)
-                .on_press(Message::SelectTab(preview.id))
-                .style(theme::file_tab(active)),
+                button(content)
+                    .width(width)
+                    .padding(0)
+                    .on_press(Message::SelectTab(preview.id))
+                    .style(theme::file_tab(active)),
             )
             .on_middle_press(Message::CloseTab(preview.id))
             .into()

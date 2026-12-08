@@ -6,6 +6,7 @@ commit `3997291f318a8bc06fa522f5579836fb3feb94df` is available in <https://githu
 The bundled Fira Sans font carries its [SIL Open Font License](fonts/FiraSans-OFL.txt).
 
 The editor exposes vertical scrolling in logical pixels and lays out the new viewport immediately.
-Its highlighter includes the last partially visible row after a fractional scroll. It measures
-horizontal overflow from laid-out rows and clamps the horizontal viewport offset. The rendering
-bounds, mouse hit tests, selections, and the caret use that offset.
+Its highlighter includes the last partially visible row after a fractional scroll. The viewport
+stays within the document even when the first source line is still visible. It measures horizontal
+overflow from laid-out rows and clamps the horizontal viewport offset. The rendering bounds, mouse
+hit tests, selections, and the caret use that offset.

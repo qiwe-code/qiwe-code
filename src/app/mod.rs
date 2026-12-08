@@ -545,6 +545,7 @@ pub(crate) enum Message {
     CommitIdCopied(u64, String),
     ClearCopiedCommit(u64),
     SelectTab(u64),
+    KeepPreviewTab(u64),
     CloseTab(u64),
     CloseActiveTab,
     ReopenClosedTab,
@@ -889,6 +890,7 @@ impl App {
                     | Message::SelectCommit(_)
                     | Message::CopyCommitId(_)
                     | Message::SelectTab(_)
+                    | Message::KeepPreviewTab(_)
                     | Message::CloseTab(_)
                     | Message::CloseActiveTab
                     | Message::ReopenClosedTab
@@ -2387,6 +2389,7 @@ impl App {
                 self.text_search.project = None;
                 return self.select_tab(id);
             }
+            Message::KeepPreviewTab(id) => return self.keep_preview_tab(id),
             Message::CloseTab(id) => return self.close_tab(id),
             Message::ToggleUnchanged(id) => return self.toggle_unchanged(id),
             Message::ToggleDiffView(id) => return self.toggle_diff_view(id),

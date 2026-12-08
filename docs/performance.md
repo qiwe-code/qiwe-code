@@ -253,3 +253,42 @@ sessions. The runs varied the file order. Reopening replaced the previous tempor
 
 An earlier baseline waited for full syntax highlighting. First text took 759 ms for Makefile and
 2,144 ms for README.md in that build. All measurements exclude application startup.
+
+### Editable TypeScript with inline hints
+
+Each hint splits a source row into visible text fragments. The editor clips text fragments inside a
+shared render layer. It draws annotations separately and reuses color marker positions across
+fragments. Scroll events update the viewport directly when no editor popup requires dismissal.
+
+Two paired macOS debug runs used the wgpu renderer and synthetic parameter hints. Each run measured
+40 frames in a 1200 × 800 viewport after four warm-up frames. The second fixture starts at line 103
+of the module to include calls with hints.
+
+| Fixture                 | CPU median before | CPU median after | CPU p95 before | CPU p95 after |
+| ----------------------- | ----------------: | ---------------: | -------------: | ------------: |
+| `application-config.ts` |      4.08–4.10 ms |     2.75–3.11 ms |  9.92–10.05 ms |  5.22–5.36 ms |
+| `application.module.ts` |    10.96–11.16 ms |     3.07–3.16 ms | 20.38–28.64 ms |  4.37–4.84 ms |
+
+CPU time covers interface construction, input handling, and drawing setup. The probe reports GPU
+rendering and screenshot readback in its separate total. These measurements cover two local inputs
+with synthetic hints. Native frame timing varies with the machine and active language server.
+
+To run the probe, place the TypeScript fixtures in one directory:
+
+```sh
+QIWE_PROFILE_TYPESCRIPT=/path/to/fixtures IWE_PROFILE_BACKEND=wgpu cargo test --locked hinted_typescript_scroll_frames -- --ignored --nocapture --test-threads=1
+```
+
+### Inline hints and diagnostic underlines
+
+Diagnostic underlines previously drew the entire visible overlay for every fragment around an inline
+hint. The editor now maps each diagnostic range to its visible source fragments and draws one
+overlay per frame. Hover cards use the mapped ranges and the full editor pane.
+
+One paired macOS debug run measured 80 frames per file on wgpu with a 1200 × 800 viewport. The probe
+used synthetic hints and warnings on long lines. The total includes screenshot readback.
+
+| Fixture                 | CPU median before | CPU median after | CPU p95 before | CPU p95 after | Total p95 before | Total p95 after |
+| ----------------------- | ----------------: | ---------------: | -------------: | ------------: | ---------------: | --------------: |
+| `application-config.ts` |           2.86 ms |          2.86 ms |        4.34 ms |       4.26 ms |         19.52 ms |        21.42 ms |
+| `scoring-2027.ts`       |          12.90 ms |          3.27 ms |       19.69 ms |       5.22 ms |         47.57 ms |        22.50 ms |

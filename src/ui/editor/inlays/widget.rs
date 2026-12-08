@@ -22,12 +22,26 @@ pub(in crate::ui::editor) fn wrap<'a>(
     Element::new(Inlays {
         base: base.into(),
         map,
+        overlay_visible: None,
+    })
+}
+
+pub(in crate::ui::editor) fn wrap_overlays<'a>(
+    base: impl Into<Element<'a, Message>>,
+    map: Rc<LayoutMap<'a>>,
+    visible: impl Fn(Rectangle) -> bool + 'a,
+) -> Element<'a, Message> {
+    Element::new(Inlays {
+        base: base.into(),
+        map,
+        overlay_visible: Some(Box::new(visible)),
     })
 }
 
 struct Inlays<'a> {
     base: Element<'a, Message>,
     map: Rc<LayoutMap<'a>>,
+    overlay_visible: Option<Box<dyn Fn(Rectangle) -> bool + 'a>>,
 }
 
 fn translate(cursor: mouse::Cursor, bounds: Rectangle, geometry: &Geometry) -> mouse::Cursor {
@@ -166,11 +180,19 @@ impl Widget<Message, Theme, Renderer> for Inlays<'_> {
         let Some(clip) = bounds.intersection(viewport) else {
             return;
         };
+        if self
+            .overlay_visible
+            .as_ref()
+            .is_some_and(|visible| !visible(bounds))
+        {
+            return;
+        }
         let geometry = self.map.geometry();
         let source_cursor = translate(cursor, bounds, &geometry);
+        let text = self.overlay_visible.is_none();
         let draw = |renderer: &mut Renderer, area: Rectangle, delta: f32| {
             if let Some(area) = area.intersection(&clip) {
-                renderer.with_layer(area, |renderer| {
+                let paint = |renderer: &mut Renderer| {
                     renderer.with_translation(Vector::new(delta, 0.), |renderer| {
                         self.base.as_widget().draw(
                             &tree.children[0],
@@ -182,7 +204,12 @@ impl Widget<Message, Theme, Renderer> for Inlays<'_> {
                             &(area - Vector::new(delta, 0.)),
                         )
                     })
-                });
+                };
+                if text {
+                    paint(renderer);
+                } else {
+                    renderer.with_layer(area, paint);
+                }
             }
         };
         if geometry.rows.is_empty() {
@@ -197,15 +224,17 @@ impl Widget<Message, Theme, Renderer> for Inlays<'_> {
             );
             return;
         }
-        let background =
-            theme::code_editor(theme, iced::widget::text_editor::Status::Active).background;
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: clip,
-                ..Default::default()
-            },
-            background,
-        );
+        if text {
+            let background =
+                theme::code_editor(theme, iced::widget::text_editor::Status::Active).background;
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: clip,
+                    ..Default::default()
+                },
+                background,
+            );
+        }
         let content = bounds.shrink(super::TEXT_PADDING);
         let mut previous_bottom = bounds.y;
         for row in &geometry.rows {
@@ -252,9 +281,10 @@ impl Widget<Message, Theme, Renderer> for Inlays<'_> {
                     width: label.width,
                     ..strip
                 };
-                if let Some(visible) = area
-                    .intersection(&strip)
-                    .and_then(|r| r.intersection(&clip))
+                if text
+                    && let Some(visible) = area
+                        .intersection(&strip)
+                        .and_then(|r| r.intersection(&clip))
                 {
                     let top = y + (row.height - label.paragraph.min_height()) / 2.;
                     renderer.fill_paragraph(

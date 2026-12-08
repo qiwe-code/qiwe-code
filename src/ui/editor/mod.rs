@@ -81,6 +81,7 @@ pub(crate) fn view<'a>(
         .documentation
         .as_ref()
         .is_some_and(|request| request.card.is_some() && request.follows_caret(id));
+    let dismiss_on_scroll = app.scroll_needs_popup_dismissal(id);
     let editor = text_editor(&buffer.content)
         .id(format!("text-editor-{id}"))
         .on_action(move |action| Message::Editor(Event::Action(id, action)))
@@ -100,9 +101,12 @@ pub(crate) fn view<'a>(
         )
         .pixel_scroll(
             animate_wheel.then_some(theme::EDITOR_WHEEL_SCROLL_DURATION),
+            iced::advanced::graphics::text::Editor::can_scroll_vertically,
             iced::advanced::graphics::text::Editor::scroll_by_pixels,
             move |update| match update {
-                text_editor::ScrollUpdate::Input => Some(Message::Editor(Event::WheelScrolled(id))),
+                text_editor::ScrollUpdate::Input => {
+                    dismiss_on_scroll.then_some(Message::Editor(Event::WheelScrolled(id)))
+                }
                 text_editor::ScrollUpdate::Frame => {
                     track_signature.then_some(Message::Editor(Event::ScrollFrame))
                 }
@@ -311,79 +315,73 @@ pub(crate) fn view<'a>(
             Binding::from_key_press(key)
         })
         .style(theme::code_editor);
-    let editor: Element<'_, Message> = if let Some(search) = app.file_search() {
-        iced::widget::stack![
-            editor,
+    let mut overlays =
+        iced::widget::Stack::new().push(space().width(Length::Fill).height(Length::Fill));
+    let search = app.file_search();
+    if let Some(search) = search {
+        overlays = overlays.push(
             iced::widget::canvas(self::search::Highlights {
                 content: &buffer.content,
-                search
+                search,
             })
             .width(Length::Fill)
-            .height(Length::Fill)
-        ]
-        .into()
-    } else {
-        iced::widget::stack![editor].into()
-    };
-    let editor: Element<'_, Message> = if let Some(tokens) = report
+            .height(Length::Fill),
+        );
+    }
+    let deprecated = report
         .and_then(|report| report.tokens.as_deref())
-        .filter(|tokens| tokens.has_deprecations())
-    {
-        iced::widget::stack![
-            editor,
+        .filter(|tokens| tokens.has_deprecations());
+    if let Some(tokens) = deprecated {
+        overlays = overlays.push(
             iced::widget::canvas(syntax::deprecated::Deprecated {
                 content: &buffer.content,
-                tokens
+                tokens,
             })
             .width(Length::Fill)
-            .height(Length::Fill)
-        ]
-        .into()
-    } else {
-        editor
-    };
-    let editor: Element<'_, Message> =
-        if let Some(report) = report.filter(|r| !r.diagnostics.is_empty()) {
-            iced::widget::stack![
-                editor,
-                diagnostics::view(
-                    &buffer.content,
-                    &report.diagnostics,
-                    &app.i18n,
-                    app.editor
-                        .documentation
-                        .as_ref()
-                        .is_none_or(|r| r.card.is_none())
-                )
-            ]
-            .into()
-        } else {
-            iced::widget::stack![editor].into()
-        };
-    let editor = iced::widget::stack![
-        editor,
-        iced::widget::canvas(color::Markers {
-            variables: app.variable_markers(),
-            content: &buffer.content,
-            tab: id,
-        })
-        .width(Length::Fill)
-        .height(Length::Fill)
-    ];
-    let editor = iced::widget::stack![
-        editor,
-        iced::widget::canvas(link::Link {
-            buffer,
-            tab: id,
-            enabled: !blocked && app.editor.definitions.is_empty(),
-            command: app.project_modifiers == iced::keyboard::Modifiers::COMMAND,
-            resolved: app.definition_link(),
-        })
-        .width(Length::Fill)
-        .height(Length::Fill)
-    ];
+            .height(Length::Fill),
+        );
+    }
+    let diagnostics = report.filter(|r| !r.diagnostics.is_empty());
+    let markers = color::Markers::new(app.variable_markers(), &buffer.content, id);
+    let link = app.definition_link();
+    overlays = overlays
+        .push(
+            iced::widget::canvas(markers.clone())
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .push(
+            iced::widget::canvas(link::Link {
+                buffer,
+                tab: id,
+                enabled: !blocked && app.editor.definitions.is_empty(),
+                command: app.project_modifiers == iced::keyboard::Modifiers::COMMAND,
+                resolved: link,
+            })
+            .width(Length::Fill)
+            .height(Length::Fill),
+        );
     let projection = inlays::LayoutMap::new(app, buffer, report.and_then(|r| r.hints.as_deref()));
-    let editor = inlays::wrap(editor, projection.clone());
+    let has_overlays = search.is_some() || deprecated.is_some() || link.is_some();
+    let mut editor = iced::widget::stack![
+        inlays::wrap(editor, projection.clone()),
+        inlays::wrap_overlays(overlays, projection.clone(), move |bounds| {
+            has_overlays || markers.has_visible_markers(bounds)
+        }),
+    ];
+    // Diagnostics map their own ranges around hints and draw one overlay per frame.
+    if let Some(report) = diagnostics {
+        editor = editor.push(diagnostics::view(
+            &buffer.content,
+            &report.diagnostics,
+            &app.i18n,
+            app.editor
+                .documentation
+                .as_ref()
+                .is_none_or(|r| r.card.is_none()),
+            Some(projection.clone()),
+        ));
+    }
     let editor = crate::ui::context_menu::positioned(editor, move |point, local| {
         use crate::app::editor::menu::{Event, Hit, message};
         let (local, hint) = projection.hit(local);

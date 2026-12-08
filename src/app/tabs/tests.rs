@@ -2643,6 +2643,68 @@ fn tree_previews_reuse_one_slot_and_become_permanent_on_open_or_edit() {
 }
 
 #[test]
+fn double_clicking_a_preview_tab_keeps_the_open_document() {
+    use iced::widget::Id;
+
+    let mut app = app();
+    app.workspace.preferences.preview_tab = true;
+    let other = open(&mut app, "other.rs");
+    let _ = app.preview_tree_file(PathBuf::from("project/first.rs"));
+    let id = app.preview().id;
+    let _ = app.finish_preview(id, Ok(Document::plain("draft".into())));
+    let _ = app.select_tab(other);
+    let tab_id = Id::from(format!("file-tab-{id}"));
+
+    for clicks in [1, 2] {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+        for _ in 0..clicks {
+            ui.click(tab_id.clone()).unwrap();
+        }
+        let mut promotions = 0;
+        for message in ui.into_messages() {
+            if matches!(message, Message::KeepPreviewTab(target) if target == id) {
+                promotions += 1;
+            }
+            let _ = app.update(message);
+        }
+        assert_eq!(promotions, clicks - 1);
+        assert_eq!(app.preview().id, id);
+        assert_eq!(app.preview().temporary, clicks == 1);
+        assert_eq!(app.editor_buffer().unwrap().content.text(), "draft");
+    }
+
+    let session = &app.workspace.project_tabs[Path::new("project")];
+    assert!(
+        session
+            .files
+            .iter()
+            .any(|tab| tab.path == Path::new("first.rs"))
+    );
+    let _ = app.preview_tree_file(PathBuf::from("project/second.rs"));
+    assert!(app.preview().temporary);
+    assert_eq!(app.tabs.files.len(), 3);
+    assert!(!app.preview_for_request(id).unwrap().temporary);
+}
+
+#[test]
+fn clicking_a_preview_tabs_close_button_closes_it() {
+    use iced::widget::Id;
+
+    let mut app = app();
+    app.workspace.preferences.preview_tab = true;
+    let _ = app.preview_tree_file(PathBuf::from("project/first.rs"));
+    let id = app.preview().id;
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    ui.click(Id::from(format!("close-file-tab-{id}"))).unwrap();
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(matches!(messages.as_slice(), [Message::CloseTab(target)] if *target == id));
+    let _ = app.update(messages.into_iter().next().unwrap());
+    assert!(app.preview_for_request(id).is_none());
+}
+
+#[test]
 fn local_markdown_links_resolve_relative_to_the_open_file() {
     let mut app = app();
     let root = tempfile::tempdir().unwrap();

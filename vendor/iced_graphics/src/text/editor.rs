@@ -38,13 +38,28 @@ impl Editor {
         buffer_from_editor(&self.internal().editor)
     }
 
-    /// Scrolls vertically in logical pixels and lays out the new viewport.
-    pub fn scroll_by_pixels(&mut self, pixels: f32) -> bool {
-        let previous = self.buffer().scroll();
+    /// Reports whether the viewport can move in the requested vertical direction.
+    pub fn can_scroll_vertically(&self, pixels: f32) -> bool {
         if !pixels.is_finite() || pixels == 0.0 {
             return false;
         }
 
+        let buffer = self.buffer();
+        if pixels < 0.0 {
+            let scroll = buffer.scroll();
+            scroll.line > 0 || scroll.vertical > 0.0
+        } else {
+            space_below_text(buffer).is_none()
+        }
+    }
+
+    /// Scrolls vertically in logical pixels and lays out the new viewport.
+    pub fn scroll_by_pixels(&mut self, pixels: f32) -> bool {
+        if !self.can_scroll_vertically(pixels) {
+            return false;
+        }
+
+        let previous = self.buffer().scroll();
         self.with_internal_mut(|internal| {
             let mut font_system =
                 text::font_system().write().expect("Write font system");
@@ -53,6 +68,7 @@ impl Editor {
             scroll.vertical += pixels;
             buffer.set_scroll(scroll);
             buffer.shape_until_scroll(font_system.raw(), false);
+            clamp_first_line_scroll(buffer);
             update_horizontal_extent(internal);
             buffer_from_editor(&internal.editor).scroll() != previous
         })
@@ -697,6 +713,9 @@ impl editor::Editor for Editor {
             }
 
             internal.editor.shape_as_needed(font_system.raw(), false);
+            clamp_first_line_scroll(buffer_mut_from_editor(
+                &mut internal.editor,
+            ));
             update_horizontal_extent(internal);
         });
     }
@@ -814,6 +833,39 @@ impl Default for Internal {
             topmost_line_changed: None,
             version: text::Version::default(),
         }
+    }
+}
+
+/// Return the space below the last row when the viewport reaches the end.
+fn space_below_text(buffer: &cosmic_text::Buffer) -> Option<f32> {
+    let (_, height) = buffer.size();
+    let scroll = buffer.scroll();
+    let end = height? + scroll.vertical;
+    let default_height = buffer.metrics().line_height;
+    let mut bottom = 0.0;
+
+    for line in buffer.lines.iter().skip(scroll.line) {
+        for row in line.layout_opt()? {
+            bottom += row.line_height_opt.unwrap_or(default_height);
+            if bottom > end {
+                return None;
+            }
+        }
+    }
+
+    Some(end - bottom)
+}
+
+fn clamp_first_line_scroll(buffer: &mut cosmic_text::Buffer) {
+    let mut scroll = buffer.scroll();
+    // Cosmic Text corrects bottom overflow after scrolling past the first source line.
+    if scroll.line == 0
+        && scroll.vertical > 0.0
+        && let Some(space) = space_below_text(buffer)
+        && space > 0.0
+    {
+        scroll.vertical = (scroll.vertical - space).max(0.0);
+        buffer.set_scroll(scroll);
     }
 }
 
