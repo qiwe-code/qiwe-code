@@ -77,7 +77,7 @@ impl canvas::Program<Message, Theme> for Scrollbar<'_> {
         }
         let (thumb, line, overflow) = self.thumb(bounds)?;
         let travel = bounds.height - thumb.height;
-        let offset = match event {
+        let (offset, pressed) = match event {
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let y = cursor.position_in(bounds)?.y;
                 let offset = if (thumb.y..=thumb.y + thumb.height).contains(&y) {
@@ -86,17 +86,17 @@ impl canvas::Program<Message, Theme> for Scrollbar<'_> {
                     thumb.height / 2.
                 };
                 *grabbed = Some((self.tab, offset));
-                offset
+                (offset, true)
             }
             canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-                grabbed.filter(|(tab, _)| *tab == self.tab)?.1
+                (grabbed.filter(|(tab, _)| *tab == self.tab)?.1, false)
             }
             _ => return None,
         };
         let y = cursor.position()?.y - bounds.y;
         let target = ((y - offset) / travel).clamp(0., 1.) * overflow.ceil();
         let lines = (target - line).round() as i32;
-        Some(if lines == 0 {
+        Some(if lines == 0 && !pressed {
             canvas::Action::request_redraw().and_capture()
         } else {
             canvas::Action::publish(Message::Editor(EditorEvent::Action(

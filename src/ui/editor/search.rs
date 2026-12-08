@@ -21,7 +21,7 @@ impl<Message> canvas::Program<Message, Theme> for Highlights<'_> {
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
-        frame.with_clip(Rectangle::with_size(bounds.size()), |frame| {
+        frame.with_clip(super::text_viewport(bounds.size()), |frame| {
             self.content.with_editor(|editor| {
                 for run in editor.buffer().layout_runs() {
                     let hits = &self.search.results.hits;

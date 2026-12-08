@@ -149,6 +149,8 @@ pub(crate) enum Event {
     Format,
     DocumentEdits(formatting::Report),
     CompletionFrame,
+    WheelScrolled(u64),
+    ScrollFrame,
     LanguagesMaintained,
     Recommended(u64, Vec<String>),
     DismissLanguageRecommendation(u64),
@@ -204,6 +206,19 @@ pub(crate) enum Event {
 }
 
 impl App {
+    fn dismiss_editor_popups_for_input(&mut self, id: u64) {
+        if !self
+            .editor
+            .documentation
+            .as_ref()
+            .is_some_and(|request| request.follows_caret(id))
+        {
+            self.editor.documentation = None;
+        }
+        self.editor.invalidate_completion();
+        self.editor.suggestions = None;
+    }
+
     fn duplicate_editor_line(&mut self) -> Task<Message> {
         if self.editor.pending.is_some() {
             return Task::none();
@@ -669,7 +684,7 @@ impl App {
             Event::DuplicateLine => return self.duplicate_editor_line(),
             Event::Format => return self.request_document_edits(false),
             Event::DocumentEdits(report) => return self.apply_document_edits(report),
-            Event::CompletionFrame => {}
+            Event::CompletionFrame | Event::ScrollFrame => {}
             Event::PacksLoaded(request, root, result) => {
                 return self.apply_language_packs(request, root, result);
             }
@@ -780,18 +795,14 @@ impl App {
                     },
                 ]);
             }
-            Event::Action(id, action) => {
-                let signature = self
-                    .editor
-                    .documentation
-                    .as_ref()
-                    .is_some_and(|request| request.follows_caret(id));
-                let scrolled = matches!(action, text_editor::Action::Scroll { .. });
-                if !signature {
-                    self.editor.documentation = None;
+            Event::WheelScrolled(id) => {
+                if self.preview().id == id {
+                    self.dismiss_editor_popups_for_input(id);
                 }
-                self.editor.invalidate_completion();
-                self.editor.suggestions = None;
+            }
+            Event::Action(id, action) => {
+                self.dismiss_editor_popups_for_input(id);
+                let scrolled = matches!(action, text_editor::Action::Scroll { .. });
                 let edited = action.is_edit();
                 if self.editor.pending.is_some()
                     || self.auth_dialog.is_some()

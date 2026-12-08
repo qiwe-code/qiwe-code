@@ -120,6 +120,7 @@ pub struct TextEditor<
     padding: Padding,
     wrapping: Wrapping,
     wheel_scroll_scale: f32,
+    pixel_scroll: Option<PixelScroll<'a, Renderer::Editor, Message>>,
     class: Theme::Class<'a>,
     key_binding: Option<Box<dyn Fn(KeyPress) -> Option<Binding<Message>> + 'a>>,
     on_edit: Option<Box<dyn Fn(Action) -> Message + 'a>>,
@@ -153,6 +154,7 @@ where
             padding: Padding::new(5.0),
             wrapping: Wrapping::default(),
             wheel_scroll_scale: 1.0,
+            pixel_scroll: None,
             class: <Theme as Catalog>::default(),
             key_binding: None,
             on_edit: None,
@@ -199,9 +201,25 @@ where
         self
     }
 
-    /// Sets the movement multiplier for mouse wheel and trackpad scrolling.
+    /// Sets the movement multiplier for wheel scrolling.
     pub fn wheel_scroll_scale(mut self, scale: f32) -> Self {
         self.wheel_scroll_scale = scale;
+        self
+    }
+
+    /// Uses logical pixels for vertical scrolling. Pixel input follows the
+    /// device directly. An optional duration eases line-based wheel input.
+    pub fn pixel_scroll(
+        mut self,
+        duration: Option<Duration>,
+        apply: fn(&mut Renderer::Editor, f32) -> bool,
+        on_scroll: impl Fn(ScrollUpdate) -> Option<Message> + 'a,
+    ) -> Self {
+        self.pixel_scroll = Some(PixelScroll {
+            duration,
+            apply,
+            on_scroll: Box::new(on_scroll),
+        });
         self
     }
 
@@ -306,6 +324,7 @@ where
             max_height: self.max_height,
             padding: self.padding,
             wheel_scroll_scale: self.wheel_scroll_scale,
+            pixel_scroll: self.pixel_scroll,
             wrapping: self.wrapping,
             class: self.class,
             key_binding: self.key_binding,
@@ -396,6 +415,54 @@ where
 
 type ScrollLine<Editor> = fn(&Editor) -> usize;
 
+struct PixelScroll<'a, Editor, Message> {
+    duration: Option<Duration>,
+    apply: fn(&mut Editor, f32) -> bool,
+    on_scroll: Box<dyn Fn(ScrollUpdate) -> Option<Message> + 'a>,
+}
+
+/// The source of an update from [`TextEditor::pixel_scroll`].
+#[derive(Debug, Clone, Copy)]
+pub enum ScrollUpdate {
+    /// A wheel or trackpad event started or changed scrolling.
+    Input,
+    /// An animation frame moved the viewport.
+    Frame,
+}
+
+struct WheelMotion {
+    start: Instant,
+    distance: f32,
+    applied: f32,
+}
+
+impl WheelMotion {
+    fn new(previous: Option<Self>, pixels: f32) -> Self {
+        let remaining =
+            previous.map_or(0.0, |motion| motion.distance - motion.applied);
+        let distance = if remaining.signum() == pixels.signum() {
+            pixels + remaining
+        } else {
+            pixels
+        };
+        Self {
+            start: Instant::now(),
+            distance,
+            applied: 0.0,
+        }
+    }
+
+    fn advance(&mut self, now: Instant, duration: Duration) -> (f32, bool) {
+        let elapsed = now.saturating_duration_since(self.start);
+        let progress =
+            (elapsed.as_secs_f32() / duration.as_secs_f32()).min(1.0);
+        let position = self.distance * (1.0 - (1.0 - progress).powi(3));
+        let pixels = position - self.applied;
+        self.applied = position;
+        (pixels, elapsed < duration)
+    }
+}
+
 enum ViewportRequest<Editor> {
     Restore(usize, ScrollLine<Editor>),
     RevealCursorAtTop,
@@ -407,6 +474,7 @@ where
 {
     editor: R::Editor,
     viewport_request: Option<ViewportRequest<R::Editor>>,
+    wheel_motion: Option<WheelMotion>,
 }
 
 impl<R> Content<R>
@@ -435,6 +503,7 @@ where
         Self(RefCell::new(Internal {
             editor,
             viewport_request: None,
+            wheel_motion: None,
         }))
     }
 
@@ -448,6 +517,7 @@ where
         read_scroll: ScrollLine<R::Editor>,
     ) {
         let internal = self.0.get_mut();
+        internal.wheel_motion = None;
         let top = match internal.viewport_request {
             Some(ViewportRequest::Restore(top, _)) => top,
             _ => read_scroll(&internal.editor),
@@ -481,8 +551,13 @@ where
     }
 
     /// Restore a saved viewport after layout has revealed the current cursor.
-    pub fn restore_top_line(&mut self, top: usize, read_scroll: fn(&R::Editor) -> usize) {
+    pub fn restore_top_line(
+        &mut self,
+        top: usize,
+        read_scroll: fn(&R::Editor) -> usize,
+    ) {
         let internal = self.0.get_mut();
+        internal.wheel_motion = None;
         let last = internal.editor.line_count().saturating_sub(1);
         internal.viewport_request =
             Some(ViewportRequest::Restore(top.min(last), read_scroll));
@@ -491,6 +566,7 @@ where
     /// Places the cursor at the top edge when the remaining text fills the viewport.
     pub fn reveal_cursor_at_top(&mut self, cursor: Cursor) {
         let internal = self.0.get_mut();
+        internal.wheel_motion = None;
         if internal.editor.cursor().position == cursor.position
             && internal.editor.line_count() > 1
         {
@@ -508,13 +584,14 @@ where
     /// Performs an [`Action`] on the [`Content`].
     pub fn perform(&mut self, action: Action) {
         let internal = self.0.get_mut();
-
+        internal.wheel_motion = None;
         internal.editor.perform(action);
     }
 
     /// Moves the current cursor to reflect the given one.
     pub fn move_to(&mut self, cursor: Cursor) {
         let internal = self.0.get_mut();
+        internal.wheel_motion = None;
 
         if matches!(
             internal.viewport_request,
@@ -630,6 +707,7 @@ pub struct State<Highlighter: text::Highlighter> {
     last_click: Option<mouse::Click>,
     drag_click: Option<mouse::click::Kind>,
     partial_scroll: f32,
+    scroll_id: Option<widget::Id>,
     last_theme: RefCell<Option<String>>,
     highlighter: RefCell<Highlighter>,
     highlighter_settings: Highlighter::Settings,
@@ -705,6 +783,7 @@ where
             last_click: None,
             drag_click: None,
             partial_scroll: 0.0,
+            scroll_id: None,
             last_theme: RefCell::default(),
             highlighter: RefCell::new(Highlighter::new(
                 &self.highlighter_settings,
@@ -736,6 +815,18 @@ where
         let mut internal = self.content.0.borrow_mut();
         let state = tree.state.downcast_mut::<State<Highlighter>>();
 
+        if state.scroll_id != self.id
+            || self.wheel_scroll_scale == 0.0
+            || self
+                .pixel_scroll
+                .as_ref()
+                .and_then(|scroll| scroll.duration)
+                .is_none()
+        {
+            internal.wheel_motion = None;
+        }
+        state.scroll_id.clone_from(&self.id);
+
         if state.highlighter_format_address != self.highlighter_format as usize
         {
             state.highlighter.borrow_mut().change_line(0);
@@ -759,7 +850,8 @@ where
             .max_height(self.max_height);
 
         let bounds = limits.shrink(self.padding).max();
-        let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
+        let text_size =
+            self.text_size.unwrap_or_else(|| renderer.default_size());
         let update = |editor: &mut Renderer::Editor, size| {
             editor.update(
                 size,
@@ -776,7 +868,8 @@ where
         }
         if matches!(request, Some(ViewportRequest::RevealCursorAtTop)) {
             // Let the renderer reveal one complete row before expanding the viewport.
-            let height = self.line_height.to_absolute(text_size).0.min(bounds.height);
+            let height =
+                self.line_height.to_absolute(text_size).0.min(bounds.height);
             update(&mut internal.editor, Size::new(bounds.width, height));
         }
         update(&mut internal.editor, bounds);
@@ -829,6 +922,7 @@ where
 
         match event {
             Event::Window(window::Event::Unfocused) => {
+                self.content.0.borrow_mut().wheel_motion = None;
                 if let Some(focus) = &mut state.focus {
                     focus.is_window_focused = false;
                 }
@@ -842,6 +936,26 @@ where
                 }
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
+                if let Some(scroll) = &self.pixel_scroll
+                    && let Some(duration) = scroll.duration
+                {
+                    let mut internal = self.content.0.borrow_mut();
+                    if let Some(mut motion) = internal.wheel_motion.take() {
+                        let (pixels, pending) = motion.advance(*now, duration);
+                        let moved =
+                            (scroll.apply)(&mut internal.editor, pixels);
+                        if moved
+                            && let Some(message) =
+                                (scroll.on_scroll)(ScrollUpdate::Frame)
+                        {
+                            shell.publish(message);
+                        }
+                        if (moved || pixels == 0.0) && pending {
+                            internal.wheel_motion = Some(motion);
+                            shell.request_redraw();
+                        }
+                    }
+                }
                 if let Some(focus) = &mut state.focus
                     && focus.is_window_focused
                 {
@@ -892,15 +1006,65 @@ where
                 Update::Release => {
                     state.drag_click = None;
                 }
-                Update::Scroll(lines) => {
-                    let bounds = self.content.0.borrow().editor.bounds();
+                Update::Scroll(delta) => {
+                    let mut internal = self.content.0.borrow_mut();
+                    let bounds = internal.editor.bounds();
 
                     if bounds.height >= i32::MAX as f32 {
                         return;
                     }
 
-                    let lines =
-                        lines * self.wheel_scroll_scale + state.partial_scroll;
+                    let lines = match delta {
+                        mouse::ScrollDelta::Lines { y, .. } if y != 0.0 => {
+                            -y.signum() * (y.abs() * 4.0).max(1.0)
+                        }
+                        mouse::ScrollDelta::Lines { .. } => 0.0,
+                        mouse::ScrollDelta::Pixels { y, .. } => -y / 4.0,
+                    } * self.wheel_scroll_scale;
+
+                    if let Some(scroll) = &self.pixel_scroll {
+                        let pixels = match delta {
+                            mouse::ScrollDelta::Lines { .. } => {
+                                lines
+                                    * self
+                                        .line_height
+                                        .to_absolute(
+                                            self.text_size.unwrap_or_else(
+                                                || renderer.default_size(),
+                                            ),
+                                        )
+                                        .0
+                            }
+                            mouse::ScrollDelta::Pixels { y, .. } => -y,
+                        };
+                        if self.wheel_scroll_scale == 0.0
+                            || !pixels.is_finite()
+                            || pixels == 0.0
+                        {
+                            return;
+                        }
+
+                        let pending = internal.wheel_motion.take();
+                        if scroll.duration.is_some()
+                            && matches!(delta, mouse::ScrollDelta::Lines { .. })
+                        {
+                            internal.wheel_motion =
+                                Some(WheelMotion::new(pending, pixels));
+                        } else {
+                            let _ =
+                                (scroll.apply)(&mut internal.editor, pixels);
+                        }
+                        if let Some(message) =
+                            (scroll.on_scroll)(ScrollUpdate::Input)
+                        {
+                            shell.publish(message);
+                        }
+                        shell.request_redraw();
+                        shell.capture_event();
+                        return;
+                    }
+
+                    let lines = lines + state.partial_scroll;
                     state.partial_scroll = lines.fract();
 
                     shell.publish(on_edit(Action::Scroll {
@@ -1398,7 +1562,7 @@ enum Update<Message> {
     Click(mouse::Click),
     Drag(Point),
     Release,
-    Scroll(f32),
+    Scroll(mouse::ScrollDelta),
     InputMethod(Ime),
     Binding(Binding<Message>),
 }
@@ -1458,16 +1622,7 @@ impl<Message> Update<Message> {
                 mouse::Event::WheelScrolled { delta }
                     if cursor.is_over(bounds) =>
                 {
-                    Some(Update::Scroll(match delta {
-                        mouse::ScrollDelta::Lines { y, .. } => {
-                            if y.abs() > 0.0 {
-                                y.signum() * -(y.abs() * 4.0).max(1.0)
-                            } else {
-                                0.0
-                            }
-                        }
-                        mouse::ScrollDelta::Pixels { y, .. } => -y / 4.0,
-                    }))
+                    Some(Update::Scroll(*delta))
                 }
                 _ => None,
             },

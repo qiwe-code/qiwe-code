@@ -36,7 +36,9 @@ pub(super) struct Gutter<'a> {
 impl Gutter<'_> {
     fn hit(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<usize> {
         let point = cursor.position_in(bounds)?;
-        if !(MARKER_START - 2. ..=MARKER_LANE).contains(&point.x) {
+        if !(MARKER_START - 2. ..=MARKER_LANE).contains(&point.x)
+            || !(super::TEXT_PADDING..bounds.height - super::TEXT_PADDING).contains(&point.y)
+        {
             return None;
         }
         self.content.with_editor(|editor| {
@@ -103,7 +105,12 @@ impl canvas::Program<Message, Theme> for Gutter<'_> {
             bounds.size(),
             theme::EDITOR_GUTTER.resolve(theme),
         );
-        frame.with_clip(Rectangle::with_size(bounds.size()), |frame| {
+        let clip = Rectangle {
+            x: 0.,
+            width: bounds.width,
+            ..super::text_viewport(bounds.size())
+        };
+        frame.with_clip(clip, |frame| {
             self.content.with_editor(|editor| {
                 let mut previous = None;
                 for line in editor.buffer().layout_runs() {

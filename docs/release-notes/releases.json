@@ -5180,6 +5180,21 @@
     "publishedAt": null,
     "tags": [],
     "source": null,
-    "items": []
+    "items": [
+      {
+        "id": "smooth-editor-scrolling",
+        "category": "changed",
+        "text": {
+          "en": "The editor follows small trackpad movements. Mouse wheel scrolling slows smoothly and responds immediately when you reverse direction.",
+          "ru": "Редактор точно следует движениям трекпада. Прокрутка колесом плавно замедляется и сразу реагирует на смену направления.",
+          "es": "El editor sigue los movimientos pequeños del panel táctil. El desplazamiento con la rueda se frena suavemente y responde al instante cuando cambias de dirección."
+        },
+        "sources": [
+          "src/ui/editor/mod.rs",
+          "vendor/iced_widget/src/text_editor.rs",
+          "vendor/iced_graphics/src/text/editor.rs"
+        ]
+      }
+    ]
   }
 ]

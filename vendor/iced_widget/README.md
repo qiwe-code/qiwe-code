@@ -19,6 +19,9 @@ editor gutter uses visible layout runs to align line numbers with text during sc
 content API otherwise exposes no visible-line positions. Application tests verify the gutter,
 scrolling, and its visibility preference.
 
+File editors can opt into vertical pixel scrolling. The widget follows pixel input directly and
+eases wheel steps on redraw. The renderer supplies the pixel movement.
+
 Disabled text fields and multiline editors reject focus operations. Tab skips these controls. The
 dialog interaction tests cover both widget types.
 

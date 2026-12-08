@@ -109,6 +109,7 @@ iced_test = "0.14.0"
 winresource = "0.1.31"
 
 [patch.crates-io]
+iced_graphics = { path = "vendor/iced_graphics" }
 iced_widget = { path = "vendor/iced_widget" }
 
 [lints.rust]

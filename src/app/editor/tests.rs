@@ -1521,31 +1521,121 @@ fn completion_popup_fits_and_insertion_is_one_undo_step() {
     );
 }
 
-#[test]
-fn code_editor_scales_wheel_and_trackpad_movement() {
-    use iced::{Event as IcedEvent, mouse, widget::Id};
-
-    let app = app();
+fn scrollable_editor() -> App {
+    let mut app = app();
     let id = app.preview().id;
-    for delta in [
-        mouse::ScrollDelta::Lines { x: 0., y: -1. },
-        mouse::ScrollDelta::Pixels { x: 0., y: -16. },
-    ] {
-        let mut ui =
-            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
-        let bounds = ui
-            .find(Id::from(format!("text-editor-{id}")))
-            .unwrap()
-            .visible_bounds()
-            .unwrap();
-        ui.point_at(bounds.center());
-        ui.simulate([IcedEvent::Mouse(mouse::Event::WheelScrolled { delta })]);
-        assert!(ui.into_messages().any(|message| matches!(
-            message,
-            Message::Editor(Event::Action(target, text_editor::Action::Scroll { lines: 3 }))
-                if target == id
-        )));
-    }
+    let _ = app.finish_preview(id, Ok(Document::plain("source text\n".repeat(200))));
+    app
+}
+
+fn scroll_at_editor(app: &App) -> iced_test::Simulator<'_, Message, iced::Theme> {
+    let id = app.preview().id;
+    let mut ui = screen(app);
+    let bounds = ui
+        .find(iced::widget::Id::from(format!("text-editor-{id}")))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
+    ui.point_at(bounds.center());
+    ui
+}
+
+fn editor_scroll_y(app: &App) -> f32 {
+    app.editor_buffer().unwrap().content.with_editor(|editor| {
+        let buffer = editor.buffer();
+        let scroll = buffer.scroll();
+        scroll.line as f32 * buffer.metrics().line_height + scroll.vertical
+    })
+}
+
+fn wheel(delta: iced::mouse::ScrollDelta) -> iced::Event {
+    iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta })
+}
+
+fn editor_wheel_step(app: &App) -> f32 {
+    app.editor_buffer()
+        .unwrap()
+        .content
+        .with_editor(|editor| editor.buffer().metrics().line_height * 3.)
+}
+
+#[test]
+fn trackpad_scrolls_by_fractional_pixels_and_preserves_the_caret() {
+    use iced::mouse::ScrollDelta::Pixels;
+
+    let app = scrollable_editor();
+    let mut ui = scroll_at_editor(&app);
+    let content = &app.editor_buffer().unwrap().content;
+    let cursor = content.cursor();
+
+    ui.simulate([wheel(Pixels { x: 0., y: -5.5 })]);
+    assert_eq!(editor_scroll_y(&app), 5.5);
+    content.with_editor(|editor| {
+        let run = editor.buffer().layout_runs().next().unwrap();
+        assert_eq!(run.line_i, 0);
+        assert_eq!(run.line_top, -5.5);
+    });
+    ui.simulate([wheel(Pixels { x: 0., y: -2.25 })]);
+    assert_eq!(editor_scroll_y(&app), 7.75);
+    ui.simulate([wheel(Pixels { x: 0., y: 20. })]);
+    assert_eq!(editor_scroll_y(&app), 0.);
+    ui.simulate([wheel(Pixels { x: 0., y: -10_000. })]);
+    let bottom = editor_scroll_y(&app);
+    assert!(bottom > 1_000.);
+    ui.simulate([wheel(Pixels { x: 0., y: -10. })]);
+    assert_eq!(editor_scroll_y(&app), bottom);
+    ui.simulate([wheel(Pixels { x: 0., y: 2.5 })]);
+    assert!((editor_scroll_y(&app) - (bottom - 2.5)).abs() < 0.001);
+    assert_eq!(content.cursor(), cursor);
+    assert!(!app.editor_buffer().unwrap().document.dirty());
+    assert!(ui.into_messages().any(|message| matches!(
+        message,
+        Message::Editor(Event::WheelScrolled(target)) if target == app.preview().id
+    )));
+}
+
+#[test]
+fn wheel_scroll_animates_repeated_steps_and_reverses_from_the_current_position() {
+    use iced::{Event as IcedEvent, mouse::ScrollDelta::Lines, time::Instant, window};
+
+    let mut app = scrollable_editor();
+    app.workspace.preferences.interface_animations = true;
+    let mut ui = scroll_at_editor(&app);
+    let step = editor_wheel_step(&app);
+    let down = wheel(Lines { x: 0., y: -1. });
+    let redraw = |time| IcedEvent::Window(window::Event::RedrawRequested(time));
+    let elapsed = |ms| Duration::from_millis(ms);
+
+    ui.simulate([down.clone()]);
+    let start = Instant::now();
+    assert_eq!(editor_scroll_y(&app), 0.);
+    ui.simulate([redraw(start + elapsed(20))]);
+    let early = editor_scroll_y(&app);
+    assert!((0. ..step).contains(&early));
+    ui.simulate([redraw(start + elapsed(40))]);
+    let later = editor_scroll_y(&app);
+    assert!(later > early && later - early < early);
+
+    ui.simulate([down.clone()]);
+    ui.simulate([redraw(Instant::now() + elapsed(110))]);
+    assert!((editor_scroll_y(&app) - 2. * step).abs() < 0.01);
+
+    ui.simulate([down]);
+    ui.simulate([redraw(Instant::now() + elapsed(20))]);
+    let before_reverse = editor_scroll_y(&app);
+    assert!(before_reverse > 2. * step);
+    ui.simulate([wheel(Lines { x: 0., y: 1. })]);
+    ui.simulate([redraw(Instant::now() + elapsed(110))]);
+    assert!((editor_scroll_y(&app) - (before_reverse - step)).abs() < 0.01);
+}
+
+#[test]
+fn wheel_scroll_applies_immediately_when_animations_are_disabled() {
+    let mut app = scrollable_editor();
+    app.workspace.preferences.interface_animations = false;
+    let mut ui = scroll_at_editor(&app);
+    ui.simulate([wheel(iced::mouse::ScrollDelta::Lines { x: 0., y: -1. })]);
+    assert!((editor_scroll_y(&app) - editor_wheel_step(&app)).abs() < 0.01);
 }
 
 #[test]

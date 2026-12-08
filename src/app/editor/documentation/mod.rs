@@ -84,7 +84,7 @@ impl Drop for Request {
 }
 
 impl Request {
-    pub(super) fn follows_caret(&self, tab: u64) -> bool {
+    pub(crate) fn follows_caret(&self, tab: u64) -> bool {
         self.tab == tab && matches!(self.lookup, Lookup::Signature { .. })
     }
 }

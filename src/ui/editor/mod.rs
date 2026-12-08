@@ -20,8 +20,6 @@ mod scrollbar;
 mod search;
 pub(crate) mod syntax;
 
-const TEXT_PADDING: f32 = 12.;
-
 use crate::ui::modal;
 use crate::{
     app::{
@@ -36,6 +34,12 @@ use iced::{
     Element, Length,
     widget::{column, container, row, space, text, text_editor},
 };
+
+const TEXT_PADDING: f32 = 12.;
+
+fn text_viewport(bounds: iced::Size) -> iced::Rectangle {
+    iced::Rectangle::with_size(bounds).shrink(TEXT_PADDING)
+}
 
 pub(crate) fn view<'a>(app: &'a App, buffer: &'a Buffer) -> Element<'a, Message> {
     let id = app.preview().id;
@@ -68,6 +72,11 @@ pub(crate) fn view<'a>(app: &'a App, buffer: &'a Buffer) -> Element<'a, Message>
     let report = app.editor.diagnostics.as_ref().filter(|report| {
         report.tab == id && std::sync::Arc::ptr_eq(&report.text, &buffer.document.text)
     });
+    let track_signature = app
+        .editor
+        .documentation
+        .as_ref()
+        .is_some_and(|request| request.card.is_some() && request.follows_caret(id));
     let editor = text_editor(&buffer.content)
         .id(format!("text-editor-{id}"))
         .on_action(move |action| Message::Editor(Event::Action(id, action)))
@@ -76,7 +85,22 @@ pub(crate) fn view<'a>(app: &'a App, buffer: &'a Buffer) -> Element<'a, Message>
         .line_height(iced::widget::text::LineHeight::Relative(line_height))
         .height(Length::Fill)
         .padding(TEXT_PADDING)
-        .wheel_scroll_scale(theme::CODE_WHEEL_SCROLL_SCALE)
+        .wheel_scroll_scale(if blocked {
+            0.
+        } else {
+            theme::CODE_WHEEL_SCROLL_SCALE
+        })
+        .pixel_scroll(
+            app.animations_enabled()
+                .then_some(theme::EDITOR_WHEEL_SCROLL_DURATION),
+            iced::advanced::graphics::text::Editor::scroll_by_pixels,
+            move |update| match update {
+                text_editor::ScrollUpdate::Input => Some(Message::Editor(Event::WheelScrolled(id))),
+                text_editor::ScrollUpdate::Frame => {
+                    track_signature.then_some(Message::Editor(Event::ScrollFrame))
+                }
+            },
+        )
         .wrapping(iced::widget::text::Wrapping::None)
         .highlight_with::<syntax::Highlighter>(
             buffer

@@ -37,6 +37,9 @@ impl<M> canvas::Program<M, Theme> for Deprecated<'_> {
                     continue;
                 }
                 let y = TEXT_PADDING + run.line_y - run.line_height * 0.20;
+                if !(TEXT_PADDING..bounds.height - TEXT_PADDING).contains(&y) {
+                    continue;
+                }
                 for glyph in run.glyphs {
                     let i = marked.partition_point(|range| range.end <= glyph.start);
                     if marked.get(i).is_some_and(|range| range.start < glyph.end) {

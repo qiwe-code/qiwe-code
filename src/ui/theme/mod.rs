@@ -160,6 +160,8 @@ pub(crate) const HEADER_REPOSITORY_MENU_HEIGHT: f32 = 336.0;
 pub(crate) const HEADER_PROJECT_MENU_WIDTH: f32 = 260.0;
 pub(crate) const HEADER_PROJECT_ROW_HEIGHT: f32 = 30.0;
 pub(crate) const CODE_WHEEL_SCROLL_SCALE: f32 = 0.75;
+pub(crate) const EDITOR_WHEEL_SCROLL_DURATION: std::time::Duration =
+    std::time::Duration::from_millis(100);
 pub(crate) const CODE_SCROLLBAR_WIDTH: f32 = 20.0;
 pub(crate) const CODE_SCROLLBAR_THUMB_WIDTH: f32 = 10.0;
 pub(crate) const CODE_CHANGE_MARK_WIDTH: f32 = 4.0;

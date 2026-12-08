@@ -907,8 +907,10 @@ The file panel, file tabs, and deployment panel have borders against the code ar
 follow the cursor. File lists scroll horizontally when a visible row exceeds their width. The status
 bar aligns background operations to the right.
 
-The editor keeps its vertical scrollbar handle visible in large files. Drag the handle or click its
-track to scroll without moving the text cursor.
+The editor follows trackpad movement in pixels. Mouse wheel scrolling slows smoothly to a stop.
+Disable **Interface animations** to apply mouse wheel movement immediately. Reduce Motion on macOS
+also makes mouse wheel movement immediate. The editor keeps its vertical scrollbar handle visible in
+large files. Drag the handle or click its track to scroll without moving the text cursor.
 
 ## Explain with Codex
 
