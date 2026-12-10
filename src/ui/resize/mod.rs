@@ -19,10 +19,27 @@ pub(crate) fn horizontal<'a, Message: 'a>(
     limits: RangeInclusive<f32>,
     on_resize: impl Fn(f32, bool) -> Message + 'a,
 ) -> Element<'a, Message> {
+    horizontal_handle(
+        content,
+        width,
+        offset..=offset + theme::FILE_PANEL_RESIZE_GRAB,
+        limits,
+        on_resize,
+    )
+}
+
+pub(crate) fn horizontal_handle<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    width: Option<f32>,
+    handle: RangeInclusive<f32>,
+    limits: RangeInclusive<f32>,
+    on_resize: impl Fn(f32, bool) -> Message + 'a,
+) -> Element<'a, Message> {
     Element::new(Resize {
         content,
         width,
-        offset,
+        offset: *handle.start(),
+        grab_width: *handle.end() - *handle.start(),
         limits,
         on_resize: Box::new(on_resize),
         direction: 1.,
@@ -41,6 +58,7 @@ pub(crate) fn right<'a, Message: 'a>(
         content,
         width,
         offset,
+        grab_width: theme::FILE_PANEL_RESIZE_GRAB,
         limits,
         on_resize: Box::new(on_resize),
         direction: -1.,
@@ -51,6 +69,7 @@ struct Resize<'a, Message> {
     content: Element<'a, Message>,
     width: Option<f32>,
     offset: f32,
+    grab_width: f32,
     limits: RangeInclusive<f32>,
     on_resize: Box<dyn Fn(f32, bool) -> Message + 'a>,
     direction: f32,
@@ -79,7 +98,7 @@ impl<Message> Resize<'_, Message> {
             && cursor.position().is_some_and(|point| {
                 viewport.contains(point)
                     && layout.bounds().contains(point)
-                    && (0. ..=theme::FILE_PANEL_RESIZE_GRAB).contains(&(point.x - divider))
+                    && (0. ..=self.grab_width).contains(&(point.x - divider))
             })
     }
 }

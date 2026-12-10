@@ -401,10 +401,11 @@ line endings. Empty lines remain empty. Selection spans folded lines between its
 including their hidden text. For paged files, selection covers only the current part. Changing the
 source clears its selection. Settings lists the copy and select-all shortcuts.
 
-Files first display plain text. Syntax colors and Git changes follow on background workers. A thin
-progress bar remains above the code until preparation finishes. Scrolling remains available during
-preparation. Unchanged row blocks reuse their layout during scrolling. Closing a loading tab rejects
-its pending results. Restoring that tab resumes preparation.
+Ordinary previews display plain text before syntax colors. Git comparisons open in the saved view
+once the changes are ready. A thin progress bar remains above the preview until preparation
+finishes. You can scroll visible code during preparation. Unchanged row blocks reuse their layout
+during scrolling. Closing a loading tab rejects its pending results. Restoring that tab resumes
+preparation.
 
 Comparisons reuse unchanged syntax blocks when the text and complete parser states match. Sparse
 checkpoints preserve multiline comments and strings across changed blocks. Identical server copies
@@ -496,6 +497,9 @@ version appears on the right. Each column shows its own line numbers and syntax 
 connectors join changed blocks. Changed words receive stronger highlights. Empty rows align
 insertions and deletions with the other version. Both columns scroll together horizontally and
 vertically.
+
+Drag the divider between the columns to change their widths. QIWE Code saves the width ratio for all
+two-column comparisons across restarts. Both columns stay visible as you resize them.
 
 Vertical scrollbars show changes throughout the file, including changes outside the visible area.
 Green marks identify additions, blue marks identify replacements, and red marks identify deletions.

@@ -551,6 +551,11 @@ pub(crate) enum Message {
     ReopenClosedTab,
     ToggleUnchanged(u64),
     ToggleDiffView(u64),
+    ResizeDiff {
+        id: u64,
+        before_share: f32,
+        finished: bool,
+    },
     ExpandUnchanged(u64, std::ops::Range<usize>),
     CodeScrolled {
         id: u64,
@@ -2393,6 +2398,11 @@ impl App {
             Message::CloseTab(id) => return self.close_tab(id),
             Message::ToggleUnchanged(id) => return self.toggle_unchanged(id),
             Message::ToggleDiffView(id) => return self.toggle_diff_view(id),
+            Message::ResizeDiff {
+                id,
+                before_share,
+                finished,
+            } => return self.resize_diff(id, before_share, finished),
             Message::ExpandUnchanged(id, range) => return self.expand_unchanged(id, range),
             Message::DiffScrolled { id, side, x, y } => return self.scroll_diff(id, side, x, y),
             Message::CloseActiveTab if self.navigation != Navigation::Settings => {

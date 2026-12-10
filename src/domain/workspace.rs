@@ -157,6 +157,7 @@ pub(crate) struct Preferences {
     pub spaces_sidebar_width: f32,
     pub collapse_unchanged: bool,
     pub diff_view: DiffView,
+    pub diff_before_share: f32,
     pub file_panels: Vec<FilePanel>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden_toolbar_items: BTreeSet<String>,
@@ -212,6 +213,15 @@ impl Preferences {
     pub(crate) const DEFAULT_SPACES_SIDEBAR_WIDTH: f32 = 264.;
     pub(crate) const MIN_SPACES_SIDEBAR_WIDTH: f32 = 200.;
     pub(crate) const MAX_SPACES_SIDEBAR_WIDTH: f32 = 420.;
+    pub(crate) const MIN_DIFF_PANE_SHARE: f32 = 0.15;
+
+    pub(crate) fn clamp_diff_before_share(share: f32) -> f32 {
+        if share.is_finite() {
+            share.clamp(Self::MIN_DIFF_PANE_SHARE, 1. - Self::MIN_DIFF_PANE_SHARE)
+        } else {
+            0.5
+        }
+    }
 
     pub(crate) fn clamp_spaces_sidebar_width(width: f32) -> f32 {
         if width.is_finite() {
@@ -322,6 +332,7 @@ impl Default for Preferences {
             spaces_sidebar_width: Self::DEFAULT_SPACES_SIDEBAR_WIDTH,
             collapse_unchanged: false,
             diff_view: DiffView::default(),
+            diff_before_share: 0.5,
             file_panels: vec![
                 FilePanel::Project,
                 FilePanel::Changes,
@@ -466,6 +477,8 @@ impl Workspace {
         self.preferences.file_panels = panels;
         self.preferences.spaces_sidebar_width =
             Preferences::clamp_spaces_sidebar_width(self.preferences.spaces_sidebar_width);
+        self.preferences.diff_before_share =
+            Preferences::clamp_diff_before_share(self.preferences.diff_before_share);
         self.preferences.file_panel_width = if self.preferences.file_panel_width.is_finite() {
             self.preferences.file_panel_width.clamp(
                 Preferences::MIN_FILE_PANEL_WIDTH,

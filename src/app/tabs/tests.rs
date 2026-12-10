@@ -590,6 +590,86 @@ fn change_overviews_leave_scrollbar_dragging_and_wheel_scrolling_available() {
     }
 }
 
+#[test]
+fn comparison_columns_resize_from_the_middle_and_save_their_widths() {
+    use iced::{Event, Point, mouse, widget::Id};
+
+    for (delta, drag_heading) in [(150., true), (-1500., false)] {
+        let mut app = comparison_app();
+        let mut ui = iced_test::Simulator::with_size(diff_settings(), (1440., 920.), app.view());
+        let divider = ui
+            .find(Id::new("diff-column-divider"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let before = ui
+            .find(Id::new("source-before"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let start = Point::new(
+            divider.center_x(),
+            if drag_heading {
+                divider.center_y()
+            } else {
+                before.center_y()
+            },
+        );
+        ui.point_at(start);
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        let end = Point::new(start.x + delta, start.y);
+        ui.point_at(end);
+        ui.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: end }),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(matches!(
+            messages.as_slice(),
+            [
+                Message::ResizeDiff {
+                    finished: false,
+                    ..
+                },
+                Message::ResizeDiff { finished: true, .. }
+            ]
+        ));
+        for message in messages {
+            let _ = app.update(message);
+        }
+        assert!(app.saving);
+        let saved = serde_json::to_string(&app.workspace).unwrap();
+        app.workspace = serde_json::from_str(&saved).unwrap();
+        app.workspace.normalize();
+        let mut ui = iced_test::Simulator::with_size(diff_settings(), (1440., 920.), app.view());
+        let resized = ui
+            .find(Id::new("source-before"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let after = ui
+            .find(Id::new("source-after"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let moved = ui
+            .find(Id::new("diff-column-divider"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        assert!((moved.x - (resized.x + resized.width)).abs() < 1.);
+        assert!((after.x - (moved.x + moved.width)).abs() < 1.);
+        assert!(resized.width >= 119. && after.width >= 119.);
+        if drag_heading {
+            assert!((resized.width - before.width - delta).abs() < 1.);
+        } else {
+            assert!(resized.width < before.width - 150.);
+        }
+    }
+}
+
 #[tokio::test]
 async fn diff_scrolling_synchronizes_both_axes_across_unequal_content_widths() {
     use iced::{Rectangle, Vector, futures::StreamExt, mouse};
@@ -605,7 +685,7 @@ async fn diff_scrolling_synchronizes_both_axes_across_unequal_content_widths() {
         runtime::{Action, UserInterface, task, user_interface},
     };
     #[derive(Default)]
-    struct Offsets([Option<Vector>; 2]);
+    struct Offsets([Option<Vector>; 2], [f32; 2]);
     impl Operation for Offsets {
         fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
             operate(self);
@@ -613,19 +693,21 @@ async fn diff_scrolling_synchronizes_both_axes_across_unequal_content_widths() {
         fn scrollable(
             &mut self,
             id: Option<&Id>,
-            _: Rectangle,
-            _: Rectangle,
+            bounds: Rectangle,
+            content: Rectangle,
             offset: Vector,
             _: &mut dyn Scrollable,
         ) {
             for side in [Side::Before, Side::After] {
                 if id == Some(&Id::new(side.scroll_id())) {
                     self.0[side.index()] = Some(offset);
+                    self.1[side.index()] = content.width - bounds.width;
                 }
             }
         }
     }
     let mut app = comparison_app();
+    app.workspace.preferences.diff_before_share = 0.72;
     let id = app.preview().id;
     let before: String = (0..120)
         .map(|index| format!("line_{index} = ''\n"))
@@ -721,66 +803,88 @@ async fn diff_scrolling_synchronizes_both_axes_across_unequal_content_widths() {
     let mut offsets = Offsets::default();
     ui.operate(&renderer, &mut offsets);
     assert_eq!(offsets.0, [Some(Vector::new(85., 109.)); 2]);
+    assert!(offsets.1[0] > 115. && (offsets.1[0] - offsets.1[1]).abs() < 1.);
 }
 
 #[tokio::test]
-async fn opening_changes_displays_text_before_highlighting_and_comparison() {
+async fn opening_changes_waits_for_the_saved_comparison_view() {
     use iced::futures::StreamExt;
+    use iced::widget::Id;
     use iced_test::runtime::{Action, task};
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("small.rs");
+    std::fs::write(&path, "fn main() {}\n").unwrap();
+    for args in [
+        &["init"][..],
+        &["add", "small.rs"],
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--no-gpg-sign",
+            "-m",
+            "Initial",
+        ],
+    ] {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(directory.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
     let source = "fn main() {\n    let value = 42;\n}\n";
     std::fs::write(&path, source).unwrap();
-    let mut app = App::new(Rc::new(I18n::new(Language::English)));
-    app.loaded = true;
-    app.workspace
-        .create_space("Work".into(), vec![directory.path().to_owned()]);
-    let mut next = app.open_working_change(path);
-    for stage in [Preparation::Text, Preparation::Syntax, Preparation::Changes] {
-        let mut stream = task::into_stream(next).unwrap();
-        let message = loop {
-            if let Action::Output(message) = stream.next().await.expect("next preparation stage") {
-                if matches!(message, Message::FileFacts(_, _, _)) {
-                    let _ = app.update(message);
-                    continue;
+    for view in [DiffView::Unified, DiffView::SideBySide] {
+        let mut app = App::new(Rc::new(I18n::new(Language::English)));
+        app.loaded = true;
+        app.workspace
+            .create_space("Work".into(), vec![directory.path().to_owned()]);
+        app.workspace.preferences.diff_view = view;
+        let mut next = app.update(Message::OpenWorkingChange(path.clone()));
+        for _ in 0..2 {
+            let mut stream = task::into_stream(next).unwrap();
+            let message = loop {
+                if let Action::Output(message) = stream.next().await.unwrap()
+                    && !matches!(message, Message::FileFacts(_, _, _))
+                {
+                    break message;
                 }
-                break message;
-            }
-        };
-        if stage == Preparation::Changes {
-            assert!(matches!(message, Message::FileLoaded(_, _, Ok(_))));
-        } else {
-            assert!(
-                matches!(&message, Message::FilePrepared(_, _, completed, Ok(_)) if *completed == stage)
-            );
+            };
+            next = app.update(message);
+            assert!(app.preview().loading);
+            let mut ui =
+                iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+            assert!(ui.find(Id::new("source-code")).is_err());
+            assert!(ui.find(Id::new("source-before")).is_err());
         }
-        next = app.update(message);
+        let mut stream = task::into_stream(next).unwrap();
+        while let Some(action) = stream.next().await {
+            if let Action::Output(message) = action {
+                let _ = app.update(message);
+            }
+        }
+        assert!(!app.preview().loading);
         let document = app.preview().document.as_ref().unwrap();
         assert_eq!(document.text, source);
-        assert_eq!(document.lines.len(), 3);
-        assert_eq!(app.preview().loading, stage != Preparation::Changes);
-        if stage == Preparation::Text {
-            assert!(document.lines.iter().all(|line| line.len() == 1));
-            let mut ui = iced_test::Simulator::with_size(
-                iced::Settings::default(),
-                (1080., 720.),
-                app.view(),
-            );
-            assert!(
-                ui.find(iced::widget::Id::new("source-code"))
-                    .unwrap()
-                    .visible_bounds()
-                    .is_some()
-            );
-            if let Some(output) = crate::infrastructure::paths::render_dir().map(PathBuf::from) {
-                ui.snapshot(&iced::Theme::Dark)
-                    .unwrap()
-                    .matches_image(output.join("file-loading-progress"))
-                    .unwrap();
-            }
-        } else {
-            assert!(document.lines[0].len() > 1);
-        }
+        assert!(document.comparison.is_some());
+        let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+        let expected = match view {
+            DiffView::Unified => "unified-number-0-0",
+            DiffView::SideBySide => "source-before",
+        };
+        assert!(
+            ui.find(Id::new(expected))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
     }
 }
 
@@ -820,7 +924,7 @@ fn closing_and_reopening_an_incomplete_preview_rejects_old_stages() {
         Preparation::Syntax,
         Ok(Document::new("wrong order".into(), "rs")),
     ));
-    assert_eq!(app.preview().document.as_ref().unwrap().text, "current");
+    assert!(app.preview().document.is_none());
     let _ = app.update(Message::FilePrepared(
         generation,
         reopened,

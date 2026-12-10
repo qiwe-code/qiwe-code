@@ -1,9 +1,10 @@
 //! Render synchronized comparison panes with shared folding and change connectors.
 
-use crate::ui::presentation::divider;
+use crate::ui::presentation::{divider, vertical_divider};
 use crate::ui::theme::iced;
 use crate::{
     app::{App, Message},
+    domain::workspace::Preferences,
     i18n::{FluentArgs, Key},
     ui::{
         code::{
@@ -11,7 +12,7 @@ use crate::{
             comparison::{Cell, Comparison, Hunk, Side},
             folding::SideRow,
         },
-        file_icons, theme,
+        file_icons, resize, theme,
     },
 };
 use iced::{
@@ -24,55 +25,88 @@ use iced::{
 };
 
 const BRIDGE_WIDTH: f32 = 32.;
+const MIN_PANE_WIDTH: f32 = 120.;
 
 pub(super) fn view<'a>(
     app: &'a App,
     document: &'a Document,
     comparison: &'a Comparison,
 ) -> Element<'a, Message> {
-    let heading = row![
-        container(
-            text(app.i18n.text(if app.preview().remote {
-                Key::DeploymentRemote
-            } else {
-                Key::DiffBefore
-            }))
-            .size(12)
-            .style(theme::MUTED.text())
-        )
-        .padding([6, 12])
-        .width(Length::Fill),
-        space().width(BRIDGE_WIDTH),
-        container(
-            text(app.i18n.text(if app.preview().remote {
-                Key::DeploymentLocal
-            } else {
-                Key::DiffAfter
-            }))
-            .size(12)
-            .style(theme::MUTED.text())
-        )
-        .padding([6, 12])
-        .width(Length::Fill),
-    ];
-    let bridges = canvas::Canvas::new(Connectors {
-        hunks: app.preview().folding.side_hunks(comparison),
-        row_height: app.workspace.preferences.code_size as f32
-            * (f32::from(app.workspace.preferences.code_line_height) / 100.),
-        offset: app.preview().diff_scroll_y,
-    })
-    .width(BRIDGE_WIDTH)
-    .height(Length::Fill);
-    column![
-        container(heading).style(theme::surface),
-        divider(),
-        row![
-            pane(app, document, comparison, Side::Before),
-            column![bridges, space().height(12)].height(Length::Fill),
-            pane(app, document, comparison, Side::After),
+    responsive(move |viewport| {
+        let bridge_width = BRIDGE_WIDTH.min(viewport.width);
+        let available = viewport.width - bridge_width;
+        let min_width = MIN_PANE_WIDTH
+            .max(available * Preferences::MIN_DIFF_PANE_SHARE)
+            .min(available / 2.);
+        let max_width = available - min_width;
+        let before_width =
+            (available * app.workspace.preferences.diff_before_share).clamp(min_width, max_width);
+        let after_width = available - before_width;
+        let narrower_width = before_width.min(after_width);
+        let preview = app.preview();
+        let heading = |key, width| {
+            container(text(app.i18n.text(key)).size(12).style(theme::MUTED.text()))
+                .padding([6, 12])
+                .width(width)
+                .clip(true)
+        };
+        let [before, after] = if preview.remote {
+            [Key::DeploymentRemote, Key::DeploymentLocal]
+        } else {
+            [Key::DiffBefore, Key::DiffAfter]
+        };
+        let headings = row![
+            heading(before, before_width),
+            container(vertical_divider().height(12))
+                .id("diff-column-divider")
+                .width(bridge_width)
+                .height(24)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center),
+            heading(after, after_width),
         ]
-        .height(Length::Fill),
-    ]
+        .align_y(Alignment::Center);
+        let bridges = canvas::Canvas::new(Connectors {
+            hunks: preview.folding.side_hunks(comparison),
+            row_height: app.workspace.preferences.code_size as f32
+                * (f32::from(app.workspace.preferences.code_line_height) / 100.),
+            offset: preview.diff_scroll_y,
+        })
+        .width(bridge_width)
+        .height(Length::Fill);
+        let content = column![
+            container(headings).style(theme::surface),
+            divider(),
+            row![
+                container(pane(
+                    app,
+                    document,
+                    comparison,
+                    Side::Before,
+                    narrower_width
+                ))
+                .width(before_width),
+                column![bridges, space().height(12)].height(Length::Fill),
+                container(pane(app, document, comparison, Side::After, narrower_width))
+                    .width(after_width),
+            ]
+            .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill);
+        resize::horizontal_handle(
+            content.into(),
+            (min_width < max_width).then_some(before_width),
+            before_width..=before_width + bridge_width,
+            min_width..=max_width,
+            move |width, finished| Message::ResizeDiff {
+                id: preview.id,
+                before_share: width / available,
+                finished,
+            },
+        )
+    })
+    .width(Length::Fill)
     .height(Length::Fill)
     .into()
 }
@@ -82,6 +116,7 @@ fn pane<'a>(
     document: &'a Document,
     comparison: &'a Comparison,
     side: Side,
+    narrower_width: f32,
 ) -> Element<'a, Message> {
     responsive(move |viewport| {
         let preview = app.preview();
@@ -93,9 +128,10 @@ fn pane<'a>(
             12.
         };
         let [before, after] = comparison.columns;
-        let width =
-            (before.max(after) as f32 * size * 0.65 + gutter + 12. + theme::CODE_SCROLLBAR_WIDTH)
-                .max(viewport.width);
+        let source_width =
+            before.max(after) as f32 * size * 0.65 + gutter + 12. + theme::CODE_SCROLLBAR_WIDTH;
+        // Both panes need the same horizontal scroll range, even with different widths.
+        let width = viewport.width + (source_width - narrower_width).max(0.);
         let count = preview.folding.side_len(comparison);
         let visible = code::visible_rows(preview.diff_scroll_y, viewport.height, height, count);
         let (start, end) = (visible.start, visible.end);

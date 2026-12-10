@@ -169,23 +169,45 @@ async fn baseline(root: &Path, revision: &str, path: &str) -> Result<Option<Stri
     }
     let entry = git(
         root,
-        &["--literal-pathspecs", "ls-tree", "-z", revision, "--", path],
+        &[
+            "--literal-pathspecs",
+            "ls-tree",
+            "-l",
+            "-z",
+            revision,
+            "--",
+            path,
+        ],
     )
     .await?;
     if entry.is_empty() {
         return Ok(None);
     }
+    let (metadata, _) = entry.split_at(
+        entry
+            .iter()
+            .position(|byte| *byte == b'\t')
+            .ok_or(Failure::Read)?,
+    );
+    let mut fields = std::str::from_utf8(metadata)
+        .map_err(|_| Failure::Read)?
+        .split_ascii_whitespace();
     // Submodule entries contain commit objects instead of source blobs.
-    if entry
-        .split(|byte| *byte == b' ')
-        .nth(1)
-        .is_none_or(|kind| kind != b"blob")
-    {
+    if fields.nth(1) != Some("blob") {
         return Ok(None);
     }
-    blob(root.to_owned(), revision.to_owned(), path.to_owned())
-        .await
-        .map(Some)
+    let object = fields
+        .next()
+        .filter(|id| valid_id(id))
+        .ok_or(Failure::Read)?;
+    let size = fields
+        .next()
+        .and_then(|size| size.parse::<u64>().ok())
+        .ok_or(Failure::Read)?;
+    if size > workspace::PREVIEW_LIMIT {
+        return Err(Failure::TooLarge);
+    }
+    workspace::decode(git(root, &["cat-file", "blob", object]).await?).map(Some)
 }
 
 /// Retain one bounded baseline, keyed by repository, immutable revision, and original path.
@@ -311,38 +333,48 @@ async fn working_baseline(directory: &Path, path: &Path) -> Result<Option<String
     let Some(root) = discovery::owner(&discovery.roots, &absolute) else {
         return Ok(None);
     };
-    absolute.strip_prefix(root).map_err(|_| Failure::Read)?;
     // A path filter hides the deleted side of staged renames.
-    let status = git(
-        root,
-        &[
-            "--literal-pathspecs",
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-        ],
-    )
-    .await?;
-    let changes = parse_status(&status, root);
-    let change = changes.get(&absolute);
-    let head = git(root, &["rev-parse", "--revs-only", "HEAD"]).await?;
-    let head = String::from_utf8(head).map_err(|_| Failure::Read)?;
-    let Some(head) = head.lines().find(|line| valid_id(line)) else {
-        return Ok(change.map(|_| String::new()));
-    };
-    let old_path = change
-        .and_then(|change| change.original.as_ref())
-        .unwrap_or(&absolute);
-    let old_path = old_path
+    let (status, head) = tokio::try_join!(
+        git(
+            root,
+            &["status", "--porcelain=v1", "-z", "--untracked-files=no"],
+        ),
+        git(root, &["rev-parse", "--revs-only", "HEAD"]),
+    )?;
+    let relative = absolute
         .strip_prefix(root)
         .map_err(|_| Failure::Read)?
         .components()
         .map(|part| part.as_os_str().to_str().ok_or(Failure::Read))
         .collect::<Result<Vec<_>, _>>()?
         .join("/");
-    let before = baseline(root, head, &old_path).await?;
-    Ok(before.or_else(|| change.map(|_| String::new())))
+    let change = status_entries(&status).find(|(path, _, _)| *path == relative);
+    let head = String::from_utf8(head).map_err(|_| Failure::Read)?;
+    if let Some(head) = head.lines().find(|line| valid_id(line)) {
+        let old_path = change
+            .and_then(|(_, _, original)| original)
+            .unwrap_or(&relative);
+        if let Some(before) = baseline(root, head, old_path).await? {
+            return Ok(Some(before));
+        }
+    }
+    if change.is_some() {
+        return Ok(Some(String::new()));
+    }
+    let untracked = git(
+        root,
+        &[
+            "--literal-pathspecs",
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            &relative,
+        ],
+    )
+    .await?;
+    Ok((untracked.strip_suffix(&[0]) == Some(relative.as_bytes())).then(String::new))
 }
 
 pub(crate) async fn working_file(directory: PathBuf, path: PathBuf) -> Result<Source, Failure> {

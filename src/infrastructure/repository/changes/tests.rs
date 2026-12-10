@@ -65,7 +65,7 @@ async fn working_files_compare_head_and_include_staged_and_untracked_changes() {
     fs::write(root.join("src/main.rs"), "staged\n").unwrap();
     git_test(root, &["add", "src/main.rs"]);
     fs::write(root.join("src/main.rs"), "working\n").unwrap();
-    fs::write(root.join("src/new file.rs"), "created\n").unwrap();
+    fs::write(root.join("src/new [file].rs"), "created\n").unwrap();
     fs::write(root.join("src/added.rs"), "added\n").unwrap();
     git_test(root, &["add", "src/added.rs"]);
     git_test(root, &["mv", "rename.rs", "renamed.rs"]);
@@ -75,7 +75,7 @@ async fn working_files_compare_head_and_include_staged_and_untracked_changes() {
         Some(FileStatus::Modified)
     );
     assert_eq!(
-        status.status(&root.join("src/new file.rs"), false),
+        status.status(&root.join("src/new [file].rs"), false),
         Some(FileStatus::Untracked)
     );
     assert_eq!(
@@ -91,7 +91,7 @@ async fn working_files_compare_head_and_include_staged_and_untracked_changes() {
         .await
         .unwrap();
     assert_eq!(renamed.previous.as_deref(), Some("same\n"));
-    let new = working_file(root.to_owned(), root.join("src/new file.rs"))
+    let new = working_file(root.to_owned(), root.join("src/new [file].rs"))
         .await
         .unwrap();
     assert_eq!(new.previous.as_deref(), Some(""));
@@ -111,6 +111,22 @@ async fn working_files_compare_head_and_include_staged_and_untracked_changes() {
     let nested = working_status(root.join("src")).await.unwrap();
     assert_eq!(nested.files.len(), 3);
     assert!(!nested.folders.contains_key(root));
+}
+
+#[tokio::test]
+async fn a_large_git_baseline_keeps_the_current_text_readable() {
+    let directory = project();
+    let root = directory.path();
+    let path = root.join("file.txt");
+    fs::write(&path, vec![b'a'; workspace::PREVIEW_LIMIT as usize + 1]).unwrap();
+    git_test(root, &["add", "file.txt"]);
+    git_test(root, &["commit", "-m", "Initial"]);
+    fs::write(&path, "current\n").unwrap();
+
+    let source = working_file(root.to_owned(), path).await.unwrap();
+    assert_eq!(source.text, "current\n");
+    assert!(source.previous.is_none());
+    assert!(source.comparison_failed);
 }
 
 #[tokio::test]

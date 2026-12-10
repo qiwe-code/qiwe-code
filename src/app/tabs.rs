@@ -1101,8 +1101,12 @@ impl App {
         if stage == Preparation::Text && preview.editor_target(&document).is_some() {
             return self.finish_preview(id, Ok(Arc::unwrap_or_clone(document)));
         }
-        preview.folding.refresh(&document);
-        preview.document = Some(Arc::clone(&document));
+        let git_comparison = matches!(source, Source::Commit { .. })
+            || (git_enabled && preview.working_comparison());
+        if !git_comparison || document.page.is_some() {
+            preview.folding.refresh(&document);
+            preview.document = Some(Arc::clone(&document));
+        }
         preview.error = None;
         match stage {
             Preparation::Text => {
@@ -1300,6 +1304,20 @@ impl App {
         } else {
             Task::none()
         }
+    }
+
+    pub(super) fn resize_diff(
+        &mut self,
+        id: u64,
+        before_share: f32,
+        finished: bool,
+    ) -> Task<Message> {
+        if self.preview().id != id || self.workspace.preferences.diff_view != DiffView::SideBySide {
+            return Task::none();
+        }
+        self.workspace.preferences.diff_before_share =
+            crate::domain::workspace::Preferences::clamp_diff_before_share(before_share);
+        if finished { self.save() } else { Task::none() }
     }
 
     pub(super) fn expand_unchanged(

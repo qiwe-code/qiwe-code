@@ -182,10 +182,12 @@ together. Matching content fingerprints avoid repeated highlighting and preserve
 Preview refreshes reuse the status snapshot's canonical scope and repository roots. A single bounded
 cache retains the previous source by repository, HEAD revision, and original path. Polling still
 resolves HEAD, so branch switches invalidate cached baselines. Git commands disable optional index
-writes. Source comparison reads bounded blobs and keeps all source contents in memory. The `similar`
-crate compares source lines with a 300-millisecond algorithm budget on blocking workers. The viewer
-retains unchanged lines and marks inserted, replaced, and removed lines without losing syntax
-colors.
+writes. Opening a comparison resolves HEAD and checks tracked status in parallel. Git checks
+untracked status only for the requested file when neither the baseline nor tracked status covers it.
+The tree entry supplies the blob size and identifier before the read. Source comparison keeps
+bounded blobs in memory. The `similar` crate compares source lines on blocking workers with a
+300-millisecond algorithm budget. The viewer retains unchanged lines and syntax colors. It marks
+inserted, replaced, and removed lines.
 
 Comparisons retain aligned pairs that reference the unified document's highlighted lines. Each pair
 keeps both original line numbers. Change blocks provide connector geometry without copying source
@@ -203,11 +205,12 @@ line numbers and word highlights through this index. Both comparison views share
 span builder. Unified rows distinguish previous replacement blocks from their new lines. Compact
 wave separators use the existing folding ranges, expansion messages, and fixed row heights.
 
-The comparison view virtualizes both columns with the existing source-row cache. Scroll messages
-synchronize both offsets. The widest source column sets a shared content width. Each tab keeps
-separate positions for the two comparison views. Shared folding maps unchanged ranges into both
-projections. Expanding either column expands the same source range in both columns and the unified
-view. Connector drawing visits only blocks intersecting the viewport.
+The comparison view virtualizes both columns with the existing source-row cache. The central divider
+adjusts a shared width preference and saves it when the drag ends. Both columns use the same
+horizontal scroll range even when their widths differ. Scroll messages synchronize both offsets.
+Each tab keeps separate positions for the two comparison views. Shared folding maps unchanged ranges
+into both projections. Expanding either column expands the same source range in both columns and the
+unified view. Connector drawing visits only blocks intersecting the viewport.
 
 Document preparation merges adjacent changes into status ranges for the scrollbar overview. Folding
 projects these ranges into visible rows. Two-column overviews reuse the projected change blocks.
@@ -246,11 +249,11 @@ Consolas. Linux retains the renderer's monospace family. Explicit platform famil
 fallback searches when the renderer's default monospace font is unavailable. See
 [the scroll performance audit](performance.md) for measurements and reproduction commands.
 
-Opening a file first publishes plain text, then syntax colors, then Git comparison lines. Blocking
-workers prepare each document. Comparison reuses the current file's highlighted lines. An overlaid
-progress bar leaves the code viewport size unchanged. Shared immutable documents keep background
-preparation separate from visible content. Stage and generation guards reject results from closed
-tabs or replaced projects.
+Ordinary previews show plain text before syntax colors. Git comparisons publish the prepared
+document after the comparison stage. Blocking workers prepare each document. Comparison reuses the
+current file's highlighted lines. An overlaid progress bar leaves the code viewport size unchanged.
+Shared immutable documents keep background preparation separate from visible content. Stage and
+generation guards reject results from closed tabs or replaced projects.
 
 File tabs own separate source documents, loading states, and scroll offsets. Selecting tabs reuses
 documents without copying their contents. Stable request identifiers route background results to
