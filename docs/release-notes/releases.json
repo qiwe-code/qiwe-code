@@ -5201,7 +5201,7 @@
     ]
   },
   {
-    "version": "unreleased",
+    "version": "1.7.4",
     "status": "prepared",
     "publishedAt": null,
     "tags": [],
@@ -5395,19 +5395,6 @@
         ]
       },
       {
-        "id": "side-by-side-diff-horizontal-scroll",
-        "category": "changed",
-        "text": {
-          "en": "Both columns scroll together horizontally and vertically in side-by-side comparisons.",
-          "ru": "Обе колонки сравнения прокручиваются вместе по горизонтали и вертикали.",
-          "es": "Ambas columnas se desplazan juntas en horizontal y vertical en las comparaciones en paralelo."
-        },
-        "sources": [
-          "src/app/tabs.rs",
-          "src/ui/screens/diff.rs"
-        ]
-      },
-      {
         "id": "editor-contributor-guide",
         "category": "added",
         "text": {
@@ -5418,6 +5405,28 @@
         "sources": [
           "CONTRIBUTING.md",
           "docs/rules/workflow.md"
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.7.5",
+    "status": "prepared",
+    "publishedAt": null,
+    "tags": [],
+    "source": null,
+    "items": [
+      {
+        "id": "side-by-side-diff-horizontal-scroll",
+        "category": "changed",
+        "text": {
+          "en": "Both columns scroll together horizontally and vertically in side-by-side comparisons.",
+          "ru": "Обе колонки сравнения прокручиваются вместе по горизонтали и вертикали.",
+          "es": "Ambas columnas se desplazan juntas en horizontal y vertical en las comparaciones en paralelo."
+        },
+        "sources": [
+          "src/app/tabs.rs",
+          "src/ui/screens/diff.rs"
         ]
       },
       {
@@ -5470,5 +5479,13 @@
         ]
       }
     ]
+  },
+  {
+    "version": "unreleased",
+    "status": "prepared",
+    "publishedAt": null,
+    "tags": [],
+    "source": null,
+    "items": []
   }
 ]
