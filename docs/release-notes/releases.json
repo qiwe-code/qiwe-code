@@ -5411,10 +5411,12 @@
   },
   {
     "version": "1.7.5",
-    "status": "prepared",
-    "publishedAt": null,
-    "tags": [],
-    "source": null,
+    "status": "released",
+    "publishedAt": "2026-12-11T13:16:08Z",
+    "tags": [
+      "v1.7.5"
+    ],
+    "source": "97f76b8405d1d17cab2359b5d0af851b0c238328",
     "items": [
       {
         "id": "working-file-shortcut-position",
