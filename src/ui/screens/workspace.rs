@@ -520,7 +520,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
                 (can_edit
                     && has_spaces
                     && (app.show_all_projects
-                        || app.collapsed_spaces.len() < app.workspace.spaces.len()))
+                        || app.workspace.spaces.iter().any(|space| !space.collapsed)))
                 .then_some(Message::SetAllSpacesCollapsed(true)),
                 false,
             ),
@@ -530,7 +530,8 @@ fn sidebar(app: &App) -> Element<'_, Message> {
                 Key::ExpandAllSpaces,
                 (can_edit
                     && has_spaces
-                    && (app.show_all_projects || !app.collapsed_spaces.is_empty()))
+                    && (app.show_all_projects
+                        || app.workspace.spaces.iter().any(|space| space.collapsed)))
                 .then_some(Message::SetAllSpacesCollapsed(false)),
                 false,
             ),
@@ -671,7 +672,7 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
     let animate_actions = app.animations_enabled();
     let now = Instant::now();
     for (space_index, group) in app.workspace.spaces.iter().enumerate() {
-        let collapsed = app.collapsed_spaces.contains(&space_index);
+        let collapsed = group.collapsed;
         let slide = app.space_projects_slide(space_index, now);
         let mut group_body = Column::new().spacing(2).width(Length::Fill);
         let count = group
@@ -1543,7 +1544,7 @@ fn space_menu<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Messa
                         .id("space-menu-edit"),
                 ];
                 if !group.projects.is_empty() {
-                    let key = if app.collapsed_spaces.contains(&index) {
+                    let key = if group.collapsed {
                         Key::SpaceExpandProjects
                     } else {
                         Key::SpaceCollapseProjects
@@ -1843,7 +1844,7 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
     ];
     let tab = app.preview();
     let markdown_mode = app.markdown_view_mode();
-    let ready = tab.error.is_none() && !tab.loading && app.editor_buffer().is_none();
+    let ready = tab.error.is_none() && !tab.loading;
     let comparison = ready
         && app
             .preview()
@@ -1856,8 +1857,7 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
             .document
             .as_ref()
             .is_some_and(|document| document.can_fold());
-    let edit_comparison = tab.can_edit_comparison() || tab.editing_comparison;
-    let controls = usize::from(comparison) + usize::from(folding) + usize::from(edit_comparison);
+    let controls = usize::from(comparison) + usize::from(folding);
     let markdown_width = if markdown_mode.is_some() {
         MARKDOWN_BUTTONS.len() as f32 * theme::FILE_TAB_TOOL_HEIGHT + theme::FILE_TAB_TOOL_GAP
     } else {
@@ -2077,25 +2077,6 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
             tooltip::Position::Bottom,
         ));
     }
-    if edit_comparison {
-        bar = bar.push(
-            container(IconButton::Inline(theme::FILE_TAB_TOOL_SIZE).view(
-                &app.i18n,
-                if tab.editing_comparison {
-                    Icon::SplitDiff
-                } else {
-                    Icon::Rename
-                },
-                if tab.editing_comparison {
-                    Key::DiffFinishEditing
-                } else {
-                    Key::DiffEdit
-                },
-                Some(Message::ToggleComparisonEdit(tab.id)),
-            ))
-            .id("edit-working-comparison"),
-        );
-    }
     if comparison {
         let split = app.workspace.preferences.diff_view == DiffView::SideBySide;
         bar = bar.push(
@@ -2187,7 +2168,7 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
 
 fn source_pane(app: &App) -> Element<'_, Message> {
     let content: Element<'_, Message> = if let Some(buffer) = app.editor_buffer() {
-        if app.preview().editing_comparison
+        if app.is_editable_comparison()
             && let Some(document) = &app.preview().document
             && let Some(comparison) = &document.comparison
         {
@@ -2445,10 +2426,11 @@ fn source_pane(app: &App) -> Element<'_, Message> {
                     scroll,
                     document,
                     &app.preview().folding,
-                    None,
+                    code::overview::Rows::Unified,
                     code::overview::Layout {
                         rows: count,
                         row_height: height,
+                        top_inset: 0.,
                         viewport,
                         content_width: width,
                     },

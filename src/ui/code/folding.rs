@@ -76,6 +76,35 @@ impl Folding {
         }
     }
 
+    pub(crate) fn after_line_at(&self, comparison: &Comparison, row: usize) -> usize {
+        if !self.collapsed {
+            return comparison.after_line_at(row);
+        }
+        match self.side_rows.get(row) {
+            Some(SideRow::Line(row)) => comparison.after_line_at(*row),
+            Some(SideRow::Fold { numbers, .. }) => numbers[1].start - 1,
+            None => comparison.after_line_at(comparison.rows.len()),
+        }
+    }
+
+    pub(crate) fn row_at_after_line(&self, comparison: &Comparison, line: usize) -> usize {
+        let mut first = 0;
+        let mut end = self.side_len(comparison);
+        while first < end {
+            let middle = first + (end - first) / 2;
+            if self.after_line_at(comparison, middle) < line {
+                first = middle + 1;
+            } else {
+                end = middle;
+            }
+        }
+        if self.after_line_at(comparison, first) == line {
+            first
+        } else {
+            first.saturating_sub(1)
+        }
+    }
+
     pub(crate) fn side_hunks<'a>(&'a self, comparison: &'a Comparison) -> &'a [Hunk] {
         if self.collapsed {
             &self.side_hunks

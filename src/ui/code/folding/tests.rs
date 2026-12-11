@@ -128,3 +128,24 @@ fn side_folds_share_expansion_and_keep_each_versions_line_numbers() {
     assert!(!folding.rows.contains(&Row::Fold(range)));
     assert!(matches!(folding.side_row(0), SideRow::Fold { .. }));
 }
+
+#[test]
+fn maps_editor_lines_past_deletions_and_into_folded_ranges() {
+    let document = Document::from_source(
+        Source {
+            text: "first\nkeep one\nkeep two\nlast\n".into(),
+            previous: Some("first\nremoved\nremoved too\nkeep one\nkeep two\nlast\n".into()),
+            ..Source::default()
+        },
+        "txt",
+    );
+    let comparison = document.comparison.as_ref().unwrap();
+    let mut folding = Folding::default();
+    assert_eq!(folding.after_line_at(comparison, 2), 1);
+    assert_eq!(folding.after_line_at(comparison, 4), 2);
+    assert_eq!(folding.row_at_after_line(comparison, 2), 4);
+    folding.toggle(&document);
+    assert_eq!(folding.row_at_after_line(comparison, 2), 3);
+    assert_eq!(folding.row_at_after_line(comparison, 3), 3);
+    assert!(matches!(folding.side_row(3), SideRow::Fold { .. }));
+}

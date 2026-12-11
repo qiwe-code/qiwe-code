@@ -426,7 +426,7 @@ impl App {
                 if self.workspace.move_space(from, to) {
                     self.cancel_archived_project_deletion();
                     self.project_selection = None;
-                    self.remap_space_indices(|index| {
+                    self.remap_space_slides(|index| {
                         Some(crate::domain::workspace::moved_index(index, from, to))
                     });
                     self.space_menu = None;
@@ -550,7 +550,7 @@ impl App {
         self.space_draft = None;
         self.space_delete_confirmation = None;
         self.space_request += 1;
-        self.remap_space_indices(|space| {
+        self.remap_space_slides(|space| {
             (space != index).then(|| space - usize::from(space > index))
         });
         self.finish_membership_change(previous)

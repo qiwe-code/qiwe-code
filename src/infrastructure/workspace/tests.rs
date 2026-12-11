@@ -39,6 +39,7 @@ fn legacy_storage_is_backed_up_before_spaces_are_saved() {
     save_at(&path, &workspace).unwrap();
     let restored = load_at(&path).unwrap();
     assert_eq!(restored.spaces[0].name, "Team");
+    assert!(!restored.spaces[0].collapsed);
     assert_eq!(restored.spaces[0].projects.len(), 2);
     assert_eq!(restored.preferences.language.as_deref(), Some("ru"));
     assert_eq!(
@@ -53,6 +54,24 @@ fn legacy_storage_is_backed_up_before_spaces_are_saved() {
     std::fs::write(&path, b"invalid json").unwrap();
     assert!(matches!(load_at(&path), Err(Failure::Storage)));
     assert_eq!(std::fs::read(&path).unwrap(), b"invalid json");
+}
+
+#[test]
+fn existing_spaces_start_expanded_and_save_changed_visibility() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workspace.json");
+    std::fs::write(&path, br#"{"version":2,"spaces":[{"name":"Work"}]}"#).unwrap();
+    let mut workspace = load_at(&path).unwrap();
+    assert!(!workspace.spaces[0].collapsed);
+
+    workspace.spaces[0].collapsed = true;
+    save_at(&path, &workspace).unwrap();
+    let mut workspace = load_at(&path).unwrap();
+    assert!(workspace.spaces[0].collapsed);
+
+    workspace.spaces[0].collapsed = false;
+    save_at(&path, &workspace).unwrap();
+    assert!(!load_at(&path).unwrap().spaces[0].collapsed);
 }
 
 #[test]

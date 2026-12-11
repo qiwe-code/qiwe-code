@@ -487,8 +487,11 @@ impl WheelMotion {
 
 enum ViewportRequest<Editor> {
     Restore(usize, ScrollLine<Editor>),
+    RestoreViewport(usize, Vector, ApplyViewport<Editor>),
     RevealCursorAtTop,
 }
+
+type ApplyViewport<Editor> = fn(&mut Editor, usize, Vector);
 
 struct Internal<R>
 where
@@ -517,6 +520,17 @@ where
         apply: fn(&mut R::Editor, f32) -> bool,
     ) -> bool {
         apply(&mut self.0.get_mut().editor, offset)
+    }
+
+    /// Scrolls to a companion pane's vertical position without moving the cursor.
+    pub fn scroll_vertically(
+        &mut self,
+        pixels: f32,
+        apply: fn(&mut R::Editor, f32) -> bool,
+    ) -> bool {
+        let internal = self.0.get_mut();
+        internal.wheel_motion = None;
+        apply(&mut internal.editor, pixels)
     }
 
     /// Creates an empty [`Content`].
@@ -550,7 +564,10 @@ where
         let internal = self.0.get_mut();
         internal.wheel_motion = None;
         let top = match internal.viewport_request {
-            Some(ViewportRequest::Restore(top, _)) => top,
+            Some(
+                ViewportRequest::Restore(top, _)
+                | ViewportRequest::RestoreViewport(top, _, _),
+            ) => top,
             _ => read_scroll(&internal.editor),
         };
         let cursor = internal.editor.cursor();
@@ -592,6 +609,30 @@ where
         let last = internal.editor.line_count().saturating_sub(1);
         internal.viewport_request =
             Some(ViewportRequest::Restore(top.min(last), read_scroll));
+    }
+
+    /// Restores the first visible line and its pixel offsets after layout.
+    pub fn restore_viewport(
+        &mut self,
+        top: usize,
+        offset: Vector,
+        apply: fn(&mut R::Editor, usize, Vector),
+    ) {
+        let internal = self.0.get_mut();
+        internal.wheel_motion = None;
+        let last = internal.editor.line_count().saturating_sub(1);
+        internal.viewport_request =
+            Some(ViewportRequest::RestoreViewport(top.min(last), offset, apply));
+    }
+
+    /// Reads a queued viewport restoration before the widget lays out.
+    pub fn pending_viewport(&self) -> Option<(usize, Vector)> {
+        match self.0.borrow().viewport_request {
+            Some(ViewportRequest::RestoreViewport(top, offset, _)) => {
+                Some((top, offset))
+            }
+            _ => None,
+        }
     }
 
     /// Places the cursor at the top edge when the remaining text fills the viewport.
@@ -915,6 +956,11 @@ where
                 internal.editor.perform(Action::Scroll { lines });
                 update(&mut internal.editor, bounds);
             }
+        }
+        if let Some(ViewportRequest::RestoreViewport(top, offset, apply)) =
+            request
+        {
+            apply(&mut internal.editor, top, offset);
         }
 
         match self.height {

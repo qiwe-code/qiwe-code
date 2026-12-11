@@ -15,6 +15,7 @@ fn app() -> App {
     let mut app = App::new(Rc::new(I18n::new(Language::English)));
     app.workspace.spaces = vec![Space {
         name: "Work".into(),
+        collapsed: false,
         projects: vec![Project {
             name: "Alpha".into(),
             directory: PathBuf::from("/tmp/alpha"),

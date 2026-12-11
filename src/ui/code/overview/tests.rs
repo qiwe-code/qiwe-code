@@ -4,25 +4,25 @@ use crate::{domain::changes::Source, ui::code::LineChange};
 #[test]
 fn overview_positions_span_the_document_and_preserve_tiny_end_changes() {
     let rail = Size::new(4., 500.);
-    let first = mark_bounds(&(0..20), 20., 2000., rail).unwrap();
-    let middle = mark_bounds(&(50..51), 20., 2000., rail).unwrap();
-    let last = mark_bounds(&(99..100), 20., 2000., rail).unwrap();
+    let first = mark_bounds(&(0..20), 20., 2000., 0., rail).unwrap();
+    let middle = mark_bounds(&(50..51), 20., 2000., 0., rail).unwrap();
+    let last = mark_bounds(&(99..100), 20., 2000., 0., rail).unwrap();
     assert_eq!(first, Rectangle::new(Point::ORIGIN, Size::new(4., 100.)));
     assert_eq!(middle.y, 250.);
     assert_eq!(last.y + last.height, rail.height);
-    let tiny = mark_bounds(&(999_999..1_000_000), 20., 20_000_000., rail).unwrap();
+    let tiny = mark_bounds(&(999_999..1_000_000), 20., 20_000_000., 0., rail).unwrap();
     assert!(tiny.height >= theme::CODE_CHANGE_MARK_MIN_HEIGHT);
     assert_eq!(tiny.y + tiny.height, rail.height);
-    let anchor = mark_bounds(&(100..100), 20., 2000., rail).unwrap();
+    let anchor = mark_bounds(&(100..100), 20., 2000., 0., rail).unwrap();
     assert_eq!(
         anchor,
         Rectangle::new(Point::new(0., 497.), Size::new(4., 3.))
     );
-    assert!(mark_bounds(&(0..1), 20., 2000., Size::ZERO).is_none());
+    assert!(mark_bounds(&(0..1), 20., 2000., 0., Size::ZERO).is_none());
 }
 
 #[test]
-fn overview_marks_follow_folding_expansion_and_each_comparison_side() {
+fn overview_marks_follow_folding_expansion_and_cover_both_comparison_sides() {
     let before = (0..100)
         .map(|index| format!("line {index}\n"))
         .collect::<String>();
@@ -57,19 +57,19 @@ fn overview_marks_follow_folding_expansion_and_each_comparison_side() {
                 .all(|index| comparison.unified_line(index).unwrap().change == Some(mark.change))
         );
     }
-    let before_marks: Vec<_> = Marks::Side(folding.side_hunks(comparison), Side::Before)
+    let marks: Vec<_> = Marks::Split(folding.side_hunks(comparison))
         .iter()
         .collect();
-    let after_marks: Vec<_> = Marks::Side(folding.side_hunks(comparison), Side::After)
-        .iter()
-        .collect();
-    assert!(
-        before_marks[2].rows.is_empty(),
-        "Insertions leave an anchor on the previous side"
-    );
-    assert!(
-        after_marks[1].rows.is_empty(),
-        "Deletions leave an anchor on the current side"
+    assert_eq!(
+        marks
+            .iter()
+            .map(|mark| (mark.change, mark.rows.len()))
+            .collect::<Vec<_>>(),
+        vec![
+            (LineChange::Modified, 1),
+            (LineChange::Removed, 1),
+            (LineChange::Added, 1),
+        ]
     );
     folding.toggle(&document);
     assert_eq!(folding.unified_marks(comparison)[0].rows.start, 1);

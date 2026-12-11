@@ -4,7 +4,7 @@ use crate::core::text::editor::{
 };
 use crate::core::text::highlighter::{self, Highlighter};
 use crate::core::text::{LineHeight, Wrapping};
-use crate::core::{Font, Pixels, Point, Rectangle, Size};
+use crate::core::{Font, Pixels, Point, Rectangle, Size, Vector};
 use crate::text;
 
 use cosmic_text::Edit as _;
@@ -105,6 +105,23 @@ impl Editor {
     /// Scrolls along the horizontal axis by a logical pixel distance.
     pub fn scroll_horizontally_by_pixels(&mut self, pixels: f32) -> bool {
         self.set_horizontal_scroll(self.horizontal_scroll().0 + pixels)
+    }
+
+    /// Restores the viewport without moving the cursor.
+    pub fn restore_viewport(&mut self, line: usize, offset: Vector) {
+        self.with_internal_mut(|internal| {
+            let mut font_system =
+                text::font_system().write().expect("Write font system");
+            let buffer = buffer_mut_from_editor(&mut internal.editor);
+            buffer.set_scroll(cosmic_text::Scroll {
+                line: line.min(buffer.lines.len().saturating_sub(1)),
+                vertical: offset.y.clamp(0.0, buffer.metrics().line_height),
+                horizontal: offset.x,
+            });
+            buffer.shape_until_scroll(font_system.raw(), false);
+            clamp_first_line_scroll(buffer);
+            update_horizontal_extent(internal);
+        });
     }
 
     /// Creates a [`Weak`] reference to the [`Editor`].

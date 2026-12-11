@@ -161,6 +161,106 @@ fn editable_file_opens_as_soon_as_plain_text_arrives() {
 }
 
 #[tokio::test]
+async fn file_open_and_tab_selection_focus_the_editor_without_a_click() {
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+        widget::Id,
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
+
+    let mut app = app();
+    let first = open(&mut app, "first.txt");
+    let second = open(&mut app, "second.txt");
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut cache = user_interface::Cache::default();
+    let size = iced::Size::new(1080., 720.);
+
+    for (id, select) in [(second, false), (first, true)] {
+        let completion = if select {
+            let _ = app.finish_preview(first, Ok(Document::plain("first".into())));
+            app.select_tab(first)
+        } else {
+            app.finish_preview(second, Ok(Document::plain("second".into())))
+        };
+        let editor_id = Id::from(format!("text-editor-{id}"));
+        let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+        let mut stream = task::into_stream(completion).unwrap();
+        while let Some(action) = stream.next().await {
+            if let Action::Widget(mut operation) = action {
+                ui.operate(&renderer, operation.as_mut());
+            }
+        }
+        let mut focused = operation::focusable::is_focused(editor_id);
+        ui.operate(&renderer, &mut operation::black_box(&mut focused));
+        assert!(matches!(focused.finish(), operation::Outcome::Some(true)));
+        cache = ui.into_cache();
+    }
+}
+
+#[test]
+fn reopening_an_editor_restores_its_cursor_and_scroll_offsets() {
+    let text = format!("{}\n", "source ".repeat(60)).repeat(120);
+    let mut app = app();
+    let first = open(&mut app, "first.txt");
+    let _ = app.finish_preview(first, Ok(Document::plain(text.clone())));
+    let saved = EditorPosition {
+        caret: (28, 2),
+        anchor: Some((28, 1)),
+        top_line: 24,
+        scroll_x: 60.,
+        scroll_y: 3.5,
+    };
+    app.preview_mut()
+        .editor
+        .as_mut()
+        .unwrap()
+        .restore_view_position(saved);
+    let position = |app: &App| {
+        let editor = app.editor_buffer().unwrap();
+        let _ui = iced_test::Simulator::with_size(
+            diff_settings(),
+            (1080., 720.),
+            crate::ui::editor::view(app, editor, false),
+        );
+        editor.view_position()
+    };
+    assert_eq!(position(&app), saved);
+
+    let other = open(&mut app, "other.txt");
+    let _ = app.finish_preview(other, Ok(Document::plain(text.clone())));
+    assert_eq!(position(&app).caret, (0, 0));
+    let _ = app.select_tab(first);
+    assert_eq!(position(&app), saved);
+
+    let edited_on_disk = text.replace("source ", "changed");
+    let _ = app.finish_preview(first, Ok(Document::plain(edited_on_disk.clone())));
+    assert_eq!(position(&app), saved);
+
+    let _ = app.close_tab(first);
+    app.tabs.trim_closed_documents(0);
+    let reopened = open(&mut app, "first.txt");
+    let _ = app.finish_preview(reopened, Ok(Document::plain(text.clone())));
+    assert_eq!(position(&app), saved);
+
+    app.remember_project_tabs();
+    let mut restored = self::app();
+    restored.workspace =
+        serde_json::from_value(serde_json::to_value(&app.workspace).unwrap()).unwrap();
+    let _ = restored.load_directory();
+    assert_eq!(restored.preview().title, "first.txt");
+    let id = restored.preview().id;
+    let _ = restored.finish_preview(id, Ok(Document::plain(edited_on_disk)));
+    assert_eq!(position(&restored), saved);
+}
+
+#[tokio::test]
 async fn a_file_can_finish_opening_while_another_tab_is_active() {
     use iced::futures::StreamExt;
     use iced_test::runtime::{Action, task};
@@ -216,9 +316,35 @@ fn diff_settings() -> iced::Settings {
 }
 
 fn comparison_app() -> App {
+    comparison_fixture(false)
+}
+
+fn comparison_fixture(editable: bool) -> App {
     let mut app = app();
     app.panes = iced::widget::pane_grid::State::new(super::super::Panel::Workspace).0;
-    let id = open_change(&mut app, "balance.py");
+    if editable {
+        open_change(&mut app, "balance.py");
+    } else {
+        let _ = app.open_source(Source::Commit {
+            root: PathBuf::from("project"),
+            commit: Box::new(Commit {
+                id: "f".repeat(40),
+                parents: vec!["a".repeat(40)],
+                subject: "Update balance".into(),
+                author: String::new(),
+                is_current_author: false,
+                date: String::new(),
+                timestamp: 0,
+                refs: String::new(),
+                graph: GraphRow::default(),
+            }),
+            file: ChangedFile {
+                path: "balance.py".into(),
+                status: 'M',
+            },
+        });
+    }
+    let id = app.preview().id;
     let before = "from decimal import Decimal\n\ndef get_balance(account):\n    balance = account.balance\n    fee = Decimal('10.00')\n    return balance - fee\n\ndef serialize_account(account):\n    return {\n        'name': account.name,\n        'balance': get_balance(account),\n        'currency': 'USD',\n    }\n\n# End of account helpers\n";
     let after = "from decimal import Decimal\n\ndef get_balance(account):\n    balance = account.balance\n    fee = Decimal('5.00')\n    discount = account.discount\n    return balance - fee + discount\n\ndef serialize_account(account):\n    return {\n        'name': account.name,\n        'balance': get_balance(account),\n    }\n\n# End of account helpers\n\ndef is_active(account):\n    return account.enabled\n";
     let _ = app.finish_preview(
@@ -232,7 +358,7 @@ fn comparison_app() -> App {
             "py",
         )),
     );
-    assert!(app.preview().editor.is_none());
+    assert_eq!(app.preview().editor.is_some(), editable);
     app
 }
 
@@ -264,11 +390,7 @@ async fn working_comparison_edits_and_saves_the_file_while_keeping_its_git_basel
         )),
     );
     let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
-    ui.click(Id::new("edit-working-comparison")).unwrap();
-    for message in ui.into_messages() {
-        let _ = app.update(message);
-    }
-    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    assert!(ui.find(Id::new("edit-working-comparison")).is_err());
     assert!(ui.find(Id::from(format!("text-editor-{tab}"))).is_ok());
     assert!(ui.find(Id::new("diff-line-0-1")).is_ok());
     drop(ui);
@@ -277,7 +399,7 @@ async fn working_comparison_edits_and_saves_the_file_while_keeping_its_git_basel
         tab,
         text_editor::Action::Edit(text_editor::Edit::Insert(' ')),
     )));
-    let save = app.update(Message::ToggleComparisonEdit(tab));
+    let save = app.update(Message::Editor(super::super::editor::Event::Save));
     let mut stream = task::into_stream(save).unwrap();
     let result = loop {
         let event = stream.next().await.expect("save action");
@@ -292,8 +414,7 @@ async fn working_comparison_edits_and_saves_the_file_while_keeping_its_git_basel
         std::fs::read_to_string(path).unwrap(),
         format!(" {working}")
     );
-    assert!(!app.preview().editing_comparison);
-    assert!(app.editor_buffer().is_none());
+    assert!(app.editor_buffer().is_some());
     assert_eq!(
         app.preview()
             .document
@@ -306,6 +427,55 @@ async fn working_comparison_edits_and_saves_the_file_while_keeping_its_git_basel
             .as_str(),
         before
     );
+}
+
+#[test]
+fn working_comparison_scrolls_both_versions_without_moving_the_editor_caret() {
+    use iced::{Event, mouse, widget::Id};
+    let mut app = comparison_fixture(true);
+    app.workspace.preferences.interface_animations = false;
+    let tab = app.preview().id;
+    let before = (0..180)
+        .map(|line| format!("line {line}\n"))
+        .collect::<String>();
+    let after = before.replace("line 1\nline 2\n", "");
+    let _ = app.finish_preview(
+        tab,
+        Ok(Document::from_source(
+            crate::domain::changes::Source {
+                text: after,
+                previous: Some(before),
+                ..Default::default()
+            },
+            "txt",
+        )),
+    );
+    let row_height = app.diff_row_height();
+    let caret = app.editor_buffer().unwrap().content.cursor();
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    let editor = ui.find(Id::from(format!("text-editor-{tab}"))).unwrap();
+    ui.point_at(editor.visible_bounds().unwrap().center());
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+        delta: mouse::ScrollDelta::Pixels {
+            x: 0.,
+            y: -20. * row_height,
+        },
+    })]);
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!((app.preview().diff_scroll_y / row_height - 22.).abs() < 0.1);
+
+    let _ = app.update(Message::DiffScrolled {
+        id: tab,
+        side: Side::Before,
+        x: 0.,
+        y: 42. * row_height,
+    });
+    let buffer = app.editor_buffer().unwrap();
+    assert_eq!(buffer.content.cursor(), caret);
+    let position = buffer.view_position();
+    assert!((position.top_line as f32 + position.scroll_y / row_height - 40.).abs() < 0.1);
 }
 
 #[test]
@@ -530,6 +700,18 @@ async fn f4_carries_the_selection_from_the_previous_version_into_the_working_fil
             selection: Some(text_editor::Position { line: 2, column: 0 }),
         }
     );
+    let _ = app.select_tab(diff);
+    let _ = app.update(Message::Editor(super::super::editor::Event::Action(
+        diff,
+        text_editor::Action::Move(text_editor::Motion::DocumentEnd),
+    )));
+    let preview = app.preview();
+    assert!(
+        preview
+            .selection
+            .file_cursor(preview.document.as_ref().unwrap())
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -606,7 +788,7 @@ async fn navigating_to_a_change_and_restoring_it_updates_the_diff_and_supports_u
     use crate::app::{editor, tabs::comparison::Event};
     use iced::futures::StreamExt;
     use iced_test::runtime::{Action, task};
-    let mut app = comparison_app();
+    let mut app = comparison_fixture(true);
     let id = app.preview().id;
     let original = app.preview().document.as_ref().unwrap().text.clone();
     let _ = app.update(Message::Comparison(Event::Step(true)));
@@ -945,10 +1127,10 @@ fn change_overviews_leave_scrollbar_dragging_and_wheel_scrolling_available() {
                 )),
             );
             let targets: &[(&str, &str)] = if mode == DiffView::SideBySide {
-                &[
-                    ("source-before", "source-overview-before"),
-                    ("source-after", "source-overview-after"),
-                ]
+                &[(
+                    crate::ui::code::comparison::CENTER_SCROLL_ID,
+                    "source-overview-center",
+                )]
             } else {
                 &[("source-code", "source-overview-unified")]
             };
@@ -961,12 +1143,26 @@ fn change_overviews_leave_scrollbar_dragging_and_wheel_scrolling_available() {
                     .unwrap()
                     .visible_bounds()
                     .unwrap();
+                if mode == DiffView::SideBySide {
+                    let before = ui
+                        .find(Id::new("source-before"))
+                        .unwrap()
+                        .visible_bounds()
+                        .unwrap();
+                    let after = ui
+                        .find(Id::new("source-after"))
+                        .unwrap()
+                        .visible_bounds()
+                        .unwrap();
+                    assert!(
+                        (pane.center_x() - (before.x + before.width + after.x) / 2.).abs() < 0.1
+                    );
+                }
                 assert_eq!(marks.width, theme::CODE_CHANGE_MARK_WIDTH);
                 assert!((marks.x + marks.width - pane.x - pane.width).abs() < 0.1);
                 assert_eq!(marks.y, pane.y);
                 assert!(marks.y + marks.height <= pane.y + pane.height);
                 if width == 1440.
-                    && source != "source-after"
                     && let Some(output) =
                         crate::infrastructure::paths::render_dir().map(PathBuf::from)
                 {
@@ -1008,6 +1204,62 @@ fn change_overviews_leave_scrollbar_dragging_and_wheel_scrolling_available() {
     }
 }
 
+#[tokio::test]
+async fn comparison_gutter_stays_visible_across_empty_rows_and_below_source() {
+    use iced::{Color, Point, Size, mouse, widget::Id};
+    use iced_test::{core::renderer::Headless, runtime::UserInterface};
+
+    let mut app = comparison_app();
+    app.workspace.preferences.diff_view = DiffView::SideBySide;
+    app.workspace.preferences.line_numbers = true;
+    app.workspace.preferences.theme = Some(crate::domain::theme::DARCULA_ID.into());
+    let id = app.preview().id;
+    let _ = app.finish_preview(
+        id,
+        Ok(Document::from_source(
+            crate::domain::changes::Source {
+                text: "first\nlast\n".into(),
+                previous: Some("first\nremoved\nlast\n".into()),
+                ..Default::default()
+            },
+            "txt",
+        )),
+    );
+    let size = Size::new(1080., 720.);
+    let mut sim = iced_test::Simulator::with_size(diff_settings(), size, app.view());
+    let line = |sim: &mut iced_test::Simulator<_, _>, number| {
+        sim.find(Id::from(format!("diff-line-1-{number}")))
+            .unwrap()
+            .visible_bounds()
+            .unwrap()
+    };
+    let first = line(&mut sim, 1);
+    let last = line(&mut sim, 2);
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut ui = UserInterface::build(app.view(), size, Default::default(), &mut renderer);
+    ui.draw(
+        &mut renderer,
+        &app.theme(),
+        &Default::default(),
+        mouse::Cursor::Unavailable,
+    );
+    let screenshot = renderer.screenshot(Size::new(1080, 720), 1., Color::BLACK);
+    let pixel = |point: Point| {
+        let start = (point.y.round() as usize * 1080 + point.x.round() as usize) * 4;
+        &screenshot[start..start + 4]
+    };
+    let x = first.x + 16.;
+    let blank_y = (first.center_y() + last.center_y()) / 2.;
+    let below_y = last.y + last.height + 20.;
+    let gutter = pixel(Point::new(x, first.center_y()));
+    assert_eq!(gutter, pixel(Point::new(x, blank_y)));
+    assert_eq!(gutter, pixel(Point::new(x, below_y)));
+    assert_ne!(gutter, pixel(Point::new(x + 100., below_y)));
+}
+
 #[test]
 fn comparison_columns_resize_from_the_middle_and_save_their_widths() {
     use iced::{Event, Point, mouse, widget::Id};
@@ -1016,7 +1268,7 @@ fn comparison_columns_resize_from_the_middle_and_save_their_widths() {
         let mut app = comparison_app();
         let mut ui = iced_test::Simulator::with_size(diff_settings(), (1440., 920.), app.view());
         let divider = ui
-            .find(Id::new("diff-column-divider"))
+            .find(Id::new("diff-resize-grip"))
             .unwrap()
             .visible_bounds()
             .unwrap();
@@ -1380,7 +1632,7 @@ fn expanded_ranges_remain_specific_to_each_tab_under_the_shared_mode() {
             "rs",
         );
         let _ = app.finish_preview(first, Ok(document));
-        assert!(app.preview().editor.is_none());
+        assert!(app.editor_buffer().is_none());
         app.preview_mut().scroll_y = 100.;
         let mut ui =
             iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());

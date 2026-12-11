@@ -35,7 +35,7 @@ use iced::{
     widget::{column, container, row, space, text, text_editor},
 };
 
-const TEXT_PADDING: f32 = 12.;
+pub(super) const TEXT_PADDING: f32 = 12.;
 
 fn text_viewport(bounds: iced::Size) -> iced::Rectangle {
     iced::Rectangle::with_size(bounds).shrink(TEXT_PADDING)
@@ -45,6 +45,19 @@ pub(crate) fn view<'a>(
     app: &'a App,
     buffer: &'a Buffer,
     animate_wheel: bool,
+) -> Element<'a, Message> {
+    source_view(app, buffer, animate_wheel, true)
+}
+
+pub(crate) fn comparison_view<'a>(app: &'a App, buffer: &'a Buffer) -> Element<'a, Message> {
+    source_view(app, buffer, app.animations_enabled(), false)
+}
+
+fn source_view<'a>(
+    app: &'a App,
+    buffer: &'a Buffer,
+    animate_wheel: bool,
+    vertical_scrollbar: bool,
 ) -> Element<'a, Message> {
     let id = app.preview().id;
     let line_height = f32::from(app.workspace.preferences.code_line_height) / 100.;
@@ -82,6 +95,7 @@ pub(crate) fn view<'a>(
         .as_ref()
         .is_some_and(|request| request.card.is_some() && request.follows_caret(id));
     let dismiss_on_scroll = app.scroll_needs_popup_dismissal(id);
+    let sync_comparison = app.is_editable_comparison();
     let editor = text_editor(&buffer.content)
         .id(format!("text-editor-{id}"))
         .on_action(move |action| Message::Editor(Event::Action(id, action)))
@@ -104,8 +118,10 @@ pub(crate) fn view<'a>(
             iced::advanced::graphics::text::Editor::can_scroll_vertically,
             iced::advanced::graphics::text::Editor::scroll_by_pixels,
             move |update| match update {
-                text_editor::ScrollUpdate::Input => {
-                    dismiss_on_scroll.then_some(Message::Editor(Event::WheelScrolled(id)))
+                text_editor::ScrollUpdate::Input => (dismiss_on_scroll || sync_comparison)
+                    .then_some(Message::Editor(Event::WheelScrolled(id))),
+                text_editor::ScrollUpdate::Frame if sync_comparison => {
+                    Some(Message::Editor(Event::ComparisonViewport(id)))
                 }
                 text_editor::ScrollUpdate::Frame => {
                     track_signature.then_some(Message::Editor(Event::ScrollFrame))
@@ -306,6 +322,16 @@ pub(crate) fn view<'a>(
                     )
                 {
                     return match command {
+                        Command::Copy | Command::SelectAll
+                            if app.is_editable_comparison()
+                                && app.preview().selection.lane()
+                                    == Some(crate::ui::code::selection::Lane::Before)
+                                && app.preview().document.as_ref().is_some_and(|document| {
+                                    app.preview().selection.file_cursor(document).is_some()
+                                }) =>
+                        {
+                            None
+                        }
                         Command::Copy => Some(Binding::Copy),
                         Command::SelectAll => Some(Binding::SelectAll),
                         _ => crate::app::shortcuts::command_message(command).map(Binding::Custom),
@@ -471,9 +497,9 @@ pub(crate) fn view<'a>(
             .id("editor-line-numbers"),
         );
     }
-    body = body
-        .push(editor)
-        .push(
+    body = body.push(editor).height(Length::Fill);
+    if vertical_scrollbar {
+        body = body.push(
             container(
                 iced::widget::canvas(scrollbar::Scrollbar {
                     content: &buffer.content,
@@ -486,8 +512,8 @@ pub(crate) fn view<'a>(
                 .height(Length::Fill),
             )
             .id("editor-scrollbar"),
-        )
-        .height(Length::Fill);
+        );
+    }
     let mut source = column![body];
     if let Some(session) = app.current_debugger() {
         source = source.push(debugger::panel(app, session));

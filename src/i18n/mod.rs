@@ -961,8 +961,6 @@ message_keys! {
     DiffUnified => "diff-unified",
     DiffBefore => "diff-before",
     DiffAfter => "diff-after",
-    DiffEdit => "diff-edit-working-file",
-    DiffFinishEditing => "diff-finish-editing",
     DiffPreviousChange => "diff-previous-change",
     DiffNextChange => "diff-next-change",
     DiffChangeCount => "diff-change-count",

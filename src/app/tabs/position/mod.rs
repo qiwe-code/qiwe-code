@@ -3,7 +3,10 @@
 use super::{App, Message, Side};
 use crate::{
     domain::workspace::DiffView,
-    ui::code::folding::{Row, SideRow},
+    ui::code::{
+        folding::{Row, SideRow},
+        selection::Lane,
+    },
 };
 use iced::{
     Task,
@@ -32,14 +35,21 @@ pub(crate) struct Destination {
 impl App {
     pub(super) fn working_source_anchor(&self) -> Option<Anchor> {
         let tab = self.preview();
-        if let Some(buffer) = self.editor_buffer() {
+        let document = tab.document.as_ref();
+        let selection = document.and_then(|document| tab.selection.file_cursor(document));
+        let previous_selection = self.is_editable_comparison()
+            && tab.selection.lane() == Some(Lane::Before)
+            && selection.is_some_and(|(side, _)| side == Side::Before);
+        if let Some(buffer) = self.editor_buffer()
+            && !previous_selection
+        {
             return Some(Anchor {
                 text: buffer.document.text.clone(),
                 cursor: buffer.content.cursor(),
             });
         }
-        let document = tab.document.as_ref()?;
-        let location = tab.selection.file_cursor(document).or_else(|| {
+        let document = document?;
+        let location = selection.or_else(|| {
             let height = f32::from(self.workspace.preferences.code_size)
                 * f32::from(self.workspace.preferences.code_line_height)
                 / 100.;

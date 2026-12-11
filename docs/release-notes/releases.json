@@ -5621,6 +5621,59 @@
     "publishedAt": null,
     "tags": [],
     "source": null,
-    "items": []
+    "items": [
+      {
+        "id": "remember-spaces-expansion",
+        "category": "fixed",
+        "text": {
+          "en": "QIWE Code remembers which spaces you collapse.",
+          "ru": "QIWE Code запоминает, какие пространства вы свернули.",
+          "es": "QIWE Code recuerda qué espacios has contraído."
+        },
+        "sources": [
+          "src/app/panel_motion.rs",
+          "src/domain/workspace.rs"
+        ]
+      },
+      {
+        "id": "working-file-editing-in-git",
+        "category": "changed",
+        "text": {
+          "en": "Edit the working file directly in the right pane of a Git comparison.",
+          "ru": "Редактируйте рабочий файл прямо в правой панели Git-сравнения.",
+          "es": "Edita el archivo de trabajo directamente en el panel derecho de una comparación de Git."
+        },
+        "sources": [
+          "src/app/tabs.rs",
+          "src/ui/screens/diff.rs"
+        ]
+      },
+      {
+        "id": "restore-editor-focus-and-position",
+        "category": "fixed",
+        "text": {
+          "en": "File tabs focus the editor and retain the cursor and scroll positions.",
+          "ru": "Вкладки файлов возвращают фокус в редактор и сохраняют положение курсора и прокрутки.",
+          "es": "Las pestañas de archivos enfocan el editor y conservan las posiciones del cursor y del desplazamiento."
+        },
+        "sources": [
+          "src/app/tabs.rs",
+          "src/app/editor/mod.rs"
+        ]
+      },
+      {
+        "id": "git-comparison-gutter-and-scrollbar",
+        "category": "fixed",
+        "text": {
+          "en": "Git comparisons keep line numbers visible and place a narrower scrollbar between the panes.",
+          "ru": "Git-сравнения сохраняют видимость номеров строк и показывают узкую полосу прокрутки между панелями.",
+          "es": "Las comparaciones de Git mantienen visibles los números de línea y muestran una barra más estrecha entre los paneles."
+        },
+        "sources": [
+          "src/ui/screens/diff.rs",
+          "src/ui/theme/mod.rs"
+        ]
+      }
+    ]
   }
 ]

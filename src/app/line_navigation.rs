@@ -206,8 +206,7 @@ impl App {
         location: Option<(crate::ui::code::comparison::Side, u32)>,
     ) -> bool {
         use crate::ui::code::comparison::Side;
-        let side_by_side = self.workspace.preferences.diff_view == DiffView::SideBySide
-            || self.preview().editing_comparison;
+        let side_by_side = self.workspace.preferences.diff_view == DiffView::SideBySide;
         let size = self.workspace.preferences.code_size as f32;
         let line_height = f32::from(self.workspace.preferences.code_line_height) / 100.;
         let id = self.preview().id;

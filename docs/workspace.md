@@ -163,7 +163,8 @@ In the grouped view, unpinning returns the project to its space. Pins survive re
 The sidebar uses compact rows and narrow gaps between spaces. Click a space heading or its arrow to
 collapse or expand its projects. Project rows slide open or closed beneath their heading. Turn off
 **Interface animations** to make the change immediate. Collapsing a space keeps its selected project
-open. The edit button remains available.
+open. The edit button remains available. QIWE Code restores each space's expanded or collapsed state
+after a restart.
 
 Drag a space heading to change its order. All spaces collapse during the drag. Each space returns to
 its previous expanded or collapsed state after the drop. Press Escape to cancel the drag.
@@ -424,12 +425,12 @@ Scrollbar handles stay at least 28 pixels long in normal panels, even with very 
 small panels use a shorter handle that fits their rail. Dragging reaches both ends without changing
 the scroll range.
 
-Opened files appear in a compact tab strip with file icons and close buttons. Selecting an existing
-file reuses its tab and preserves horizontal and vertical scroll positions. Commit versions use
-separate tabs with revision identifiers. Hovering a tab shows its complete path and revision. Tab
-widths grow with their labels and reserve space for the close button. File names use at most 35
-characters, including the trailing ellipsis for longer names. Commit tabs retain a separate
-seven-character revision identifier after the file name.
+Opened files appear in a compact tab strip with file icons and close buttons. Opening or selecting
+an editable file focuses its editor. Returning to an open file keeps its cursor, selection, and
+scroll position. Commit versions use separate tabs with revision identifiers. Hovering a tab shows
+its complete path and revision. Tab widths grow with their labels and reserve space for the close
+button. File names use at most 35 characters, including the trailing ellipsis for longer names.
+Commit tabs retain a separate seven-character revision identifier after the file name.
 
 The tab strip scrolls horizontally when needed and reveals the selected tab. Closing the active tab
 selects its neighbor. When tabs exceed the available width, an arrow appears before the source-view
@@ -450,10 +451,11 @@ scroll positions, and closure history in memory for the current session. The fou
 projects retain this state. Documents beyond a 16 MiB budget per background project reload from disk
 on return.
 
-QIWE Code remembers open local file tabs across restarts, including their order and selected tab. It
-restores each project's tabs when you open the project. Change this behavior in **Settings** →
-**Code** → **Restore open files**. The setting starts enabled. Turning it off clears remembered
-tabs. Restarting discards scroll positions, closed-tab history, Git revision tabs, and server tabs.
+QIWE Code remembers open local file tabs across restarts, including their order and selected tab.
+Editable local tabs retain the cursor, selection, and both scroll offsets. QIWE restores the tabs
+when you open the project. Change this behavior in **Settings** → **Code** → **Restore open files**.
+The setting starts enabled. Turning it off clears remembered tabs. Read-only scroll positions,
+closed-tab history, Git revision tabs, and server tabs last for the current session.
 
 The bottom bar shows the active file's full path. Clicking the path copies it to the clipboard. When
 no file is open, the bar shows the project path. Revision identifiers remain in commit tabs.
@@ -502,13 +504,15 @@ connectors join changed blocks. Changed words receive stronger highlights. Empty
 insertions and deletions with the other version. Both columns scroll together horizontally and
 vertically.
 
-Drag the divider between the columns to change their widths. QIWE Code saves the width ratio for all
-two-column comparisons across restarts. Both columns stay visible as you resize them.
+Drag the divider grip beside the center scrollbar to change the column widths. QIWE Code saves the
+width ratio for all two-column comparisons across restarts. Both columns stay visible as you resize
+them.
 
-Vertical scrollbars show changes throughout the file, including changes outside the visible area.
-Green marks identify additions, blue marks identify replacements, and red marks identify deletions.
-Both comparison views include these marks. Folding or expanding unchanged ranges updates their
-positions. The marks leave the scrollbar handle visible and preserve wheel scrolling and dragging.
+Two-column comparisons use one vertical scrollbar between the columns. The scrollbar shows changes
+throughout the file, including changes outside the visible area. Green marks identify additions,
+blue marks identify replacements, and red marks identify deletions. Both comparison views include
+these marks. Folding or expanding unchanged ranges updates their positions. The marks leave the
+scrollbar handle visible and preserve wheel scrolling and dragging.
 
 Use the view button beside the file tabs to switch between two columns and the unified single
 column. QIWE Code saves this choice for all files and across restarts. Both views retain their
@@ -525,7 +529,8 @@ as clickable wave separators. Hover over a separator to see its line range.
 Source rows meet the tab strip and left edge without an outer inset. Line numbers and change markers
 stay fixed at the left during horizontal scrolling. This applies to plain source and both comparison
 views. Vertical scrolling moves numbers with their corresponding source rows. Space below the final
-line keeps the horizontal scrollbar clear.
+line keeps the horizontal scrollbar clear. In two-column comparisons, the line number background
+continues through empty rows and below the last line.
 
 Use the button beside the file tabs to collapse unchanged lines. Changed lines keep their original
 line numbers and colors. Click a collapsed range to expand that range. The button restores all lines
@@ -633,10 +638,10 @@ stays open. If the working file is already open, QIWE selects its existing tab. 
 and selection to the working file when it can. Change the shortcut under **Settings → Shortcuts →
 Open Working File**.
 
-Select **Edit Working File** in an uncommitted comparison to edit the current version in place. The
-previous version stays selectable. The editor uses its own scroll position while you edit. Select
-**Return to Comparison** to restore the synchronized comparison. Edits use the standard save
-behavior. The comparison updates shortly after typing pauses and keeps the editor position.
+Edit the working file directly in the right pane of a side-by-side comparison. The previous version
+stays selectable. Use the vertical scrollbar between the panes to scroll both versions. The
+comparison updates shortly after typing pauses and keeps the editor position. Edits use the standard
+save behavior. Switch to the unified view to review both versions in one column.
 
 Press **F7** or **Shift+F7** to move between changes. You can also use the arrow buttons or click a
 changed line. The toolbar shows the selected change and the total number of changes.

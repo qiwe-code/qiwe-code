@@ -157,15 +157,17 @@ impl App {
         }
     }
 
-    pub(super) fn set_space_collapsed(&mut self, index: usize, collapsed: bool, now: Instant) {
-        let changed = if collapsed {
-            self.collapsed_spaces.insert(index)
-        } else {
-            self.collapsed_spaces.remove(&index)
-        };
-        if !changed {
-            return;
+    pub(super) fn set_space_collapsed(
+        &mut self,
+        index: usize,
+        collapsed: bool,
+        now: Instant,
+    ) -> bool {
+        let space = &mut self.workspace.spaces[index];
+        if space.collapsed == collapsed {
+            return false;
         }
+        space.collapsed = collapsed;
         let mut slide = self.panel_motion.space_projects.remove(&index);
         if self.window_id.is_some() && self.animations_enabled() {
             change(
@@ -178,15 +180,10 @@ impl App {
                 self.panel_motion.space_projects.insert(index, slide);
             }
         }
+        true
     }
 
-    pub(super) fn remap_space_indices(&mut self, index: impl Fn(usize) -> Option<usize>) {
-        self.collapsed_spaces = self
-            .collapsed_spaces
-            .iter()
-            .copied()
-            .filter_map(&index)
-            .collect();
+    pub(super) fn remap_space_slides(&mut self, index: impl Fn(usize) -> Option<usize>) {
         self.panel_motion.space_projects = std::mem::take(&mut self.panel_motion.space_projects)
             .into_iter()
             .filter_map(|(space, slide)| index(space).map(|space| (space, slide)))

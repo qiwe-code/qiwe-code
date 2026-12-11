@@ -2,7 +2,10 @@
 
 use super::{App, Message};
 use crate::{
-    domain::{editor::Document, workspace::MarkdownViewMode},
+    domain::{
+        editor::Document,
+        workspace::{EditorPosition, MarkdownViewMode},
+    },
     i18n::Key,
     infrastructure::editor,
 };
@@ -77,6 +80,61 @@ impl Buffer {
     }
     pub(crate) fn protected(&self) -> bool {
         self.saving || self.document.dirty()
+    }
+
+    pub(super) fn view_position(&self) -> EditorPosition {
+        let cursor = self.content.cursor();
+        let (top_line, offset) = self.content.pending_viewport().unwrap_or_else(|| {
+            self.content.with_editor(|editor| {
+                let scroll = editor.buffer().scroll();
+                (
+                    scroll.line,
+                    iced::Vector::new(scroll.horizontal, scroll.vertical),
+                )
+            })
+        });
+        EditorPosition {
+            caret: (cursor.position.line, cursor.position.column),
+            anchor: cursor.selection.map(|p| (p.line, p.column)),
+            top_line,
+            scroll_x: offset.x,
+            scroll_y: offset.y,
+        }
+    }
+
+    pub(super) fn restore_view_position(&mut self, position: EditorPosition) {
+        let clamp = |(line, column): (usize, usize)| {
+            let line = line.min(self.content.line_count().saturating_sub(1));
+            let column = self.content.line(line).map_or(0, |line| {
+                let mut column = column.min(line.text.len());
+                while !line.text.is_char_boundary(column) {
+                    column -= 1;
+                }
+                column
+            });
+            text_editor::Position { line, column }
+        };
+        let cursor = text_editor::Cursor {
+            position: clamp(position.caret),
+            selection: position.anchor.map(clamp),
+        };
+        self.content.move_to(cursor);
+        self.content.restore_viewport(
+            position.top_line,
+            iced::Vector::new(
+                if position.scroll_x.is_finite() {
+                    position.scroll_x
+                } else {
+                    0.
+                },
+                if position.scroll_y.is_finite() {
+                    position.scroll_y
+                } else {
+                    0.
+                },
+            ),
+            iced::advanced::graphics::text::Editor::restore_viewport,
+        );
     }
 }
 
@@ -158,6 +216,7 @@ pub(crate) enum Event {
     WheelScrolled(u64),
     HorizontalScroll(u64, f32),
     ScrollFrame,
+    ComparisonViewport(u64),
     LanguagesMaintained,
     Recommended(u64, Vec<String>),
     DismissLanguageRecommendation(u64),
@@ -316,7 +375,13 @@ impl App {
         let tab = self.preview();
         tab.editor.as_ref().filter(|_| {
             (!tab.local_svg() || tab.svg_source)
-                && (!tab.working_comparison() || tab.editing_comparison)
+                && (!tab.working_comparison()
+                    || tab
+                        .document
+                        .as_ref()
+                        .is_none_or(|document| document.comparison.is_none())
+                    || self.workspace.preferences.diff_view
+                        == crate::domain::workspace::DiffView::SideBySide)
         })
     }
 
@@ -729,6 +794,7 @@ impl App {
             Event::Format => return self.request_document_edits(false),
             Event::DocumentEdits(report) => return self.apply_document_edits(report),
             Event::CompletionFrame | Event::ScrollFrame => {}
+            Event::ComparisonViewport(id) => return self.scroll_working_comparison(id),
             Event::PacksLoaded(request, root, result) => {
                 return self.apply_language_packs(request, root, result);
             }
@@ -852,6 +918,7 @@ impl App {
             Event::WheelScrolled(id) => {
                 if self.preview().id == id {
                     self.dismiss_editor_popups_for_input(id);
+                    return self.scroll_working_comparison(id);
                 }
             }
             Event::HorizontalScroll(id, offset) => {
@@ -863,6 +930,7 @@ impl App {
                     )
                 {
                     self.dismiss_editor_popups_for_input(id);
+                    return self.scroll_working_comparison(id);
                 }
             }
             Event::Action(id, action) => {
@@ -906,15 +974,21 @@ impl App {
                         }
                     }
                 }
-                if clicked && self.preview().id == id && self.preview().editing_comparison {
+                if !scrolled && self.preview().id == id && self.is_editable_comparison() {
                     let tab = self.preview_mut();
-                    if let Some(buffer) = &tab.editor {
+                    if let Some(document) = &tab.document
+                        && tab.selection.file_cursor(document).is_some()
+                    {
+                        tab.selection
+                            .update(crate::ui::code::selection::Action::Clear, document);
+                    }
+                    if clicked && let Some(buffer) = &tab.editor {
                         let line = buffer.content.cursor().position.line;
                         tab.select_hunk_at(crate::ui::code::selection::Lane::After, line);
                     }
                 }
                 let signature_task = if scrolled {
-                    Task::none()
+                    self.scroll_working_comparison(id)
                 } else {
                     self.refresh_signature(id)
                 };

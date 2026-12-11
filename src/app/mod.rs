@@ -304,7 +304,6 @@ pub(crate) struct App {
     path_copy_request: u64,
     copied_path: Option<PathBuf>,
     pub editor: editor::State,
-    pub collapsed_spaces: BTreeSet<usize>,
     pub show_all_projects: bool,
     pub auth_dialog: Option<auth::Dialog>,
     pub space_draft: Option<spaces::Draft>,
@@ -553,7 +552,6 @@ pub(crate) enum Message {
     ToggleUnchanged(u64),
     ToggleDiffView(u64),
     Comparison(tabs::comparison::Event),
-    ToggleComparisonEdit(u64),
     ResizeDiff {
         id: u64,
         before_share: f32,
@@ -628,7 +626,6 @@ impl App {
             path_copy_request: 0,
             copied_path: None,
             editor: editor::State::default(),
-            collapsed_spaces: BTreeSet::new(),
             show_all_projects: false,
             auth_dialog: None,
             space_draft: None,
@@ -911,7 +908,6 @@ impl App {
                             | tabs::comparison::Event::Restore(..)
                             | tabs::comparison::Event::Stage(..)
                     )
-                    | Message::ToggleComparisonEdit(_)
                     | Message::SetMarkdownViewMode(..)
                     | Message::ExpandUnchanged(_, _)
                     | Message::Jobs(
@@ -1540,16 +1536,21 @@ impl App {
                 self.space_menu = None;
                 self.set_space_collapsed(
                     index,
-                    !self.collapsed_spaces.contains(&index),
+                    !self.workspace.spaces[index].collapsed,
                     Instant::now(),
                 );
+                return self.save();
             }
             Message::SetAllSpacesCollapsed(collapsed) => {
                 self.show_all_projects = false;
                 self.space_menu = None;
                 let now = Instant::now();
+                let mut changed = false;
                 for index in 0..self.workspace.spaces.len() {
-                    self.set_space_collapsed(index, collapsed, now);
+                    changed |= self.set_space_collapsed(index, collapsed, now);
+                }
+                if changed {
+                    return self.save();
                 }
             }
             Message::ToggleAllProjects if self.loaded => {
@@ -1804,7 +1805,7 @@ impl App {
                         !current.protected() && current.document.text != buffer.document.text
                     })
                 {
-                    tab.editor = Some(*buffer);
+                    tab.install_editor(*buffer);
                 }
                 let task = self.continue_preview(request, tabs::Preparation::Text, Ok(document));
                 return Task::batch([task, self.reveal_definition()]);
@@ -2404,7 +2405,6 @@ impl App {
             Message::ToggleUnchanged(id) => return self.toggle_unchanged(id),
             Message::ToggleDiffView(id) => return self.toggle_diff_view(id),
             Message::Comparison(event) => return self.update_comparison(event),
-            Message::ToggleComparisonEdit(id) => return self.toggle_comparison_edit(id),
             Message::ResizeDiff {
                 id,
                 before_share,

@@ -8,6 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) const CENTER_SCROLL_ID: &str = "diff-center-scroll";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Side {
     Before,
@@ -26,13 +28,6 @@ impl Side {
         match self {
             Self::Before => "source-before",
             Self::After => "source-after",
-        }
-    }
-
-    pub(crate) fn other(self) -> Self {
-        match self {
-            Self::Before => Self::After,
-            Self::After => Self::Before,
         }
     }
 }
@@ -108,6 +103,18 @@ pub(crate) struct UnifiedLine<'a> {
 }
 
 impl Comparison {
+    pub(super) fn after_line_at(&self, row: usize) -> usize {
+        let next = self.hunks.partition_point(|hunk| hunk.start <= row);
+        if let Some(hunk) = next.checked_sub(1).map(|index| &self.hunks[index]) {
+            let length = hunk.lengths[Side::After.index()];
+            hunk.source_starts[Side::After.index()]
+                + (row - hunk.start).min(length)
+                + row.saturating_sub(hunk.end())
+        } else {
+            row
+        }
+    }
+
     pub(super) fn memory_bytes(&self) -> usize {
         self.before_text.capacity()
             + self.rows.capacity() * std::mem::size_of::<Pair>()

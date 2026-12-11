@@ -14,6 +14,34 @@ fn state(language: Language) -> App {
 }
 
 #[test]
+fn startup_restores_each_spaces_project_visibility() {
+    use iced::widget::Id;
+
+    let mut app = state(Language::English);
+    app.workspace
+        .create_space("Work".into(), vec!["api".into()]);
+    app.workspace
+        .create_space("Home".into(), vec!["notes".into()]);
+    let _ = app.update(AppMessage::ToggleSpace(0));
+    assert!(app.saving);
+    let _ = app.update(AppMessage::SetAllSpacesCollapsed(true));
+    assert!(app.save_pending);
+    let _ = app.update(AppMessage::ToggleSpace(1));
+
+    let saved = serde_json::to_vec(&app.workspace).unwrap();
+    let mut restarted = App::new(Rc::new(I18n::new(Language::English)));
+    let _ = restarted.update(AppMessage::Loaded(Ok((
+        serde_json::from_slice(&saved).unwrap(),
+        None,
+    ))));
+
+    let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), restarted.view());
+    assert!(ui.find(Id::new("space-group-0")).is_ok());
+    assert!(ui.find(Id::new("space-project-0-0")).is_err());
+    assert!(ui.find(Id::new("space-project-1-0")).is_ok());
+}
+
+#[test]
 fn dragging_tools_inserts_them_without_switching_panels_and_restores_order() {
     use crate::{
         app::toolbar::{Event as ToolbarEvent, Item},
@@ -866,8 +894,8 @@ fn space_context_menu_and_edit_form_delete_only_workspace_metadata() {
                 .create_space("Keep".into(), vec![keep.clone()]);
             app.workspace
                 .create_space("Remove".into(), vec![remove.clone()]);
-            app.collapsed_spaces.insert(0);
-            app.collapsed_spaces.insert(1);
+            app.workspace.spaces[0].collapsed = true;
+            app.workspace.spaces[1].collapsed = true;
             let mut ui = iced_test::Simulator::with_size(settings(), (1280., 900.), app.view());
             let heading = ui
                 .find(Id::new("space-group-1"))
@@ -882,7 +910,7 @@ fn space_context_menu_and_edit_form_delete_only_workspace_metadata() {
                 let _ = app.update(message);
             }
             assert_eq!(app.space_menu.map(|(index, _)| index), Some(1));
-            assert!(app.collapsed_spaces.contains(&1));
+            assert!(app.workspace.spaces[1].collapsed);
             let mut ui = iced_test::Simulator::with_size(settings(), (1280., 900.), app.view());
             assert!(ui.find(Id::new("space-menu-delete")).is_ok());
             assert!(ui.find(Id::new("space-menu-edit")).is_ok());
@@ -938,10 +966,7 @@ fn space_context_menu_and_edit_form_delete_only_workspace_metadata() {
             assert_eq!(app.workspace.directory(), Some(&keep));
             assert!(app.space_draft.is_none());
             assert!(app.space_menu.is_none());
-            assert_eq!(
-                app.collapsed_spaces.iter().copied().collect::<Vec<_>>(),
-                vec![0]
-            );
+            assert!(app.workspace.spaces[0].collapsed);
             assert_eq!(
                 std::fs::read_to_string(remove.join("source.rs")).unwrap(),
                 "fn main() {}\n"
@@ -960,7 +985,7 @@ fn space_deletion_rejects_pending_actions_and_preserves_another_active_project()
     app.workspace.create_space("Remove".into(), Vec::new());
     app.workspace
         .create_space("Keep".into(), vec![PathBuf::from("keep")]);
-    app.collapsed_spaces.insert(1);
+    app.workspace.spaces[1].collapsed = true;
     app.modules.git.git_actions.pending = true;
     let _ = app.update_space(Message::RequestDelete(0));
     let _ = app.update_space(Message::ConfirmDelete);
@@ -970,12 +995,11 @@ fn space_deletion_rejects_pending_actions_and_preserves_another_active_project()
     let _ = app.update_space(Message::ConfirmDelete);
     assert_eq!(app.workspace.selected_space, Some(0));
     assert_eq!(app.workspace.directory(), Some(&PathBuf::from("keep")));
-    assert!(app.collapsed_spaces.contains(&0));
+    assert!(app.workspace.spaces[0].collapsed);
     let _ = app.update_space(Message::RequestDelete(0));
     let _ = app.update_space(Message::ConfirmDelete);
     assert!(app.workspace.spaces.is_empty());
     assert!(app.workspace.directory().is_none());
-    assert!(app.collapsed_spaces.is_empty());
 }
 
 #[test]
@@ -1037,7 +1061,7 @@ fn dragging_spaces_preserves_selection_collapsed_state_and_saved_order() {
     app.workspace
         .create_space("Third".into(), vec!["third".into()]);
     app.workspace.select_project(0, 0);
-    app.collapsed_spaces.insert(0);
+    app.workspace.spaces[0].collapsed = true;
     let generation = app.generation;
     let mut ui = iced_test::Simulator::with_size(settings(), (1080., 920.), app.view());
     let first = ui
@@ -1085,7 +1109,7 @@ fn dragging_spaces_preserves_selection_collapsed_state_and_saved_order() {
     }
     assert_eq!(app.workspace.selected_space, Some(2));
     assert_eq!(app.workspace.directory(), Some(&PathBuf::from("first")));
-    assert!(app.collapsed_spaces.contains(&2));
+    assert!(app.workspace.spaces[2].collapsed);
     assert_eq!(app.generation, generation);
     assert!(app.saving);
     let restored: Workspace =
@@ -1099,6 +1123,9 @@ fn dragging_spaces_preserves_selection_collapsed_state_and_saved_order() {
         ["Second", "Third", "First"]
     );
     assert_eq!(restored.directory(), Some(&PathBuf::from("first")));
+    assert!(!restored.spaces[0].collapsed);
+    assert!(!restored.spaces[1].collapsed);
+    assert!(restored.spaces[2].collapsed);
     let before = serde_json::to_value(&app.workspace).unwrap();
     let _ = app.update_space(Message::MoveSpace(99, 0));
     assert_eq!(serde_json::to_value(&app.workspace).unwrap(), before);
@@ -1114,7 +1141,7 @@ fn canceling_a_space_drag_restores_the_layout_and_leaves_pinned_projects_visible
     app.workspace.spaces[0].projects[0].pinned = true;
     app.workspace
         .create_space("Second".into(), vec!["hidden".into()]);
-    app.collapsed_spaces.insert(1);
+    app.workspace.spaces[1].collapsed = true;
     let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
     let heading = Id::new("space-group-0");
     let pinned = Id::new("space-project-0-0");
@@ -1291,7 +1318,7 @@ fn sidebar_switches_views_collapses_spaces_and_shares_project_pins() {
             }
         };
         click(&mut app, "collapse-all-spaces");
-        assert_eq!(app.collapsed_spaces.len(), 2);
+        assert!(app.workspace.spaces.iter().all(|space| space.collapsed));
         assert_eq!(app.workspace.directory(), Some(&PathBuf::from("beta")));
         click(&mut app, "toggle-all-projects");
         assert!(app.show_all_projects);
@@ -1340,7 +1367,7 @@ fn sidebar_switches_views_collapses_spaces_and_shares_project_pins() {
 
         click(&mut app, "expand-all-spaces");
         assert!(!app.show_all_projects);
-        assert!(app.collapsed_spaces.is_empty());
+        assert!(app.workspace.spaces.iter().all(|space| !space.collapsed));
         let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
         let pinned = ui.find(Id::new("space-project-0-0")).unwrap().bounds();
         let group = ui.find(Id::new("space-group-0")).unwrap().bounds();
@@ -1608,7 +1635,7 @@ fn dragging_a_pinned_project_moves_it_to_a_collapsed_space_and_preserves_the_ope
     app.workspace.create_space("Destination".into(), Vec::new());
     app.workspace.spaces[0].projects[0].pinned = true;
     app.workspace.select_project(0, 0);
-    app.collapsed_spaces.insert(1);
+    app.workspace.spaces[1].collapsed = true;
     let generation = app.generation;
     let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
     let source = ui
@@ -1640,7 +1667,7 @@ fn dragging_a_pinned_project_moves_it_to_a_collapsed_space_and_preserves_the_ope
     }
     assert_eq!(app.generation, generation);
     assert!(app.saving);
-    assert!(!app.collapsed_spaces.contains(&1));
+    assert!(!app.workspace.spaces[1].collapsed);
     let restored: Workspace =
         serde_json::from_value(serde_json::to_value(&app.workspace).unwrap()).unwrap();
     assert_eq!(restored.selected_space, Some(1));

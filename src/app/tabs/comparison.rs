@@ -131,6 +131,7 @@ impl App {
                             .is_some_and(|comparison| *index < comparison.hunks.len())
                     });
                     tab.document = Some(document);
+                    return self.scroll_working_comparison(id);
                 }
                 Task::none()
             }
@@ -162,19 +163,21 @@ impl App {
         } else {
             (Side::After, new.start)
         };
-        if !self.reveal_source_location(row + 1, 3, Some((side, 0))) {
+        let editable = self.is_editable_comparison();
+        let context = if editable { 0 } else { 3 };
+        if !self.reveal_source_location(row + 1, context, Some((side, 0))) {
             return Task::none();
         }
         let tab = self.preview_mut();
         tab.selected_hunk = Some(index);
-        if let Some(buffer) = tab.editor.as_mut().filter(|_| tab.editing_comparison) {
+        if let Some(buffer) = tab.editor.as_mut().filter(|_| editable) {
             let line = new.start.min(buffer.content.line_count().saturating_sub(1));
             buffer.content.reveal_cursor_at_top(Cursor {
                 position: Position { line, column: 0 },
                 selection: None,
             });
         }
-        self.restore_preview_scroll()
+        Task::batch([self.restore_preview_scroll(), self.focus_active_editor()])
     }
 
     fn restore_change(&mut self, id: u64, fingerprint: [u8; 32], index: usize) -> Task<Message> {
@@ -201,12 +204,7 @@ impl App {
             self.notifications.error(Key::EditorTooLarge, None);
             return Task::none();
         }
-        let enter = if tab.editing_comparison {
-            Task::none()
-        } else {
-            self.toggle_comparison_edit(id)
-        };
-        Task::batch([enter, self.update_editor(editor::Event::Replace(id, text))])
+        self.update_editor(editor::Event::Replace(id, text))
     }
 
     fn stage_change(&mut self, id: u64, fingerprint: [u8; 32], index: usize) -> Task<Message> {

@@ -96,15 +96,15 @@ fn space_projects_reverse_without_jumping_and_skip_disabled_motion() {
         assert!(app.space_projects_slide(0, halfway + duration / 2).unwrap() > progress);
         app.advance_panel_motion(halfway + duration);
         assert!(app.space_projects_slide(0, halfway + duration).is_none());
-        assert!(!app.collapsed_spaces.contains(&0));
+        assert!(!app.workspace.spaces[0].collapsed);
     }
 
     app.workspace.preferences.interface_animations = false;
     let _ = app.update(Message::SetAllSpacesCollapsed(true));
-    assert_eq!(app.collapsed_spaces.len(), 2);
+    assert!(app.workspace.spaces.iter().all(|space| space.collapsed));
     assert!(app.panel_motion.space_projects.is_empty());
     let _ = app.update(Message::SetAllSpacesCollapsed(false));
-    assert!(app.collapsed_spaces.is_empty());
+    assert!(app.workspace.spaces.iter().all(|space| !space.collapsed));
     assert!(app.panel_motion.space_projects.is_empty());
 }
 
@@ -127,7 +127,7 @@ fn collapsing_space_projects_moves_following_spaces_through_intermediate_positio
     };
     let (open, clickable) = layout(&app);
     assert!(clickable);
-    app.collapsed_spaces.insert(0);
+    app.workspace.spaces[0].collapsed = true;
     let (closed, clickable) = layout(&app);
     assert!(!clickable);
 

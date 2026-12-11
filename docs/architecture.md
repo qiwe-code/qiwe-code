@@ -319,14 +319,15 @@ The widget maps drop coordinates to the compacted list. During a space drag, the
 the space headings and pinned projects visible. The widget restores the original layout on release
 or cancellation. The domain validates the insertion anchor and duplicate folders before moving
 project memberships. The expand arrow and settings button slide in when the pointer enters the space
-heading. They leave no gap when hidden. Domain space moves preserve selection. Application
-coordination remaps collapsed indices and saves without reloading the selected project. It defers
-row clicks until release and preserves trailing action buttons. Space forms reorder their drafts.
-Sidebar drops update domain order and save immediately. Both paths preserve the selected directory
-and existing project metadata. Project metadata includes a persistent pinned flag. Sidebar rendering
-moves pinned rows above the spaces without changing membership or selection. The shared reorder
-widget also handles file-panel icons. Their saved order determines the panel selected at startup and
-after project changes.
+heading. They leave no gap when hidden. Workspace metadata stores whether each space is collapsed.
+Older configurations open spaces expanded. When spaces move, the application remaps active slides.
+The application saves the new order without reloading the selected project. The reorder widget
+defers row clicks until release and preserves trailing action buttons. Space forms reorder their
+drafts. Sidebar drops update domain order and save immediately. Both paths preserve the selected
+directory and existing project metadata. Project metadata includes a persistent pinned flag. Sidebar
+rendering moves pinned rows above the spaces without changing membership or selection. The shared
+reorder widget also handles file-panel icons. Their saved order determines the panel selected at
+startup and after project changes.
 
 Git history uses bounded pages with frozen revision hashes and continuing graph lanes. Scrolling
 loads older pages and preserves the current position. Search continues loading until history ends or
@@ -746,8 +747,9 @@ for its current snapshot and language. Its gutter reads visible layout runs thro
 widget's read-only inspection API. Editable local documents use a separate bounded line comparison
 against the Git baseline. Each result carries the project generation, tab identifier, request
 number, and text snapshot. The gutter resolves visible layout runs to changed ranges and deletion
-anchors. Uncommitted comparisons open a local editor buffer in the current-version pane on request.
-The shared save flow writes the working file. A debounced worker rebuilds the comparison from the
+anchors. Uncommitted comparisons open a local editor buffer in the right pane of the side-by-side
+view. The comparison maps the editor's source lines to aligned rows for the middle scrollbar. The
+shared save flow writes the working file. A debounced worker rebuilds the comparison from the
 current buffer and rejects obsolete results. The Git adapter maps a selected block onto unchanged
 index lines. It applies one patch without writing the working file. Commit comparisons pass the
 selected version's source and position to language services. Same-repository targets open from the
@@ -762,13 +764,14 @@ reuses the parsed document until the source changes. Switching modes keeps the s
 The formatted view uses shaped text to select and copy content across Markdown blocks. The preview
 keeps its selection separately from the editor and clears it when the source snapshot changes.
 
-`app/tabs.rs` records project-relative local tab paths, comparison mode, and the active tab in
-workspace metadata. It reopens the remembered tabs when their project becomes active. Normal exit
-flushes pending editor writes, then waits for workspace metadata to save. On macOS, QIWE fades out
-the workspace window with a 240-millisecond AppKit animation. QIWE skips the fade when Reduce Motion
-is enabled. QIWE releases the local endpoint and exits directly to bypass AppKit window teardown.
-Window teardown can block on a WindowServer permission check. Secondary window closure keeps the
-workspace running.
+`app/tabs.rs` stores project-relative tab paths, comparison mode, editor positions, and the active
+tab in workspace metadata. It reopens the remembered tabs when their project becomes active. Editor
+activation focuses the mounted editor. Editor reloads clamp stored cursor and scroll positions to
+the available text and restore the viewport after layout. Normal exit flushes pending editor writes,
+then waits for workspace metadata to save. On macOS, QIWE fades out the workspace window with a
+240-millisecond AppKit animation. QIWE skips the fade when Reduce Motion is enabled. QIWE releases
+the local endpoint and exits directly to bypass AppKit window teardown. Window teardown can block on
+a WindowServer permission check. Secondary window closure keeps the workspace running.
 
 ### Local project file operations
 

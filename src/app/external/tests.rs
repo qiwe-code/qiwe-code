@@ -202,6 +202,7 @@ fn inspection_reads_live_tabs_and_requires_opt_in_for_text() {
     app.loaded = true;
     app.workspace.spaces.push(crate::domain::workspace::Space {
         name: "Work".into(),
+        collapsed: false,
         projects: vec![crate::domain::workspace::Project::from_directory(directory)],
         archived_projects: Vec::new(),
         deployments: vec![],

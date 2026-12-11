@@ -126,6 +126,7 @@ fn fixture_workspace(project: &Path, port: u16, trusted: Option<String>) -> Work
     Workspace {
         spaces: vec![Space {
             name: "Main".to_owned(),
+            collapsed: false,
             archived_projects: Vec::new(),
             deployments: vec![Profile {
                 id: "p1".to_owned(),

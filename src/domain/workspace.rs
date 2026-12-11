@@ -100,6 +100,8 @@ impl ProjectSelection {
 pub(crate) struct Space {
     pub name: String,
     #[serde(default)]
+    pub collapsed: bool,
+    #[serde(default)]
     pub projects: Vec<Project>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub archived_projects: Vec<Project>,
@@ -355,6 +357,17 @@ impl Default for Preferences {
 pub(crate) struct ProjectTab {
     pub path: PathBuf,
     pub compare: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<EditorPosition>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) struct EditorPosition {
+    pub caret: (usize, usize),
+    pub anchor: Option<(usize, usize)>,
+    pub top_line: usize,
+    pub scroll_x: f32,
+    pub scroll_y: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -544,6 +557,7 @@ impl Workspace {
         let index = self.spaces.len();
         self.spaces.push(Space {
             name: name.to_owned(),
+            collapsed: false,
             projects: Vec::new(),
             archived_projects: Vec::new(),
             deployments: Vec::new(),
@@ -915,6 +929,7 @@ impl From<StoredWorkspace> for Workspace {
                 .into_iter()
                 .map(|project| Space {
                     name: project.name,
+                    collapsed: false,
                     deployments: Vec::new(),
                     archived_projects: Vec::new(),
                     projects: project

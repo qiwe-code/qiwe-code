@@ -287,6 +287,7 @@ fn workspace_app() -> App {
     let mut app = App::new(Rc::new(I18n::new(Language::English)));
     app.workspace.spaces = vec![crate::domain::workspace::Space {
         name: "Work".into(),
+        collapsed: false,
         projects: vec![crate::domain::workspace::Project {
             name: "Alpha".into(),
             directory: std::path::PathBuf::from("/tmp/alpha"),
