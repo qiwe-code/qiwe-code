@@ -344,6 +344,17 @@ pub(crate) fn sidebar(theme: &Theme) -> container::Style {
     }
 }
 
+pub(crate) fn space_heading(theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(TEXT.resolve(theme).scale_alpha(0.06).into()),
+        border: Border {
+            radius: theme.control_radius().into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 pub(crate) fn panel(theme: &Theme) -> container::Style {
     surface(theme)
 }

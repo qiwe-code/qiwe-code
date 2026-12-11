@@ -725,7 +725,8 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
             ))
             .id(format!("space-group-{space_index}"))
             .padding([1, 0])
-            .width(Length::Fill),
+            .width(Length::Fill)
+            .style(theme::space_heading),
             move |point| Message::SpaceMenu(space_index, point),
         ));
         if slide.is_none() && collapsed {

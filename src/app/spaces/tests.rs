@@ -41,6 +41,48 @@ fn startup_restores_each_spaces_project_visibility() {
     assert!(ui.find(Id::new("space-project-1-0")).is_ok());
 }
 
+#[tokio::test]
+async fn space_headings_have_a_distinct_background_in_both_appearances() {
+    use crate::domain::workspace::Appearance;
+    use iced::{Color, Point, Size, mouse, widget::Id};
+    use iced_test::{core::renderer::Headless, runtime::UserInterface};
+
+    let mut app = state(Language::English);
+    app.workspace
+        .create_space("Work".into(), vec!["api".into()]);
+    app.workspace
+        .create_space("Home".into(), vec!["notes".into()]);
+    app.workspace.spaces[1].collapsed = true;
+    let size = Size::new(1080., 720.);
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        app.workspace.preferences.appearance = appearance;
+        let mut sim = iced_test::Simulator::with_size(settings(), size, app.view());
+        let first = sim.find(Id::new("space-group-0")).unwrap().bounds();
+        let second = sim.find(Id::new("space-group-1")).unwrap().bounds();
+        let mut ui = UserInterface::build(app.view(), size, Default::default(), &mut renderer);
+        ui.draw(
+            &mut renderer,
+            &app.theme(),
+            &Default::default(),
+            mouse::Cursor::Unavailable,
+        );
+        let screenshot = renderer.screenshot(Size::new(1080, 720), 1., Color::BLACK);
+        let pixel = |point: Point| {
+            let index = (point.y.round() as usize * 1080 + point.x.round() as usize) * 4;
+            &screenshot[index..index + 4]
+        };
+        assert_ne!(
+            pixel(first.center()),
+            pixel(Point::new(first.x - 2., first.center_y()))
+        );
+        assert_eq!(pixel(first.center()), pixel(second.center()));
+    }
+}
+
 #[test]
 fn dragging_tools_inserts_them_without_switching_panels_and_restores_order() {
     use crate::{

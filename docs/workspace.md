@@ -160,11 +160,11 @@ Right-click a project and choose **Pin project**. Pinned projects appear at the 
 with their space names. Click the filled pin on the right to unpin a project in either sidebar view.
 In the grouped view, unpinning returns the project to its space. Pins survive restarts.
 
-The sidebar uses compact rows and narrow gaps between spaces. Click a space heading or its arrow to
-collapse or expand its projects. Project rows slide open or closed beneath their heading. Turn off
-**Interface animations** to make the change immediate. Collapsing a space keeps its selected project
-open. The edit button remains available. QIWE Code restores each space's expanded or collapsed state
-after a restart.
+The sidebar uses compact rows and narrow gaps between spaces. A subtle background marks each space
+heading. Click a space heading or its arrow to collapse or expand its projects. Project rows slide
+open or closed beneath their heading. Turn off **Interface animations** to make the change
+immediate. Collapsing a space keeps its selected project open. The edit button remains available.
+QIWE Code restores each space's expanded or collapsed state after a restart.
 
 Drag a space heading to change its order. All spaces collapse during the drag. Each space returns to
 its previous expanded or collapsed state after the drop. Press Escape to cancel the drag.

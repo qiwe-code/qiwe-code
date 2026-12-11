@@ -5636,6 +5636,19 @@
         ]
       },
       {
+        "id": "space-heading-background",
+        "category": "changed",
+        "text": {
+          "en": "Space headings use a subtle background to distinguish them from project rows.",
+          "ru": "Лёгкий фон выделяет заголовки пространств среди строк проектов.",
+          "es": "Un fondo sutil distingue los encabezados de espacios de las filas de proyectos."
+        },
+        "sources": [
+          "src/ui/screens/workspace.rs",
+          "src/ui/theme/mod.rs"
+        ]
+      },
+      {
         "id": "working-file-editing-in-git",
         "category": "changed",
         "text": {
