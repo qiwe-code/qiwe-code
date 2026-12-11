@@ -5410,77 +5410,6 @@
     ]
   },
   {
-    "version": "1.7.5",
-    "status": "prepared",
-    "publishedAt": null,
-    "tags": [],
-    "source": null,
-    "items": [
-      {
-        "id": "side-by-side-diff-horizontal-scroll",
-        "category": "changed",
-        "text": {
-          "en": "Both columns scroll together horizontally and vertically in side-by-side comparisons.",
-          "ru": "Обе колонки сравнения прокручиваются вместе по горизонтали и вертикали.",
-          "es": "Ambas columnas se desplazan juntas en horizontal y vertical en las comparaciones en paralelo."
-        },
-        "sources": [
-          "src/app/tabs.rs",
-          "src/ui/screens/diff.rs"
-        ]
-      },
-      {
-        "id": "resizable-comparison-columns",
-        "category": "added",
-        "text": {
-          "en": "Drag the divider to resize the comparison columns. QIWE Code remembers their widths across restarts.",
-          "ru": "Перетащите разделитель, чтобы изменить ширину колонок сравнения. QIWE Code запоминает их ширину после перезапуска.",
-          "es": "Arrastra el separador para ajustar el ancho de las columnas. QIWE Code conserva el ajuste al reiniciarse."
-        },
-        "sources": [
-          "src/ui/screens/diff.rs",
-          "src/domain/workspace.rs"
-        ]
-      },
-      {
-        "id": "open-git-comparisons-in-saved-view",
-        "category": "fixed",
-        "text": {
-          "en": "Files opened from Git changes show the saved comparison view as soon as it is ready.",
-          "ru": "Файлы из списка изменений Git открываются в сохранённом режиме сравнения, как только сравнение готово.",
-          "es": "Los archivos de la lista de cambios de Git muestran la vista de comparación guardada en cuanto está lista."
-        },
-        "sources": [
-          "src/app/tabs.rs"
-        ]
-      },
-      {
-        "id": "faster-git-comparison-reads",
-        "category": "changed",
-        "text": {
-          "en": "Git comparisons load faster, especially in repositories with many untracked files.",
-          "ru": "Сравнение файлов Git загружается быстрее, особенно в репозиториях с большим числом неотслеживаемых файлов.",
-          "es": "Las comparaciones de Git se cargan antes, especialmente en repositorios con muchos archivos sin seguimiento."
-        },
-        "sources": [
-          "src/infrastructure/repository/changes.rs"
-        ]
-      },
-      {
-        "id": "update-test-crypto-dependencies",
-        "category": "maintenance",
-        "text": {
-          "en": "Updated cryptography dependencies used in tests.",
-          "ru": "Обновлены криптографические библиотеки для тестов.",
-          "es": "Se actualizaron las bibliotecas criptográficas de las pruebas."
-        },
-        "sources": [
-          "Cargo.lock"
-        ]
-      }
-    ]
-  },
-  {
     "version": "unreleased",
     "status": "prepared",
     "publishedAt": null,
@@ -5504,7 +5433,7 @@
         "category": "added",
         "text": {
           "en": "Move between changes with F7 and Shift+F7. The toolbar shows which change you selected.",
-          "ru": "Переходите между изменениями клавишами F7 и Shift+F7. Панель показывает выбранные изменения.",
+          "ru": "Переходите между блоками клавишами F7 и Shift+F7. Панель показывает номер выбранного блока.",
           "es": "Navega entre cambios con F7 y Mayús+F7. La barra muestra el cambio seleccionado."
         },
         "sources": [
@@ -5618,6 +5547,68 @@
         },
         "sources": [
           "docs/rules/iced-ui.md"
+        ]
+      },
+      {
+        "id": "side-by-side-diff-horizontal-scroll",
+        "category": "changed",
+        "text": {
+          "en": "Both columns scroll together horizontally and vertically in side-by-side comparisons.",
+          "ru": "Обе колонки сравнения прокручиваются вместе по горизонтали и вертикали.",
+          "es": "Ambas columnas se desplazan juntas en horizontal y vertical en las comparaciones en paralelo."
+        },
+        "sources": [
+          "src/app/tabs.rs",
+          "src/ui/screens/diff.rs"
+        ]
+      },
+      {
+        "id": "resizable-comparison-columns",
+        "category": "added",
+        "text": {
+          "en": "Drag the divider to resize the comparison columns. QIWE Code remembers their widths across restarts.",
+          "ru": "Перетащите разделитель, чтобы изменить ширину колонок сравнения. QIWE Code запоминает их ширину после перезапуска.",
+          "es": "Arrastra el separador para ajustar el ancho de las columnas. QIWE Code conserva el ajuste al reiniciarse."
+        },
+        "sources": [
+          "src/ui/screens/diff.rs",
+          "src/domain/workspace.rs"
+        ]
+      },
+      {
+        "id": "open-git-comparisons-in-saved-view",
+        "category": "fixed",
+        "text": {
+          "en": "Files opened from Git changes show the saved comparison view as soon as it is ready.",
+          "ru": "Файлы из списка изменений Git открываются в сохранённом режиме сравнения, как только сравнение готово.",
+          "es": "Los archivos de la lista de cambios de Git muestran la vista de comparación guardada en cuanto está lista."
+        },
+        "sources": [
+          "src/app/tabs.rs"
+        ]
+      },
+      {
+        "id": "faster-git-comparison-reads",
+        "category": "changed",
+        "text": {
+          "en": "Git comparisons load faster, especially in repositories with many untracked files.",
+          "ru": "Сравнение файлов Git загружается быстрее, особенно в репозиториях с большим числом неотслеживаемых файлов.",
+          "es": "Las comparaciones de Git se cargan antes, especialmente en repositorios con muchos archivos sin seguimiento."
+        },
+        "sources": [
+          "src/infrastructure/repository/changes.rs"
+        ]
+      },
+      {
+        "id": "update-test-crypto-dependencies",
+        "category": "maintenance",
+        "text": {
+          "en": "Updated cryptography dependencies used in tests.",
+          "ru": "Обновлены криптографические библиотеки для тестов.",
+          "es": "Se actualizaron las bibliotecas criptográficas de las pruebas."
+        },
+        "sources": [
+          "Cargo.lock"
         ]
       }
     ]
