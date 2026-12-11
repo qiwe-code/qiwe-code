@@ -534,8 +534,8 @@ title bar.
 `ui/panel_slide` provides directional viewports for workspace panels. `app/panel_motion` coordinates
 the shared timing and retains outgoing panels during transitions. The workspace keeps saved panel
 dimensions and module runtimes independent of viewport size. The workspace toolbar sits outside the
-animated panel layout. The shared modal layer animates dialog entry and dismissal. Interface
-preferences control these transitions.
+animated panel layout. Workspace preferences store each toolbar group's order. The shared modal
+layer animates dialog entry and dismissal. Interface preferences control these transitions.
 
 The workspace header toggles the spaces sidebar. Its content keeps the saved width and slides behind
 a shrinking viewport. The sidebar uses the shared resize handle and saves its width on release. On
@@ -639,9 +639,11 @@ the horizontal and vertical dividers from the same module. Menus and lists use s
 styles. The theme also styles checkboxes, switches, sliders, scrollbars, and tooltips.
 
 Use `ui/modal` for workspace and module dialogs. The shared panel sets padding, border, background,
-and shadow. The backdrop dims the underlying window. Each dialog supplies its content and maximum
-width. Use the shared title and right-aligned action row. Place Cancel before the primary or
-destructive action. Docker forms keep their action row visible while the fields scroll.
+and shadow. The backdrop dims the underlying window. Menus and dialogs keep the underlying widget in
+the same position in the widget tree. The list retains its scroll state while an overlay changes.
+Each dialog supplies its content and maximum width. Use the shared title and right-aligned action
+row. Place Cancel before the primary or destructive action. Docker forms keep their action row
+visible while the fields scroll.
 
 Tab and Shift+Tab cycle through editable fields in a dialog and reveal the focused field. Use
 `ui::focus::form` around an embedded form to enable the same behavior after a field receives focus.
@@ -744,11 +746,15 @@ for its current snapshot and language. Its gutter reads visible layout runs thro
 widget's read-only inspection API. Editable local documents use a separate bounded line comparison
 against the Git baseline. Each result carries the project generation, tab identifier, request
 number, and text snapshot. The gutter resolves visible layout runs to changed ranges and deletion
-anchors. Uncommitted-file sources use separate tabs and retain the comparison viewer.
-`infrastructure/editor` replaces local files through temporary files after checking the saved
-baseline. Server saves use typed deployment operations and completion effects. The module does not
-import application state. Save completions carry operation tokens and never replace newer draft
-text.
+anchors. Uncommitted comparisons open a local editor buffer in the current-version pane on request.
+The shared save flow writes the working file. A debounced worker rebuilds the comparison from the
+current buffer and rejects obsolete results. The Git adapter maps a selected block onto unchanged
+index lines. It applies one patch without writing the working file. Commit comparisons pass the
+selected version's source and position to language services. Same-repository targets open from the
+selected revision. `infrastructure/editor` replaces local files through temporary files after
+checking the saved baseline. Server saves use typed deployment operations and completion effects.
+The module does not import application state. Save completions carry operation tokens and never
+replace newer draft text.
 
 Workspace preferences store one view mode for all Markdown tabs. The workspace parses the active
 editor snapshot for the formatted view. Read-only tabs use the loaded source text. The workspace

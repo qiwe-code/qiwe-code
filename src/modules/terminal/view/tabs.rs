@@ -119,7 +119,7 @@ pub(crate) fn tab_menu<'a, M: Clone + 'a>(
     map: fn(Event) -> M,
 ) -> Element<'a, M> {
     let Some((id, point)) = menu(terminal).filter(|_| terminal.open) else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     context_menu::overlay(
         base,

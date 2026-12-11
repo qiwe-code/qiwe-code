@@ -62,12 +62,17 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         .map_or(Point::new(24., 48.), |(point, line_height)| {
             point + iced::Vector::new(0., line_height + STATUS_GAP)
         });
-    let overlay = context_menu::overlay(
+    let overlay = context_menu::slot(
         base,
-        anchor,
-        iced::Size::new(560., 320.),
-        move || locations(app),
-        dismiss,
+        Some(|empty| {
+            context_menu::overlay(
+                empty,
+                anchor,
+                iced::Size::new(560., 320.),
+                move || locations(app),
+                dismiss,
+            )
+        }),
     );
     context_menu::on_key(overlay, move |event| {
         use iced::keyboard::{Event as KeyEvent, Key, key::Named};
@@ -88,7 +93,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     })
 }
 
-fn source_anchor(app: &App, position: text_editor::Position) -> Option<(Point, f32)> {
+pub(super) fn source_anchor(app: &App, position: text_editor::Position) -> Option<(Point, f32)> {
     if let Some(editor) = app.editor_buffer() {
         let (mut point, height) = editor.content.with_editor(|editor| {
             let buffer = editor.buffer();
@@ -128,15 +133,48 @@ fn source_anchor(app: &App, position: text_editor::Position) -> Option<(Point, f
         Some((point, height))
     } else {
         let preview = app.preview();
-        let row = preview
-            .document
-            .as_ref()?
-            .paged_line_index(position.line.checked_add(1)?)?;
+        let document = preview.document.as_ref()?;
+        let line = position.line.checked_add(1)?;
         let height = f32::from(app.workspace.preferences.code_size)
             * f32::from(app.workspace.preferences.code_line_height)
             / 100.;
+        let (row, scroll, heading) = if preview.commit_comparison()
+            && let Some(comparison) = &document.comparison
+        {
+            use crate::ui::code::folding::{Row, SideRow};
+            let (side, _) = preview.selection.comparison_caret(document)?;
+            if app.workspace.preferences.diff_view == crate::domain::workspace::DiffView::SideBySide
+            {
+                let pair = comparison.rows.iter().position(|pair| {
+                    pair.cells[side.index()]
+                        .as_ref()
+                        .is_some_and(|cell| cell.number == line)
+                })?;
+                let row = (0..preview.folding.side_len(comparison))
+                    .find(|row| matches!(preview.folding.side_row(*row), SideRow::Line(index) if index == pair))?;
+                (row, preview.diff_scroll_y, 26.)
+            } else {
+                let index = comparison.cell(side, line)?.index;
+                let row = (0..preview.folding.len(document))
+                    .find(|row| preview.folding.row(*row) == Row::Line(index))?;
+                (row, preview.scroll_y, 0.)
+            }
+        } else {
+            let row = if document.page.is_some() {
+                document.paged_line_index(line)?
+            } else {
+                document
+                    .line_info
+                    .iter()
+                    .position(|info| info.number == line)?
+            };
+            (row, preview.scroll_y, 0.)
+        };
         Some((
-            Point::new(TEXT_PADDING, row as f32 * height - preview.scroll_y),
+            Point::new(
+                TEXT_PADDING,
+                (row as f32 * height - scroll + heading).max(0.),
+            ),
             height,
         ))
     }

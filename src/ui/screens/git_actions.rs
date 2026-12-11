@@ -12,7 +12,7 @@ pub(super) fn overlay<'a>(
         && !app.modules.git.git_actions.has_dialog()
         && app.modules.git.git_actions.bulk.menu.is_none()
     {
-        return base;
+        return iced::widget::stack![base].into();
     }
     iced::widget::stack![
         base,

@@ -919,9 +919,21 @@ pub(crate) fn overlay<'a, M: Clone + 'a>(
     map: fn(Event) -> M,
     confirmation: Option<modal::Confirmation<M>>,
 ) -> Element<'a, M> {
-    if !state.open {
-        return base;
-    }
+    let active = state.has_dialog() || (state.open && state.menu.is_some());
+    context_menu::slot(
+        base,
+        active.then_some(move |empty| popup(state, i18n, terminal, empty, map, confirmation)),
+    )
+}
+
+fn popup<'a, M: Clone + 'a>(
+    state: &'a State,
+    i18n: &'a I18n,
+    terminal: bool,
+    base: Element<'a, M>,
+    map: fn(Event) -> M,
+    confirmation: Option<modal::Confirmation<M>>,
+) -> Element<'a, M> {
     if state.registry_open
         && let Some(editor) = state.registry.editor()
     {

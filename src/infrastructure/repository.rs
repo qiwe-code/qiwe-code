@@ -3,12 +3,14 @@
 mod changes;
 mod discovery;
 mod project;
+mod stage;
 pub(crate) use changes::{
     BaselineCache, cached_baseline, commit_comparison, commit_text, has_working_changes,
     working_comparison, working_file, working_file_cached, working_page, working_snapshot,
     working_status, working_text,
 };
 pub(crate) use project::{load_project, load_project_history, load_project_remotes};
+pub(crate) use stage::{StageChange, stage_change};
 
 use super::{
     process::{self, Failure},

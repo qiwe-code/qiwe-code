@@ -159,6 +159,8 @@ pub(crate) struct Preferences {
     pub diff_view: DiffView,
     pub diff_before_share: f32,
     pub file_panels: Vec<FilePanel>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bottom_toolbar_order: Vec<String>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden_toolbar_items: BTreeSet<String>,
     pub file_panel_width: f32,
@@ -238,7 +240,10 @@ impl Preferences {
         self.file_panels
             .iter()
             .copied()
-            .find(|panel| panel.is_reorderable() && self.toolbar_item_visible(panel.toolbar_key()))
+            .find(|panel| {
+                matches!(panel, FilePanel::Project | FilePanel::Changes)
+                    && self.toolbar_item_visible(panel.toolbar_key())
+            })
             .unwrap_or(FilePanel::Project)
     }
 
@@ -274,10 +279,6 @@ impl FilePanel {
             Self::Dependencies => Some("dependencies"),
             Self::Problems => Some("problems"),
         }
-    }
-
-    pub(crate) fn is_reorderable(self) -> bool {
-        matches!(self, Self::Project | Self::Changes)
     }
 }
 
@@ -339,6 +340,7 @@ impl Default for Preferences {
                 FilePanel::Dependencies,
                 FilePanel::Problems,
             ],
+            bottom_toolbar_order: Vec::new(),
             hidden_toolbar_items: BTreeSet::new(),
             file_panel_width: Self::DEFAULT_FILE_PANEL_WIDTH,
             registries: vec![Default::default()],

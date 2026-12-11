@@ -23,7 +23,7 @@ pub(super) fn overlay<'a>(
     base: iced::Element<'a, Message>,
 ) -> iced::Element<'a, Message> {
     if app.modules.pipelines.jobs.overview.popup.is_none() {
-        return base;
+        return iced::widget::stack![base].into();
     }
     iced::widget::stack![
         base,

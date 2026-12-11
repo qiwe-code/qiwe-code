@@ -261,11 +261,13 @@ fn key(event: &iced::keyboard::Event, project: bool, app: &App) -> Option<Messag
     }
 }
 pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
-    if app.text_search.pinned {
-        return base;
-    }
-    let Some(search) = &app.text_search.project else {
-        return base;
+    let Some(search) = app
+        .text_search
+        .project
+        .as_ref()
+        .filter(|_| !app.text_search.pinned)
+    else {
+        return context_menu::idle(base);
     };
     let popup = modal::backdrop(base, project_view(app, search), message(Event::Close(true)));
     context_menu::on_key(popup, move |event| key(event, true, app))
@@ -298,11 +300,7 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
     let mut body = column![controls(app, search, true), filters].spacing(8);
     if !search.busy && search.error.is_none() {
         if has_results {
-            if let Some(preview) = &search.preview {
-                body = body.push(search_panes(app, search, preview));
-            } else {
-                body = body.push(results(app, search));
-            }
+            body = body.push(search_panes(app, search, search.preview.as_deref()));
             let mut actions = modal::actions();
             if !app.text_search.pinned {
                 actions = actions.push(
@@ -417,24 +415,33 @@ fn refresh_button(app: &App) -> Element<'_, Message> {
 fn search_panes<'a>(
     app: &'a App,
     search: &'a Search,
-    preview: &'a source::Preview,
+    preview: Option<&'a source::Preview>,
 ) -> Element<'a, Message> {
-    pane_grid(&app.text_search.panes.0, |_, pane, _| {
+    let panes = if preview.is_some() {
+        &app.text_search.panes.0
+    } else {
+        crate::app::text_search::SearchPanes::results_only()
+    };
+    pane_grid(panes, |_, pane, maximized| {
         let content: Element<'_, Message> = match pane {
-            SearchPane::Results => column![
-                results(app, search),
-                container(
-                    container(rule::horizontal(2).style(|theme| rule::Style {
-                        color: theme::FAINT.resolve(theme),
-                        ..rule::default(theme.native())
-                    }))
-                    .width(32),
-                )
-                .center_x(Length::Fill)
-                .id("project-search-divider"),
-            ]
-            .into(),
-            SearchPane::Preview => preview_view(app, preview, &search.root),
+            SearchPane::Results => column![results(app, search)]
+                .extend((!maximized).then(|| {
+                    container(
+                        container(rule::horizontal(2).style(|theme| rule::Style {
+                            color: theme::FAINT.resolve(theme),
+                            ..rule::default(theme.native())
+                        }))
+                        .width(32),
+                    )
+                    .center_x(Length::Fill)
+                    .id("project-search-divider")
+                    .into()
+                }))
+                .into(),
+            SearchPane::Preview => preview.map_or_else(
+                || space().into(),
+                |preview| preview_view(app, preview, &search.root),
+            ),
         };
         pane_grid::Content::new(content)
     })

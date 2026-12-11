@@ -78,6 +78,7 @@ pub struct Scrollable<
     height: Length,
     direction: Direction,
     auto_scroll: bool,
+    selection_dragging: bool,
     wheel_scroll_scale: f32,
     content: Element<'a, Message, Theme, Renderer>,
     on_scroll: Option<Box<dyn Fn(Viewport) -> Message + 'a>>,
@@ -108,6 +109,7 @@ where
             height: Length::Shrink,
             direction: direction.into(),
             auto_scroll: false,
+            selection_dragging: false,
             wheel_scroll_scale: 1.0,
             content: content.into(),
             on_scroll: None,
@@ -140,6 +142,12 @@ where
     pub fn direction(mut self, direction: impl Into<Direction>) -> Self {
         self.direction = direction.into();
         self.enclose()
+    }
+
+    /// Scrolls and extends a text selection at the viewport edges while dragging.
+    pub fn selection_dragging(mut self, dragging: bool) -> Self {
+        self.selection_dragging = dragging;
+        self
     }
 
     /// Sets the movement multiplier for mouse wheel and trackpad scrolling.
@@ -605,6 +613,48 @@ where
             scrollbars.is_mouse_over(cursor);
 
         let last_offsets = (state.offset_x, state.offset_y);
+        let selection_frame = state.selection_scroll.update(
+            event,
+            bounds,
+            cursor,
+            self.selection_dragging,
+            || shell.request_redraw(),
+        );
+        if let Some((mut delta, position)) = selection_frame {
+            if self.direction.horizontal().is_none() {
+                delta.x = 0.0;
+            }
+            if self.direction.vertical().is_none() {
+                delta.y = 0.0;
+            }
+            state.scroll(self.direction.align(delta), bounds, content_bounds);
+            let moved = last_offsets != (state.offset_x, state.offset_y);
+            if !moved {
+                return;
+            }
+            let _ = notify_scroll(
+                state, &self.on_scroll, bounds, content_bounds, shell,
+            );
+            shell.request_redraw();
+            let translation =
+                state.translation(self.direction, bounds, content_bounds);
+            let point = position + translation;
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                &Event::Mouse(mouse::Event::CursorMoved { position: point }),
+                content,
+                mouse::Cursor::Available(point),
+                renderer,
+                clipboard,
+                shell,
+                &Rectangle {
+                    x: bounds.x + translation.x,
+                    y: bounds.y + translation.y,
+                    ..bounds
+                },
+            );
+            return;
+        }
 
         if let Some(last_scrolled) = state.last_scrolled {
             let clear_transaction = match event {
@@ -1650,6 +1700,7 @@ struct State {
     keyboard_modifiers: keyboard::Modifiers,
     last_notified: Option<Viewport>,
     last_scrolled: Option<Instant>,
+    selection_scroll: crate::selection_scroll::EdgeScroll,
     is_scrollbar_visible: bool,
 }
 
@@ -1675,6 +1726,7 @@ impl Default for State {
             keyboard_modifiers: keyboard::Modifiers::default(),
             last_notified: None,
             last_scrolled: None,
+            selection_scroll: crate::selection_scroll::EdgeScroll::default(),
             is_scrollbar_visible: true,
         }
     }

@@ -441,3 +441,92 @@ fn project_search_corner_and_divider_resize_the_results_and_preview() {
         }
     }
 }
+
+#[tokio::test]
+async fn opening_the_first_search_preview_keeps_the_result_list_scrolled() {
+    use crate::ui::theme;
+    use iced::{Rectangle, Size, Vector, widget::Id};
+    use iced_test::{
+        core::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        runtime::{UserInterface, user_interface},
+    };
+
+    #[derive(Default)]
+    struct Scroll(Option<f32>);
+    impl Operation for Scroll {
+        fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+            visit(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            _: Rectangle,
+            _: Rectangle,
+            offset: Vector,
+            _: &mut dyn operation::Scrollable,
+        ) {
+            if id == Some(&Id::new(RESULTS_ID)) {
+                self.0 = Some(offset.y);
+            }
+        }
+    }
+
+    let mut app = editor_app(Language::English);
+    let _ = app.update_text_search(Event::Open(true));
+    let path = PathBuf::from("project/file.txt");
+    let pattern = text_search::compile("word", &Options::default()).unwrap();
+    let text = "word\n".repeat(60);
+    let search = app.text_search.project.as_mut().unwrap();
+    search.query = "word".into();
+    search.results.hits = text_search::matches(&text, &pattern, 60)
+        .into_iter()
+        .map(|found| crate::infrastructure::text_search::Hit {
+            path: path.clone(),
+            found,
+        })
+        .collect();
+    search.prepare_results();
+    let size = Size::new(1080., 720.);
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut ui = UserInterface::build(
+        app.view(),
+        size,
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    ui.operate(
+        &renderer,
+        &mut operation::scrollable::scroll_to(
+            Id::new(RESULTS_ID),
+            iced::widget::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(100.),
+            },
+        ),
+    );
+    let mut scroll = Scroll::default();
+    ui.operate(&renderer, &mut scroll);
+    assert_eq!(scroll.0, Some(100.));
+    let cache = ui.into_cache();
+
+    let mut excerpt = Excerpt::new(1);
+    excerpt.push("word");
+    let preview = Arc::new(source::Preview::new(path, 1, excerpt, &pattern));
+    let _ = app.update_text_search(Event::Preview(
+        app.text_search.serial,
+        0,
+        CancellationToken::new(),
+        Some(preview),
+    ));
+    let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+    let mut scroll = Scroll::default();
+    ui.operate(&renderer, &mut scroll);
+    assert_eq!(scroll.0, Some(100.));
+}

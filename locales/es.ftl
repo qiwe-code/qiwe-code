@@ -90,6 +90,16 @@ diff-side-by-side = Mostrar cambios en dos columnas
 diff-unified = Mostrar cambios en una columna
 diff-before = Antes de los cambios
 diff-after = Después de los cambios
+diff-edit-working-file = Editar archivo de trabajo
+diff-finish-editing = Volver a la comparación
+diff-previous-change = Cambio anterior
+diff-next-change = Cambio siguiente
+diff-change-count = { $current } de { $count }
+diff-restore-change = Restaurar cambio
+diff-stage-change = Preparar cambio
+diff-stage-save-first = Guarda el archivo para preparar este cambio.
+diff-change-staged = Cambio preparado
+diff-stage-failed = No se pudo preparar el cambio. Comprueba si cambió el archivo o el índice de Git.
 keyboard-shortcuts = Atajos de teclado
 shortcut-tabs = Pestañas
 close-active-tab-description = Cerrar la pestaña de archivo activa.
@@ -260,6 +270,8 @@ go-to-line = Ir a la línea
 go-to-line-description = Introduzca un número de línea del archivo abierto.
 go-to-file = Ir al archivo
 go-to-file-description = Busca archivos del proyecto por nombre y abre el archivo seleccionado.
+open-working-source = Abrir archivo de trabajo
+open-working-source-description = Abre el archivo actual del proyecto desde una comparación o versión de Git.
 search-everywhere = Buscar en todo
 search-everywhere-description = Busca archivos del proyecto y cambia de proyecto en una sola ventana.
 search-placeholder = Buscar archivos y proyectos
@@ -578,8 +590,8 @@ clone-destination-exists = Esta carpeta ya existe. Elige una carpeta nueva para 
 clone-failed = No se pudo clonar el repositorio. Comprueba el acceso mediante Git y elige otra carpeta antes de reintentar.
 
 shortcut-recording = Pulsa una combinación…
-shortcut-instructions = Pulsa Ctrl, Command, Super o Alt con una letra, número o F1–F12. Escape cancela.
-shortcut-invalid = Usa Ctrl, Command, Super o Alt con una letra, número o F1–F12.
+shortcut-instructions = Pulsa una tecla de función o una combinación de teclas. Pulsa Escape para cancelar.
+shortcut-invalid = Pulsa F1–F12 o combina Ctrl, Command, Super o Alt con una letra, un número o una tecla de función.
 shortcut-conflict = Esta combinación ya está en uso. Elige otra combinación.
 
 # Source editing

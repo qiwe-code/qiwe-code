@@ -21,7 +21,7 @@ use std::path::Path;
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(menu) = &app.files.menu else {
-        return base;
+        return context_menu::idle(context_menu::idle(base));
     };
     let relative_key = if app.path_repository_root(&menu.path).is_some() {
         Key::CopyRepositoryPath
@@ -190,7 +190,7 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
         return super::nestjs::dialog(app, draft, base);
     }
     let Some(draft) = &app.files.operations.draft else {
-        return base;
+        return context_menu::idle(base);
     };
     let msg = operations::message;
     let busy = app.files.operations.busy || app.editor.pending.is_some();
@@ -204,7 +204,7 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
             .skipped
             .contains(&trash)
     {
-        return base;
+        return context_menu::idle(base);
     }
     let confirmation = (draft.title == Key::FileTrash).then(|| app.confirmation(trash));
     let mut content = modal::content(app.i18n.text(draft.title));

@@ -4,6 +4,7 @@ use super::{Event, Target, definition::Definition};
 use crate::{
     app::{App, Message},
     domain::{Failure, language::Position, workspace::MarkdownViewMode},
+    ui::code::comparison::Side,
 };
 use iced::{Task, widget::text_editor};
 use std::path::PathBuf;
@@ -18,11 +19,13 @@ struct Location {
     view: Option<Viewport>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Viewport {
     Declaration,
     Editor(usize),
     Preview(f32, f32),
+    Comparison { tab: u64, side: Side },
+    Revision { tab: u64 },
 }
 
 #[derive(Clone, Copy)]
@@ -71,7 +74,15 @@ impl History {
             }
         };
         if let Some(origin) = pending.origin
-            && (origin.path != pending.target.path || origin.position != pending.target.position)
+            && (origin.path != pending.target.path
+                || origin.position != pending.target.position
+                || (matches!(
+                    origin.view,
+                    Some(Viewport::Comparison { .. } | Viewport::Revision { .. })
+                ) || matches!(
+                    pending.target.view,
+                    Some(Viewport::Comparison { .. } | Viewport::Revision { .. })
+                )) && origin.view != pending.target.view)
         {
             if stack.len() >= 128 {
                 stack.remove(0);
@@ -96,6 +107,38 @@ impl App {
     fn current_location(&self) -> Option<Location> {
         let Some(buffer) = self.editor_buffer() else {
             let preview = self.preview();
+            if preview.commit_comparison() {
+                let document = preview.document.as_ref()?;
+                if document.comparison.is_none() {
+                    return Some(Location {
+                        path: preview.path.clone()?,
+                        position: preview.selection.source_caret(document)?,
+                        view: Some(Viewport::Revision { tab: preview.id }),
+                    });
+                }
+                let (side, caret) = preview.selection.comparison_caret(document)?;
+                let cell = document
+                    .comparison
+                    .as_ref()?
+                    .cell(side, caret.line.checked_add(1)?)?;
+                let line = document.source_lines.get(cell.index)?;
+                return Some(Location {
+                    path: preview.path.clone()?,
+                    position: Position {
+                        line: caret.line.try_into().ok()?,
+                        character: line
+                            .get(..caret.column)?
+                            .encode_utf16()
+                            .count()
+                            .try_into()
+                            .ok()?,
+                    },
+                    view: Some(Viewport::Comparison {
+                        tab: preview.id,
+                        side,
+                    }),
+                });
+            }
             let (position, view) = if self.is_file_preview() {
                 (
                     Position {
@@ -159,6 +202,53 @@ impl App {
         })
     }
 
+    pub(super) fn jump_within_comparison(
+        &mut self,
+        definition: Definition,
+        side: Side,
+    ) -> Task<Message> {
+        self.open_location(
+            Location {
+                path: definition.path,
+                position: definition.range.start,
+                view: Some(Viewport::Comparison {
+                    tab: self.preview().id,
+                    side,
+                }),
+            },
+            Move::Jump,
+        )
+    }
+
+    pub(super) fn open_historical_definition(
+        &mut self,
+        target: super::definition::HistoricalTarget,
+    ) -> Task<Message> {
+        if self.preview().id != target.tab {
+            return Task::none();
+        }
+        let origin = self.current_location();
+        let path = target.root.join(&target.path);
+        let open = self.open_git_revision(target.root, target.path, target.revision);
+        let tab = self.preview().id;
+        if self.preview().path.as_ref() != Some(&path) || !self.preview().commit_comparison() {
+            return open;
+        }
+        self.editor.definition_target = Some(Pending {
+            generation: self.generation,
+            tab,
+            origin,
+            target: Location {
+                path,
+                position: target.position,
+                view: Some(Viewport::Revision { tab }),
+            },
+            movement: Move::Jump,
+            page_request: None,
+        });
+        Task::batch([open, self.reveal_definition()])
+    }
+
     pub(super) fn jump_to_definition(&mut self, definition: Definition) -> Task<Message> {
         self.open_location(
             Location {
@@ -203,7 +293,18 @@ impl App {
 
     fn open_location(&mut self, target: Location, movement: Move) -> Task<Message> {
         let origin = self.current_location();
-        let task = if target.path.is_absolute()
+        let task = if let Some(Viewport::Comparison { tab, .. } | Viewport::Revision { tab }) =
+            target.view
+        {
+            if !self.tabs.files.iter().any(|preview| preview.id == tab) {
+                return Task::none();
+            }
+            if self.preview().id == tab {
+                Task::none()
+            } else {
+                self.select_tab(tab)
+            }
+        } else if target.path.is_absolute()
             && self
                 .workspace
                 .directory()
@@ -229,6 +330,55 @@ impl App {
             return Task::none();
         };
         if self.generation != pending.generation || self.preview().id != pending.tab {
+            return Task::none();
+        }
+        if let Some(Viewport::Comparison { side, .. }) = pending.target.view {
+            if self.preview().loading {
+                self.editor.definition_target = Some(pending);
+            } else if self.reveal_source_location(
+                pending.target.position.line as usize + 1,
+                3,
+                Some((side, pending.target.position.character)),
+            ) {
+                self.editor.history.record(pending);
+                return self.restore_preview_scroll();
+            }
+            return Task::none();
+        }
+        if matches!(pending.target.view, Some(Viewport::Revision { .. })) {
+            if self.preview().loading {
+                self.editor.definition_target = Some(pending);
+                return Task::none();
+            }
+            if self
+                .preview()
+                .document
+                .as_ref()
+                .is_some_and(|document| document.page.is_some())
+            {
+                return self.reveal_paged_definition(pending);
+            }
+            let position = pending.target.position;
+            if self.reveal_source_line(position.line as usize + 1) {
+                let preview = self.preview_mut();
+                if let Some(document) = preview.document.as_ref()
+                    && let Some(row) = document
+                        .line_info
+                        .iter()
+                        .position(|line| line.number == position.line as usize + 1)
+                    && let Some(byte) = crate::domain::language::byte_offset(
+                        &document.source_lines[row],
+                        Position {
+                            line: 0,
+                            character: position.character,
+                        },
+                    )
+                {
+                    preview.selection.reveal_caret(document, row, byte);
+                }
+                self.editor.history.record(pending);
+                return self.restore_preview_scroll();
+            }
             return Task::none();
         }
         let file_preview = self.is_file_preview();

@@ -85,7 +85,7 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     }
 
     let Some(release) = app.whats_new.as_ref().filter(|_| app.loaded) else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let mut args = FluentArgs::new();
     args.set("version", release.version.as_str());

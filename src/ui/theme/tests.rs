@@ -237,3 +237,26 @@ fn islands_keeps_interface_and_editor_text_readable_in_both_variants() {
         }
     }
 }
+
+#[test]
+fn darcula_distinguishes_react_components_from_source_text() {
+    use crate::domain::workspace::Appearance;
+    let source = "const view = <Card>Example</Card>;";
+    let roles = crate::ui::code::structure::Roles::parse("tsx", source);
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        let theme = Theme::darcula(appearance);
+        let plain = syntax::TEXT.resolve(&theme);
+        for (start, name) in source.match_indices("Card") {
+            let (_, role) = roles
+                .line(0)
+                .iter()
+                .find(|(range, _)| *range == (start..start + name.len()))
+                .expect("React component tag has a syntax role");
+            let foreground = role.resolve(&theme);
+            assert_ne!(foreground, plain);
+            for background in [CODE_BACKGROUND, CODE_SELECTION] {
+                assert!(contrast(foreground, background.resolve(&theme)) >= 4.5);
+            }
+        }
+    }
+}

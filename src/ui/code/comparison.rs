@@ -54,6 +54,7 @@ pub(crate) struct Pair {
 pub(crate) struct Hunk {
     pub start: usize,
     pub lengths: [usize; 2],
+    pub source_starts: [usize; 2],
     pub change: LineChange,
 }
 
@@ -78,6 +79,12 @@ pub(super) fn push_mark(marks: &mut Vec<Mark>, rows: Range<usize>, change: LineC
 }
 
 impl Hunk {
+    pub(crate) fn source_lines(&self, side: Side) -> Range<usize> {
+        let index = side.index();
+        let start = self.source_starts[index];
+        start..start + self.lengths[index]
+    }
+
     pub(crate) fn end(&self) -> usize {
         self.start + self.lengths[0].max(self.lengths[1])
     }
@@ -90,6 +97,8 @@ pub(crate) struct Comparison {
     pub columns: [usize; 2],
     pub unified_marks: Vec<Mark>,
     unified_rows: Vec<(usize, Side)>,
+    pub(crate) before_text: std::sync::Arc<String>,
+    pub(crate) deleted: bool,
 }
 
 pub(crate) struct UnifiedLine<'a> {
@@ -100,7 +109,8 @@ pub(crate) struct UnifiedLine<'a> {
 
 impl Comparison {
     pub(super) fn memory_bytes(&self) -> usize {
-        self.rows.capacity() * std::mem::size_of::<Pair>()
+        self.before_text.capacity()
+            + self.rows.capacity() * std::mem::size_of::<Pair>()
             + self
                 .rows
                 .iter()
@@ -110,6 +120,40 @@ impl Comparison {
             + self.hunks.capacity() * std::mem::size_of::<Hunk>()
             + self.unified_marks.capacity() * std::mem::size_of::<Mark>()
             + self.unified_rows.capacity() * std::mem::size_of::<(usize, Side)>()
+    }
+
+    pub(crate) fn cell(&self, side: Side, line: usize) -> Option<&Cell> {
+        self.rows
+            .iter()
+            .filter_map(|row| row.cells[side.index()].as_ref())
+            .find(|cell| cell.number == line)
+    }
+
+    pub(crate) fn hunk_at(&self, lane: super::selection::Lane, line: usize) -> Option<usize> {
+        use super::selection::Lane;
+        let pair = match lane {
+            Lane::Unified => self.unified_rows.get(line)?.0,
+            lane => {
+                let side = if lane == Lane::Before {
+                    Side::Before
+                } else {
+                    Side::After
+                };
+                self.rows.iter().position(|pair| {
+                    pair.cells[side.index()]
+                        .as_ref()
+                        .is_some_and(|cell| cell.number == line + 1)
+                })?
+            }
+        };
+        let index = self.hunks.partition_point(|hunk| hunk.end() <= pair);
+        (self.hunks.get(index)?.start <= pair).then_some(index)
+    }
+
+    pub(crate) fn unified_side(&self, index: usize) -> Option<(Side, usize)> {
+        let (row, side) = *self.unified_rows.get(index)?;
+        let cell = self.rows.get(row)?.cells[side.index()].as_ref()?;
+        Some((side, cell.number))
     }
 
     pub(crate) fn unified_line(&self, index: usize) -> Option<UnifiedLine<'_>> {
@@ -178,10 +222,13 @@ pub(super) fn apply(
                     .collect(),
                 hunks: vec![Hunk {
                     start: 0,
+                    source_starts: [0, 0],
                     lengths: [document.lines.len(), 0],
                     change: LineChange::Removed,
                 }],
                 columns: [document.columns, 0],
+                deleted: true,
+                before_text: std::sync::Arc::new(document.text.clone()),
                 ..Default::default()
             }
             .indexed(document.lines.len()),
@@ -204,9 +251,10 @@ pub(super) fn apply(
         .filter(|op| op.tag() == DiffTag::Equal)
         .map(|op| (op.new_range(), op.old_range()))
         .collect();
-    let before = Document::new_reusing(previous, extension, &document, Some(equal));
+    let mut before = Document::new_reusing(previous, extension, &document, Some(equal));
     let mut comparison = Comparison {
         columns: [before.columns, document.columns],
+        before_text: std::sync::Arc::new(std::mem::take(&mut before.text)),
         ..Default::default()
     };
     let unified_len = ops
@@ -275,6 +323,7 @@ pub(super) fn apply(
         if let Some(change) = change {
             comparison.hunks.push(Hunk {
                 start: comparison.rows.len(),
+                source_starts: [old.start, new.start],
                 lengths: [old.len(), new.len()],
                 change,
             });

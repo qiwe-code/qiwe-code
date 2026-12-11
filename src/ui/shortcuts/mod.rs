@@ -16,6 +16,20 @@ pub(crate) fn binding(key: &Key, physical: key::Physical, modifiers: Modifiers) 
             Key::Character(value) if value.is_ascii() && value.len() == 1 => {
                 value.to_ascii_uppercase()
             }
+            Key::Named(
+                named @ (key::Named::F1
+                | key::Named::F2
+                | key::Named::F3
+                | key::Named::F4
+                | key::Named::F5
+                | key::Named::F6
+                | key::Named::F7
+                | key::Named::F8
+                | key::Named::F9
+                | key::Named::F10
+                | key::Named::F11
+                | key::Named::F12),
+            ) => format!("{named:?}"),
             _ => return None,
         },
     };

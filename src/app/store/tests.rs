@@ -152,3 +152,92 @@ fn verified_downloads_are_reviewed_together_before_installation() {
         assert!(app.store.registry.packages.is_empty());
     }
 }
+
+#[tokio::test]
+async fn reviewing_and_installing_a_package_keeps_the_store_scrolled() {
+    use crate::ui::theme::{self, iced};
+    use iced::{Rectangle, Size, Vector, widget::Id};
+    use iced_test::{
+        core::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        runtime::{UserInterface, user_interface},
+    };
+
+    #[derive(Default)]
+    struct Scroll(Option<f32>);
+    impl Operation for Scroll {
+        fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+            visit(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            _: Rectangle,
+            _: Rectangle,
+            offset: Vector,
+            _: &mut dyn operation::Scrollable,
+        ) {
+            if id == Some(&Id::new("store-results")) {
+                self.0 = Some(offset.y);
+            }
+        }
+    }
+
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    app.settings_tab = crate::app::SettingsTab::Store;
+    app.workspace.preferences.interface_animations = false;
+    let window = iced::window::Id::unique();
+    app.windows.settings = Some(window);
+    let mut catalog = catalog();
+    let package = catalog.packages[1].clone();
+    catalog.packages.extend((0..40).map(|index| Package {
+        id: format!("package-{index}"),
+        ..package.clone()
+    }));
+    app.store.catalog = Some(catalog);
+    let size = Size::new(800., 540.);
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut cache = user_interface::Cache::default();
+    let download = Download {
+        path: std::sync::Arc::new(tempfile::NamedTempFile::new().unwrap().into_temp_path()),
+        manifest: None,
+    };
+    for (step, event) in [
+        None,
+        Some(Event::Install(package.id.clone())),
+        Some(Event::Downloaded(Box::new(Ok(vec![(package, download)])))),
+        Some(Event::Confirm),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if let Some(event) = event {
+            let _ = app.update(Message::Store(event));
+        }
+        assert_eq!(!app.store.pending.is_empty(), step == 2);
+        let mut ui = UserInterface::build(app.view_window(window), size, cache, &mut renderer);
+        if step == 0 {
+            ui.operate(
+                &renderer,
+                &mut operation::scrollable::scroll_to(
+                    Id::new("store-results"),
+                    iced::widget::scrollable::AbsoluteOffset {
+                        x: None,
+                        y: Some(700.),
+                    },
+                ),
+            );
+        }
+        let mut scroll = Scroll::default();
+        ui.operate(&renderer, &mut scroll);
+        assert_eq!(scroll.0, Some(700.), "Store step {step}");
+        cache = ui.into_cache();
+    }
+}

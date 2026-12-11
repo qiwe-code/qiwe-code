@@ -12,7 +12,7 @@ pub(crate) fn overlay<'a, Message: 'a>(
     details: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let Some(details) = details else {
-        return base;
+        return stack![base].into();
     };
     stack![
         base,

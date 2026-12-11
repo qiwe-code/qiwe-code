@@ -34,6 +34,15 @@ pub(crate) struct Definition {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct HistoricalTarget {
+    pub tab: u64,
+    pub root: PathBuf,
+    pub path: String,
+    pub revision: String,
+    pub position: Position,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct Locations {
     pub targets: Vec<Definition>,
     pub usages: Option<String>,
@@ -641,6 +650,7 @@ impl App {
         self.editor.definition_request = Some((tab, revision));
         self.editor.definition_selected = 0;
         self.editor.definition_anchor = Some(anchor);
+        self.editor.definition_side = source.comparison_side();
         self.editor.usage_symbol = found.usages;
         self.editor.definitions = found.targets;
         if self.editor.definitions.is_empty() {
@@ -721,7 +731,83 @@ impl App {
         self.editor.definitions.clear();
         self.editor.definition_request = None;
         self.editor.location_previews = None;
+        let side = self.editor.definition_side.take();
+        if let Some(side) = side
+            && let Some((root, revision)) = self.preview().historical_revision(side)
+        {
+            if self.preview().path.as_ref() == Some(&target.path)
+                && self
+                    .preview()
+                    .document
+                    .as_ref()
+                    .is_some_and(|document| document.comparison.is_some())
+            {
+                return self.jump_within_comparison(target, side);
+            }
+            if let Ok(relative) = target.path.strip_prefix(root) {
+                let path = relative
+                    .components()
+                    .map(|part| part.as_os_str().to_str())
+                    .collect::<Option<Vec<_>>>()
+                    .map(|segments| segments.join("/"));
+                if let Some(path) = path {
+                    let destination = HistoricalTarget {
+                        tab: self.preview().id,
+                        root: root.to_owned(),
+                        path,
+                        revision: revision.to_owned(),
+                        position: target.range.start,
+                    };
+                    if self.preview().path.as_ref() == Some(&target.path) {
+                        return self.open_historical_definition(destination);
+                    }
+                    return self.resolve_historical_target(destination, target.path);
+                }
+            }
+        }
         self.jump_to_definition(target)
+    }
+
+    fn resolve_historical_target(
+        &self,
+        mut target: HistoricalTarget,
+        working: PathBuf,
+    ) -> Task<Message> {
+        let draft = self
+            .language_buffers()
+            .into_iter()
+            .find_map(|(path, text)| (path == working).then_some(text));
+        Task::perform(
+            async move {
+                let (current, historical) = tokio::join!(
+                    async {
+                        if let Some(text) = draft {
+                            Ok(text)
+                        } else {
+                            crate::infrastructure::workspace::read(target.root.clone(), working)
+                                .await
+                                .map(Arc::new)
+                        }
+                    },
+                    crate::infrastructure::repository::blob(
+                        target.root.clone(),
+                        target.revision.clone(),
+                        target.path.clone()
+                    ),
+                );
+                if let (Ok(current), Ok(historical)) = (current, historical)
+                    && let Some(position) = crate::app::tabs::position::map_source_position(
+                        &current,
+                        &historical,
+                        target.position,
+                    )
+                {
+                    target.position = position;
+                }
+                target
+            },
+            |target| Message::Editor(Event::HistoricalDefinition(target)),
+        )
     }
 }
 

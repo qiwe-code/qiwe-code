@@ -12,7 +12,7 @@ use iced::{
         widget::{Operation, Tree, tree},
     },
     keyboard,
-    widget::{container, mouse_area, opaque, responsive, stack},
+    widget::{container, mouse_area, opaque, responsive, space, stack},
 };
 use std::time::{Duration, Instant};
 
@@ -586,6 +586,21 @@ impl Placement {
 
 fn inside_submenu(anchor: Rectangle, panel: Rectangle, point: Point) -> bool {
     anchor.contains(point) || panel.contains(point)
+}
+
+/// Match the base widget's position in a menu or a centered dialog.
+pub(crate) fn idle<'a, Message: 'a>(base: Element<'a, Message>) -> Element<'a, Message> {
+    on_key(stack![base], |_| None)
+}
+
+/// Keep the same base widget when the popup can use several different layouts.
+pub(crate) fn slot<'a, Message: 'a>(
+    base: Element<'a, Message>,
+    popup: Option<impl FnOnce(Element<'a, Message>) -> Element<'a, Message>>,
+) -> Element<'a, Message> {
+    stack![base]
+        .extend(popup.map(|popup| popup(space().width(Length::Fill).height(Length::Fill).into())))
+        .into()
 }
 
 pub(crate) fn overlay<'a, Message: Clone + 'a>(

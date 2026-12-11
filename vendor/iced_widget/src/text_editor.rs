@@ -737,6 +737,7 @@ pub struct State<Highlighter: text::Highlighter> {
     preedit: Option<input_method::Preedit>,
     last_click: Option<mouse::Click>,
     drag_click: Option<mouse::click::Kind>,
+    selection_scroll: crate::selection_scroll::EdgeScroll,
     partial_scroll: f32,
     modifiers: keyboard::Modifiers,
     scroll_id: Option<widget::Id>,
@@ -814,6 +815,7 @@ where
             preedit: None,
             last_click: None,
             drag_click: None,
+            selection_scroll: crate::selection_scroll::EdgeScroll::default(),
             partial_scroll: 0.0,
             modifiers: keyboard::Modifiers::empty(),
             scroll_id: None,
@@ -948,6 +950,44 @@ where
         };
 
         let state = tree.state.downcast_mut::<State<Highlighter>>();
+        let bounds = layout.bounds();
+        let text_bounds = Rectangle {
+            x: bounds.x + self.padding.left,
+            y: bounds.y + self.padding.top,
+            width: (bounds.width - self.padding.x()).max(0.0),
+            height: (bounds.height - self.padding.y()).max(0.0),
+        };
+        let selection_frame = state.selection_scroll.update(
+            event,
+            text_bounds,
+            cursor,
+            state.drag_click == Some(mouse::click::Kind::Single)
+                && self.wheel_scroll_scale != 0.0,
+            || shell.request_redraw(),
+        );
+        if let Some((delta, point)) = selection_frame {
+            let mut internal = self.content.0.borrow_mut();
+            internal.wheel_motion = None;
+            let mut moved = false;
+            if let Some(scroll) = &self.pixel_scroll {
+                moved = (scroll.apply)(&mut internal.editor, delta.y);
+                if moved
+                    && let Some(message) = (scroll.on_scroll)(ScrollUpdate::Frame)
+                {
+                    shell.publish(message);
+                }
+            }
+            if let Some(scroll) = &self.horizontal_scroll {
+                moved |= (scroll.apply)(&mut internal.editor, delta.x);
+            }
+            if moved {
+                shell.publish(on_edit(Action::Drag(Point::new(
+                    point.x - text_bounds.x,
+                    point.y - text_bounds.y,
+                ))));
+                shell.request_redraw();
+            }
+        }
         let is_redraw = matches!(
             event,
             Event::Window(window::Event::RedrawRequested(_now)),
@@ -960,6 +1000,7 @@ where
             Event::Window(window::Event::Unfocused) => {
                 self.content.0.borrow_mut().wheel_motion = None;
                 state.modifiers = keyboard::Modifiers::empty();
+                state.drag_click = None;
                 if let Some(focus) = &mut state.focus {
                     focus.is_window_focused = false;
                 }
@@ -1707,10 +1748,13 @@ impl<Message> Update<Message> {
                 }
                 mouse::Event::CursorMoved { .. } => match state.drag_click {
                     Some(mouse::click::Kind::Single) => {
-                        let cursor_position = cursor.position_in(bounds)?
-                            - Vector::new(padding.left, padding.top);
-
-                        Some(Update::Drag(cursor_position))
+                        let point = cursor.land().position()?;
+                        let x = point.x - bounds.x - padding.left;
+                        let y = point.y - bounds.y - padding.top;
+                        Some(Update::Drag(Point::new(
+                            x.clamp(0.0, (bounds.width - padding.x() - 1.0).max(0.0)),
+                            y.clamp(0.0, (bounds.height - padding.y() - 1.0).max(0.0)),
+                        )))
                     }
                     _ => None,
                 },

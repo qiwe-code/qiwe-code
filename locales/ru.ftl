@@ -90,6 +90,16 @@ diff-side-by-side = Показать изменения в двух колонк
 diff-unified = Показать изменения в одной колонке
 diff-before = До изменений
 diff-after = После изменений
+diff-edit-working-file = Редактировать рабочий файл
+diff-finish-editing = Вернуться к сравнению
+diff-previous-change = Предыдущее изменение
+diff-next-change = Следующее изменение
+diff-change-count = { $current } из { $count }
+diff-restore-change = Восстановить блок
+diff-stage-change = Добавить блок в индекс
+diff-stage-save-first = Сохраните файл, чтобы добавить изменение в индекс.
+diff-change-staged = Изменение в индексе
+diff-stage-failed = Не удалось добавить изменение. Проверьте, изменился ли файл или индекс Git.
 keyboard-shortcuts = Горячие клавиши
 shortcut-tabs = Вкладки
 close-active-tab-description = Закрыть активную вкладку файла.
@@ -261,6 +271,8 @@ go-to-line = Перейти к строке
 go-to-line-description = Введите номер строки в открытом файле.
 go-to-file = Перейти к файлу
 go-to-file-description = Найти файл проекта по имени и открыть выбранный файл.
+open-working-source = Открыть рабочий файл
+open-working-source-description = Открывает текущий файл проекта из сравнения или версии Git.
 search-everywhere = Поиск повсюду
 search-everywhere-description = Ищите файлы проекта и переключайте проекты в одном окне.
 search-placeholder = Поиск файлов и проектов
@@ -656,8 +668,8 @@ clone-destination-exists = Эта директория уже существуе
 clone-failed = Не удалось клонировать репозиторий. Проверьте доступ через Git и выберите новую директорию перед повтором.
 
 shortcut-recording = Нажмите сочетание…
-shortcut-instructions = Нажмите Ctrl, Command, Super или Alt вместе с буквой, цифрой или F1–F12. Escape отменяет изменение.
-shortcut-invalid = Используйте Ctrl, Command, Super или Alt с буквой, цифрой или F1–F12.
+shortcut-instructions = Нажмите функциональную клавишу или сочетание клавиш. Нажмите Escape для отмены.
+shortcut-invalid = Нажмите F1–F12 или сочетайте Ctrl, Command, Super или Alt с буквой, цифрой или функциональной клавишей.
 shortcut-conflict = Это сочетание уже используется. Выберите другое сочетание.
 
 # Source editing

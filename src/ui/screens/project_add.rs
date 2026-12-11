@@ -18,7 +18,7 @@ use iced::{
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(draft) = &app.project_add else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let available = !draft.pending && !draft.picking;
     let mut content = modal::content(app.i18n.text(if draft.cloning {

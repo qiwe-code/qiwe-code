@@ -100,21 +100,14 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             None
         })
     } else {
-        let preview = app.preview();
-        preview.document.as_ref().and_then(|document| {
-            document.page?;
-            let row = document.paged_line_index(request.symbol.line + 1)?;
-            let height = f32::from(app.workspace.preferences.code_size)
-                * f32::from(app.workspace.preferences.code_line_height)
-                / 100.;
-            Some((
-                Point::new(
-                    TEXT_PADDING,
-                    ((row + 1) as f32 * height - preview.scroll_y).max(0.),
-                ),
-                height,
-            ))
-        })
+        super::definition::source_anchor(
+            app,
+            iced::widget::text_editor::Position {
+                line: request.symbol.line,
+                column: request.symbol.bytes.start,
+            },
+        )
+        .map(|(point, height)| (point + iced::Vector::new(0., height), height))
     };
     let Some((mut origin, line_height)) = anchor else {
         return stack![base].into();

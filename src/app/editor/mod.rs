@@ -54,7 +54,7 @@ pub(crate) struct Buffer {
     pub syntax: crate::ui::editor::syntax::Cache,
     pub saving: bool,
     pub error: Option<Key>,
-    autosave: u64,
+    pub(in crate::app) autosave: u64,
     token: u64,
     snapshot: Arc<String>,
 }
@@ -102,6 +102,7 @@ pub(crate) struct State {
     pub definitions: Vec<definition::Definition>,
     pub usage_symbol: Option<String>,
     pub definition_anchor: Option<text_editor::Position>,
+    definition_side: Option<crate::ui::code::comparison::Side>,
     definition_hover: Option<definition::Hover>,
     definition_revision: u64,
     definition_request: Option<(u64, u64)>,
@@ -193,6 +194,7 @@ pub(crate) enum Event {
         Result<definition::Locations, Key>,
     ),
     OpenDefinition(usize),
+    HistoricalDefinition(definition::HistoricalTarget),
     DefinitionPage(
         u64,
         Result<Option<super::line_navigation::LoadedPage>, crate::domain::Failure>,
@@ -312,9 +314,10 @@ impl App {
     }
     pub(super) fn text_buffer(&self) -> Option<&Buffer> {
         let tab = self.preview();
-        tab.editor
-            .as_ref()
-            .filter(|_| !tab.local_svg() || tab.svg_source)
+        tab.editor.as_ref().filter(|_| {
+            (!tab.local_svg() || tab.svg_source)
+                && (!tab.working_comparison() || tab.editing_comparison)
+        })
     }
 
     pub(super) fn syntax_subscription(&self) -> iced::Subscription<Message> {
@@ -458,14 +461,29 @@ impl App {
         } else {
             Task::none()
         };
+        let comparison = if tab.working_comparison()
+            && tab
+                .document
+                .as_ref()
+                .is_some_and(|doc| doc.comparison.is_some())
+        {
+            Task::perform(
+                async { tokio::time::sleep(Duration::from_millis(150)).await },
+                move |_| {
+                    Message::Comparison(super::tabs::comparison::Event::Recompute(id, revision))
+                },
+            )
+        } else {
+            Task::none()
+        };
         if self.changes.status.comparison_scope.is_none() {
-            return save;
+            return Task::batch([save, comparison]);
         }
         let marks = Task::perform(
             async { tokio::time::sleep(Duration::from_millis(180)).await },
             move |_| Message::Editor(Event::Marks(marks::Event::After(id, revision))),
         );
-        Task::batch([save, marks])
+        Task::batch([save, marks, comparison])
     }
 
     pub(super) fn flush_editor(&mut self) -> Task<Message> {
@@ -749,6 +767,7 @@ impl App {
                 return self.receive_definition_page(request, result);
             }
             Event::OpenDefinition(index) => return self.open_definition(index),
+            Event::HistoricalDefinition(target) => return self.open_historical_definition(target),
             Event::PointAtDefinition(tab, symbol) => {
                 self.editor.documentation = None;
                 return self.point_at_definition(tab, symbol, false);
@@ -849,6 +868,7 @@ impl App {
             Event::Action(id, action) => {
                 self.dismiss_editor_popups_for_input(id);
                 let scrolled = matches!(action, text_editor::Action::Scroll { .. });
+                let clicked = matches!(action, text_editor::Action::Click(_));
                 let edited = action.is_edit();
                 if self.editor.pending.is_some()
                     || self.auth_dialog.is_some()
@@ -884,6 +904,13 @@ impl App {
                                 Some((before, indent::selection(buffer.content.cursor()))),
                             );
                         }
+                    }
+                }
+                if clicked && self.preview().id == id && self.preview().editing_comparison {
+                    let tab = self.preview_mut();
+                    if let Some(buffer) = &tab.editor {
+                        let line = buffer.content.cursor().position.line;
+                        tab.select_hunk_at(crate::ui::code::selection::Lane::After, line);
                     }
                 }
                 let signature_task = if scrolled {

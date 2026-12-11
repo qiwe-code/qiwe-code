@@ -18,7 +18,7 @@ use crate::{
 use Event as Message;
 use iced::{
     Alignment, Element, Length,
-    widget::{Column, button, column, container, row, scrollable, space, text},
+    widget::{Column, button, column, container, opaque, row, scrollable, space, stack, text},
 };
 
 pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
@@ -103,9 +103,7 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     ]
     .spacing(12)
     .align_y(Alignment::Center);
-    let content: Element<'_, Message> = if app.state.jobs.selected.is_some() {
-        jobs::view(app)
-    } else if remote.provider.is_none() {
+    let content: Element<'_, Message> = if remote.provider.is_none() {
         container(
             column![
                 text(app.i18n.text(Key::ChooseProvider)).size(14),
@@ -200,6 +198,14 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             }
         }
     };
+    let content = stack![content].extend(app.state.jobs.selected.as_ref().map(|_| {
+        Element::from(opaque(
+            container(jobs::view(app))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(theme::panel),
+        ))
+    }));
     container(column![
         container(header)
             .height(theme::PANEL_HEADER_HEIGHT)

@@ -33,6 +33,20 @@ pub(crate) fn compare(before: &str, after: &str) -> Vec<Hunk> {
         .collect()
 }
 
+/// Find byte offsets without changing line endings or adding a final newline.
+pub(crate) fn line_bytes(text: &str, lines: Range<usize>) -> Option<Range<usize>> {
+    let offset = |line: usize| {
+        if line == 0 {
+            return Some(0);
+        }
+        text.match_indices('\n')
+            .nth(line - 1)
+            .map(|(index, _)| index + 1)
+            .or_else(|| (line == text.lines().count()).then_some(text.len()))
+    };
+    Some(offset(lines.start)?..offset(lines.end)?)
+}
+
 pub(crate) fn at(hunks: &[Hunk], row: usize) -> Option<usize> {
     let index = hunks.partition_point(|hunk| hunk.rows.end <= row);
     hunks.get(index)?.rows.contains(&row).then_some(index)

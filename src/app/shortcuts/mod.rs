@@ -80,6 +80,10 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
         ))),
         Command::Search => Some(Message::TextSearch(super::text_search::Event::Open(false))),
         Command::FindInFiles => Some(Message::TextSearch(super::text_search::Event::Open(true))),
+        Command::OpenWorkingSource => Some(Message::OpenWorkingSource),
+        Command::PreviousChange | Command::NextChange => Some(Message::Comparison(
+            super::tabs::comparison::Event::Step(command == Command::NextChange),
+        )),
         Command::CloseTab => Some(Message::CloseActiveTab),
         Command::ReopenTab => Some(Message::ReopenClosedTab),
         Command::Copy | Command::SelectAll => None,

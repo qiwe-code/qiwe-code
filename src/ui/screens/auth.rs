@@ -17,7 +17,7 @@ use iced::{
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(dialog) = &app.auth_dialog else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let mut content = modal::content(app.i18n.text(Key::SignIn)).push(
         text(format!(

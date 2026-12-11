@@ -2,7 +2,9 @@
 //! keeps each project's tabs and closure history in a bounded in-memory stash.
 
 use super::{App, Message};
+pub(crate) mod comparison;
 pub(crate) mod markdown;
+pub(crate) mod position;
 #[cfg(test)]
 use crate::ui::theme;
 use crate::{
@@ -249,6 +251,10 @@ pub(crate) struct Preview {
     pub language_suggestions_dismissed: bool,
     pub temporary: bool,
     pub svg_source: bool,
+    pub editing_comparison: bool,
+    pub selected_hunk: Option<usize>,
+    pub stage_pending: bool,
+    f4_position: Option<position::Anchor>,
     pub image: Option<iced::widget::image::Handle>,
     pub editor: Option<super::editor::Buffer>,
     pub remote: bool,
@@ -304,6 +310,42 @@ impl Preview {
             return None;
         }
         self.source.as_ref()?.editable_target()
+    }
+
+    pub(crate) fn can_edit_comparison(&self) -> bool {
+        self.working_comparison()
+            && !self.loading
+            && self.error.is_none()
+            && self.document.as_ref().is_some_and(|document| {
+                document.page.is_none()
+                    && document.text.len() <= crate::domain::editor::LIMIT
+                    && !document.comparison_failed
+                    && document
+                        .comparison
+                        .as_ref()
+                        .is_none_or(|comparison| !comparison.deleted)
+            })
+    }
+
+    pub(crate) fn commit_comparison(&self) -> bool {
+        matches!(
+            self.source,
+            Some(Source::Commit { .. } | Source::Revision { .. })
+        )
+    }
+
+    pub(in crate::app) fn historical_revision(&self, side: Side) -> Option<(&Path, &str)> {
+        match self.source.as_ref()? {
+            Source::Commit { root, commit, .. } => Some((
+                root,
+                match side {
+                    Side::Before => commit.parents.first()?,
+                    Side::After => &commit.id,
+                },
+            )),
+            Source::Revision { root, id, .. } => Some((root, id)),
+            _ => None,
+        }
     }
 
     pub(crate) fn awaiting_editor(&self) -> bool {
@@ -690,6 +732,45 @@ impl App {
         })
     }
 
+    pub(super) fn open_working_source(&mut self) -> Task<Message> {
+        if self.navigation == super::Navigation::Settings {
+            return Task::none();
+        }
+        let Some(source) = &self.preview().source else {
+            return Task::none();
+        };
+        let (root, path) = match source {
+            Source::Working {
+                root,
+                path,
+                compare: true,
+            } => (root, path.clone()),
+            Source::Commit { root, file, .. } => (root, root.join(&file.path)),
+            Source::Revision { root, path, .. } => (root, root.join(path)),
+            _ => return Task::none(),
+        };
+        let root = self
+            .workspace
+            .directory()
+            .filter(|project| path.starts_with(project))
+            .unwrap_or(root)
+            .clone();
+        let position = self.working_source_anchor();
+        let open = self.open_source(Source::Working {
+            root,
+            path: path.clone(),
+            compare: false,
+        });
+        if self.preview().path.as_ref() != Some(&path)
+            || self.preview().working_comparison()
+            || self.preview().revision.is_some()
+        {
+            return open;
+        }
+        self.preview_mut().f4_position = position;
+        Task::batch([open, self.reveal_working_position()])
+    }
+
     pub(super) fn open_working_change(&mut self, path: PathBuf) -> Task<Message> {
         self.open_working_file(path, true)
     }
@@ -728,6 +809,7 @@ impl App {
         }) else {
             return Task::none();
         };
+        self.navigation = super::Navigation::Files;
         self.open_source(Source::Commit {
             root: key.root.clone(),
             commit: Box::new(commit.clone()),
@@ -1180,7 +1262,7 @@ impl App {
                 {
                     preview.folding.collapsed = collapse;
                     preview.folding.refresh(&document);
-                    if preview.folding.collapsed {
+                    if preview.folding.collapsed && !preview.editing_comparison {
                         preview.scroll_x = 0.;
                         preview.scroll_y = 0.;
                         preview.unfolded_scroll = (0., 0.);
@@ -1190,7 +1272,22 @@ impl App {
                     }
                 }
                 if document.page.is_none() && document.text.len() <= crate::domain::editor::LIMIT {
-                    if let Some(target) = preview.editor_target(&document) {
+                    let target = preview.editor_target(&document).or_else(|| {
+                        preview.working_paths().and_then(|(_, path)| {
+                            preview
+                                .editor
+                                .as_ref()
+                                .filter(|_| {
+                                    preview.working_comparison()
+                                        && document
+                                            .comparison
+                                            .as_ref()
+                                            .is_none_or(|comparison| !comparison.deleted)
+                                })
+                                .map(|_| super::editor::Target::Local(path.to_owned()))
+                        })
+                    });
+                    if let Some(target) = target {
                         if preview
                             .editor
                             .as_ref()
@@ -1201,6 +1298,7 @@ impl App {
                         }
                     } else {
                         preview.editor = None;
+                        preview.editing_comparison = false;
                     }
                 }
                 preview.document = Some(Arc::new(document));
@@ -1209,7 +1307,11 @@ impl App {
             Err(error) => preview.error = Some(error),
         }
         if self.preview().id == id {
-            Task::batch([self.restore_preview_scroll(), self.refresh_editor_marks()])
+            Task::batch([
+                self.restore_preview_scroll(),
+                self.refresh_editor_marks(),
+                self.reveal_working_position(),
+            ])
         } else {
             Task::none()
         }
@@ -1219,6 +1321,14 @@ impl App {
         let Some(preview) = self.preview_for_request(id) else {
             return Task::none();
         };
+        if preview.editing_comparison
+            && preview
+                .document
+                .as_ref()
+                .is_some_and(|document| document.comparison.is_some())
+        {
+            return Task::none();
+        }
         if let (Some(Source::Remote { text, .. }), Some(buffer)) =
             (&mut preview.source, &preview.editor)
         {
@@ -1232,8 +1342,54 @@ impl App {
         self.read_preview(id, source)
     }
 
+    pub(super) fn toggle_comparison_edit(&mut self, id: u64) -> Task<Message> {
+        use iced::widget::text_editor::{Cursor, Position};
+        let preview = self.preview_mut();
+        if preview.id != id {
+            return Task::none();
+        }
+        if preview.editing_comparison {
+            preview.editing_comparison = false;
+            return Task::batch([
+                self.update_editor(super::editor::Event::Save),
+                self.restore_preview_scroll(),
+            ]);
+        }
+        if !preview.can_edit_comparison() {
+            return Task::none();
+        }
+        let (Some(document), Some(path)) = (&preview.document, &preview.path) else {
+            return Task::none();
+        };
+        if preview.editor.is_none() {
+            let mut buffer = super::editor::Buffer::new(
+                document.text.clone(),
+                super::editor::Target::Local(path.clone()),
+            );
+            if let Some((Side::After, position)) = preview.selection.comparison_caret(document) {
+                buffer.content.reveal_cursor_at_top(Cursor {
+                    position: Position {
+                        line: position.line,
+                        column: position.column,
+                    },
+                    selection: None,
+                });
+            }
+            preview.editor = Some(buffer);
+        }
+        preview
+            .selection
+            .update(crate::ui::code::selection::Action::Clear, document);
+        preview.editing_comparison = true;
+        Task::batch([
+            operation::focus(format!("text-editor-{id}")),
+            self.restore_preview_scroll(),
+            self.refresh_editor_marks(),
+        ])
+    }
+
     pub(super) fn toggle_unchanged(&mut self, id: u64) -> Task<Message> {
-        if self.preview().id != id || self.preview().editor.is_some() {
+        if self.preview().id != id || self.editor_buffer().is_some() {
             return Task::none();
         }
         let Some(_) = self
@@ -1275,7 +1431,7 @@ impl App {
 
     pub(super) fn toggle_diff_view(&mut self, id: u64) -> Task<Message> {
         if self.preview().id != id
-            || self.preview().editor.is_some()
+            || self.editor_buffer().is_some()
             || self
                 .preview()
                 .document
@@ -1292,7 +1448,10 @@ impl App {
     }
 
     pub(super) fn scroll_diff(&mut self, id: u64, side: Side, x: f32, y: f32) -> Task<Message> {
-        if self.preview().id != id || self.workspace.preferences.diff_view != DiffView::SideBySide {
+        if self.preview().id != id
+            || (self.workspace.preferences.diff_view != DiffView::SideBySide
+                && !self.preview().editing_comparison)
+        {
             return Task::none();
         }
         let preview = &mut self.tabs.files[self.tabs.active];
@@ -1312,7 +1471,10 @@ impl App {
         before_share: f32,
         finished: bool,
     ) -> Task<Message> {
-        if self.preview().id != id || self.workspace.preferences.diff_view != DiffView::SideBySide {
+        if self.preview().id != id
+            || (self.workspace.preferences.diff_view != DiffView::SideBySide
+                && !self.preview().editing_comparison)
+        {
             return Task::none();
         }
         self.workspace.preferences.diff_before_share =
@@ -1539,6 +1701,8 @@ impl App {
             }
             self.file_request += 1;
             preview.id = self.file_request;
+            preview.stage_pending = false;
+            preview.f4_position = None;
             preview.language_suggestions_dismissed = false;
             preview.loading |=
                 preview.document.is_none() || preview.error.is_some() || preview.needs_image();
@@ -1738,7 +1902,8 @@ impl App {
     }
 
     pub(super) fn restore_preview_scroll(&self) -> Task<Message> {
-        if self.workspace.preferences.diff_view == DiffView::SideBySide
+        if (self.workspace.preferences.diff_view == DiffView::SideBySide
+            || self.preview().editing_comparison)
             && self
                 .preview()
                 .document

@@ -11,7 +11,7 @@ use iced::{Element, widget::text};
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(dialog) = &app.line_navigation else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let input = theme::text_field(&app.i18n.text(Key::LineNumber), &dialog.value)
         .id("go-to-line-number")

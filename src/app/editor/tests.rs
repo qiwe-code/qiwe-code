@@ -1990,6 +1990,56 @@ fn editor_wheel_step(app: &App) -> f32 {
 }
 
 #[test]
+fn dragging_selection_scrolls_the_editor_gradually_until_release() {
+    use iced::{Event as Input, Point, mouse, time::Instant, widget::Id, window};
+    let mut app = app();
+    let tab = app.preview().id;
+    let _ = app.finish_preview(tab, Ok(Document::plain("a line of text\n".repeat(250))));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    let bounds = ui
+        .find(Id::from(format!("text-editor-{tab}")))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
+    let start = Point::new(bounds.x + 30., bounds.center_y());
+    let edge = Point::new(start.x, bounds.y + bounds.height - 3.);
+    ui.point_at(start);
+    ui.simulate([Input::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    ))]);
+    ui.point_at(edge);
+    ui.simulate([Input::Mouse(mouse::Event::CursorMoved { position: edge })]);
+    let now = Instant::now();
+    let mut previous = editor_scroll_y(&app);
+    for frame in 0..8 {
+        ui.simulate([Input::Window(window::Event::RedrawRequested(
+            now + Duration::from_millis(frame * 16),
+        ))]);
+        let current = editor_scroll_y(&app);
+        assert!(current > previous && current - previous < 20.);
+        previous = current;
+    }
+    ui.simulate([Input::Mouse(mouse::Event::ButtonReleased(
+        mouse::Button::Left,
+    ))]);
+    ui.simulate([Input::Window(window::Event::RedrawRequested(
+        now + Duration::from_millis(150),
+    ))]);
+    assert_eq!(editor_scroll_y(&app), previous);
+    let drags = ui
+        .into_messages()
+        .filter(|message| {
+            matches!(
+                message,
+                Message::Editor(Event::Action(_, text_editor::Action::Drag(_)))
+            )
+        })
+        .count();
+    assert!(drags >= 8);
+}
+
+#[test]
 fn wheel_and_trackpad_leave_a_fully_visible_document_in_place() {
     use iced::{
         Event as IcedEvent,

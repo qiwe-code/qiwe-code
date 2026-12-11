@@ -67,28 +67,50 @@ pub(crate) fn panel<'a>(
         ))
     }
     let close = IconButton::Compact.view(i, Icon::Close, Key::HidePanel, Some(Event::Hide));
-    let mut body = column![
+    let mut status = column![];
+    if let Some(k) = s.notice {
+        status = status.push(text(i.text(k)).size(13));
+    }
+    if s.busy {
+        status = status.push(
+            text(i.text(Key::Loading))
+                .size(12)
+                .style(theme::MUTED.text()),
+        );
+    }
+    if !s.status.is_empty() {
+        status = status.push(text(&s.status).size(12));
+    }
+    let body = column![
         container(
             row![header.wrap(), space().width(Length::Fill), close]
                 .align_y(iced::Alignment::Center)
         )
         .padding(5),
-        separator()
+        separator(),
+        status.width(Length::Fill),
     ]
     .height(Length::Fill);
-    if let Some(k) = s.notice {
-        body = body.push(text(i.text(k)).size(13))
-    }
-    if s.busy {
-        body = body.push(
-            text(i.text(Key::Loading))
-                .size(12)
-                .style(theme::MUTED.text()),
-        )
-    }
-    if !s.status.is_empty() {
-        body = body.push(text(&s.status).size(12))
-    }
+    let resources = resources(s, i, docker, terminal);
+    let form = form(s, i, docker, confirmation);
+    body.push(iced::widget::stack![resources].extend(form.map(|form| {
+        Element::from(iced::widget::opaque(
+            container(form)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(theme::surface),
+        ))
+    })))
+    .into()
+}
+
+fn form<'a>(
+    s: &'a State,
+    i: &'a I18n,
+    docker: bool,
+    confirmation: Option<crate::ui::modal::Confirmation<Event>>,
+) -> Option<Element<'a, Event>> {
+    let body = column![].height(Length::Fill).width(Length::Fill);
     if let Some(p) = &s.plan {
         let mut preview = column![
             heading(i.text(Key::KubePreview)),
@@ -111,8 +133,8 @@ pub(crate) fn panel<'a>(
                 .size(12),
             )
         }
-        return body
-            .push(
+        return Some(
+            body.push(
                 scrollable(preview)
                     .style(theme::scroll)
                     .height(Length::Fill),
@@ -125,7 +147,8 @@ pub(crate) fn panel<'a>(
                 .padding(5)
                 .spacing(6),
             )
-            .into();
+            .into(),
+        );
     }
     if let (Some(d), Some(r)) = (&s.draft, &s.selected) {
         let mut form = column![
@@ -182,8 +205,8 @@ pub(crate) fn panel<'a>(
             form = form.push(confirmation.checkbox(i, ready));
             accept = confirmation.accept(accept);
         }
-        return body
-            .push(crate::ui::focus::form(
+        return Some(
+            body.push(crate::ui::focus::form(
                 scrollable(form).style(theme::scroll).into(),
             ))
             .push(
@@ -203,8 +226,14 @@ pub(crate) fn panel<'a>(
                 .spacing(6)
                 .padding(5),
             )
-            .into();
+            .into(),
+        );
     }
+    None
+}
+
+fn resources<'a>(s: &'a State, i: &'a I18n, docker: bool, terminal: bool) -> Element<'a, Event> {
+    let mut body = column![].height(Length::Fill).width(Length::Fill);
     if s.target.context.is_empty() {
         return body.into();
     }

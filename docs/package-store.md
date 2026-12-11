@@ -19,7 +19,8 @@ for the same instructions in Russian.
 
 Select **Install** to download a package from its author's release. For an executable package,
 review the package list and confirm installation. A module also lists the permissions it requests.
-Module processes run with your account's operating-system permissions.
+Module processes run with your account's operating-system permissions. The package list keeps its
+scroll position while you review and install a package.
 
 QIWE resolves required language packages and downloads their exact versions together. A project can
 use shared dependencies across several frameworks. QIWE includes compatible updates for installed

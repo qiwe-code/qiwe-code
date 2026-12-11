@@ -26,7 +26,7 @@ pub(crate) fn overlay<'a, Message: Clone + 'a>(
     on_event: fn(Event) -> Message,
 ) -> Element<'a, Message> {
     if state.items.is_empty() {
-        return base;
+        return stack![base].into();
     }
     let mut items = Vec::new();
     for item in &state.items {

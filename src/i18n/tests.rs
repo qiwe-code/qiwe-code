@@ -64,6 +64,10 @@ fn all_catalogs_have_the_complete_key_set_and_resolve_without_errors() {
                 Key::StoreCount | Key::LanguageServerCount | Key::EditorUsageLocations => {
                     args.set("count", 3)
                 }
+                Key::DiffChangeCount => {
+                    args.set("current", 1);
+                    args.set("count", 3);
+                }
                 Key::StoreRemovePrompt | Key::StoreWorkingPackage => args.set("name", "Vue"),
                 Key::DependencyFeatures | Key::DependencyRequiredFeatures => {
                     args.set("features", "accent")

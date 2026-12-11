@@ -14,63 +14,85 @@ fn state(language: Language) -> App {
 }
 
 #[test]
-fn file_tool_order_changes_by_dragging_and_selects_the_first_tool() {
-    use crate::domain::workspace::FilePanel;
+fn dragging_tools_inserts_them_without_switching_panels_and_restores_order() {
+    use crate::{
+        app::toolbar::{Event as ToolbarEvent, Item},
+        domain::workspace::FilePanel,
+        modules::ModuleId,
+    };
     use iced::{Event, mouse, widget::Id};
+
     let mut app = state(Language::English);
     app.workspace
         .create_space("Work".into(), vec![PathBuf::from("code")]);
-    app.workspace.preferences.file_panels = vec![
-        FilePanel::Problems,
-        FilePanel::Project,
-        FilePanel::Dependencies,
-        FilePanel::Changes,
-    ];
-    let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
-    let first = ui
-        .find(Id::new("file-panel-project"))
-        .unwrap()
-        .visible_bounds()
-        .unwrap();
-    let second = ui
-        .find(Id::new("file-panel-changes"))
-        .unwrap()
-        .visible_bounds()
-        .unwrap();
-    ui.point_at(first.center());
-    ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
-        mouse::Button::Left,
-    ))]);
-    let end = iced::Point::new(second.center_x(), second.y + second.height - 2.);
-    ui.point_at(end);
-    ui.simulate([
-        Event::Mouse(mouse::Event::CursorMoved { position: end }),
-        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-    ]);
-    let messages = ui.into_messages().collect::<Vec<_>>();
+    app.workspace
+        .preferences
+        .hidden_toolbar_items
+        .insert("changes".into());
+    app.file_panel = FilePanel::Dependencies;
+    app.file_panel_visible = true;
+
+    let drag = |app: &App, source: &'static str, target: &'static str| {
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        let first = ui.find(Id::new(source)).unwrap().visible_bounds().unwrap();
+        let last = ui.find(Id::new(target)).unwrap().visible_bounds().unwrap();
+        ui.point_at(first.center());
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        let end = iced::Point::new(last.center_x(), last.y + last.height - 2.);
+        ui.point_at(end);
+        ui.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: end }),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        ui.into_messages().collect::<Vec<_>>()
+    };
+
+    let messages = drag(&app, "file-panel-project", "file-panel-problems");
     assert!(matches!(
         messages.as_slice(),
-        [AppMessage::MoveFilePanel(1, 3)]
+        [AppMessage::Toolbar(ToolbarEvent::Move(
+            Item::File(FilePanel::Project),
+            Item::File(FilePanel::Problems)
+        ))]
     ));
     for message in messages {
         let _ = app.update(message);
     }
-    assert_eq!(app.file_panel, FilePanel::Changes);
+    assert_eq!(app.file_panel, FilePanel::Dependencies);
+    assert!(app.file_panel_visible);
+
+    let messages = drag(&app, "nav-terminal", "nav-git");
+    assert!(matches!(
+        messages.as_slice(),
+        [AppMessage::Toolbar(ToolbarEvent::Move(
+            Item::Module(ModuleId::Terminal),
+            Item::Module(ModuleId::Git)
+        ))]
+    ));
+    for message in messages {
+        let _ = app.update(message);
+    }
+
+    let saved = serde_json::to_vec(&app.workspace).unwrap();
+    let mut restored: Workspace = serde_json::from_slice(&saved).unwrap();
+    restored.normalize();
     assert_eq!(
-        app.workspace.preferences.file_panels,
+        restored.preferences.file_panels,
         [
-            FilePanel::Problems,
-            FilePanel::Changes,
             FilePanel::Dependencies,
-            FilePanel::Project
+            FilePanel::Changes,
+            FilePanel::Problems,
+            FilePanel::Project,
         ]
     );
-    let mut restored: Workspace =
-        serde_json::from_value(serde_json::to_value(&app.workspace).unwrap()).unwrap();
-    restored.normalize();
-    let mut next = state(Language::English);
-    let _ = next.update(AppMessage::Loaded(Ok((restored, None))));
-    assert_eq!(next.file_panel, FilePanel::Changes);
+    app.workspace = restored;
+    let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+    let mut y = |name| ui.find(Id::new(name)).unwrap().visible_bounds().unwrap().y;
+    assert!(y("file-panel-dependencies") < y("file-panel-project"));
+    assert!(y("nav-docker") < y("nav-git"));
+    assert!(y("nav-git") < y("nav-terminal"));
 }
 
 #[test]

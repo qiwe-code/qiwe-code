@@ -5486,6 +5486,140 @@
     "publishedAt": null,
     "tags": [],
     "source": null,
-    "items": []
+    "items": [
+      {
+        "id": "working-file-shortcut-position",
+        "category": "added",
+        "text": {
+          "en": "Press F4 in a Git comparison to open the working file at the selected position.",
+          "ru": "Нажмите F4 в сравнении Git, чтобы открыть рабочий файл на выбранной позиции.",
+          "es": "Pulsa F4 en una comparación de Git para abrir el archivo de trabajo en la posición seleccionada."
+        },
+        "sources": [
+          "src/app/tabs/position/mod.rs"
+        ]
+      },
+      {
+        "id": "comparison-change-navigation",
+        "category": "added",
+        "text": {
+          "en": "Move between changes with F7 and Shift+F7. The toolbar shows which change you selected.",
+          "ru": "Переходите между изменениями клавишами F7 и Shift+F7. Панель показывает выбранные изменения.",
+          "es": "Navega entre cambios con F7 y Mayús+F7. La barra muestra el cambio seleccionado."
+        },
+        "sources": [
+          "src/ui/screens/diff.rs"
+        ]
+      },
+      {
+        "id": "editable-live-git-comparison",
+        "category": "added",
+        "text": {
+          "en": "Edit the working file inside a Git comparison. The comparison updates when you pause typing.",
+          "ru": "Редактируйте рабочий файл прямо в сравнении Git. Сравнение обновляется после паузы в наборе.",
+          "es": "Edita el archivo de trabajo en la comparación de Git. La comparación se actualiza al dejar de escribir."
+        },
+        "sources": [
+          "src/app/tabs/comparison.rs"
+        ]
+      },
+      {
+        "id": "restore-single-git-change",
+        "category": "added",
+        "text": {
+          "en": "Restore one change from the previous version and undo the restoration if needed.",
+          "ru": "Восстанавливайте отдельный блок из предыдущей версии и отменяйте восстановление при необходимости.",
+          "es": "Restaura un cambio de la versión anterior y deshaz la restauración si es necesario."
+        },
+        "sources": [
+          "src/app/tabs/comparison.rs"
+        ]
+      },
+      {
+        "id": "stage-single-git-change",
+        "category": "added",
+        "text": {
+          "en": "Stage a saved change without changing other staged blocks.",
+          "ru": "Добавляйте отдельный сохранённый блок в индекс Git. Другие блоки в индексе сохраняются.",
+          "es": "Prepara un cambio guardado y conserva los demás cambios del índice de Git."
+        },
+        "sources": [
+          "src/infrastructure/repository/stage/mod.rs"
+        ]
+      },
+      {
+        "id": "navigate-commit-revision-definitions",
+        "category": "added",
+        "text": {
+          "en": "Go to definitions from a commit comparison. Targets in the same repository open in the selected revision.",
+          "ru": "Переходите к определениям из сравнения коммита. Файлы того же репозитория открываются в выбранной версии.",
+          "es": "Ve a definiciones desde la comparación de un commit. Los archivos del mismo repositorio se abren en la revisión seleccionada."
+        },
+        "sources": [
+          "src/app/editor/definition.rs"
+        ]
+      },
+      {
+        "id": "selection-edge-scrolling",
+        "category": "changed",
+        "text": {
+          "en": "Dragging a selection to the edge of the source view scrolls and extends it smoothly.",
+          "ru": "При выделении текста у края редактор плавно прокручивает исходник и расширяет выделение.",
+          "es": "Al arrastrar una selección al borde, el código se desplaza y la selección se amplía de forma gradual."
+        },
+        "sources": [
+          "vendor/iced_widget/src/selection_scroll.rs"
+        ]
+      },
+      {
+        "id": "keep-list-scroll-during-actions",
+        "category": "fixed",
+        "text": {
+          "en": "Package review, resource menus, and search previews keep the list at its previous scroll position.",
+          "ru": "Подтверждение установки, меню ресурсов и предпросмотр поиска сохраняют позицию списка.",
+          "es": "La revisión de paquetes, los menús de recursos y las vistas de búsqueda conservan la posición de la lista."
+        },
+        "sources": [
+          "src/ui/context_menu/mod.rs",
+          "src/ui/screens/settings.rs"
+        ]
+      },
+      {
+        "id": "darcula-react-component-contrast",
+        "category": "fixed",
+        "text": {
+          "en": "Darcula gives React component names a distinct color in both appearances.",
+          "ru": "Darcula выделяет имена React-компонентов отдельным цветом в обеих цветовых схемах.",
+          "es": "Darcula distingue los nombres de componentes React con un color propio en ambas apariencias."
+        },
+        "sources": [
+          "assets/themes/darcula.json"
+        ]
+      },
+      {
+        "id": "workspace-tool-order",
+        "category": "added",
+        "text": {
+          "en": "Drag tool buttons to reorder them within each toolbar group. QIWE saves the order.",
+          "ru": "Перетаскивайте кнопки внутри каждой группы инструментов. QIWE сохраняет порядок.",
+          "es": "Arrastra los botones dentro de cada grupo de herramientas. QIWE guarda el orden."
+        },
+        "sources": [
+          "src/app/toolbar.rs"
+        ]
+      },
+      {
+        "id": "document-iced-screen-patterns",
+        "category": "maintenance",
+        "text": {
+          "en": "Document shared layouts for settings, sidebars, searchable lists, and dialogs.",
+          "ru": "Описали общие правила для настроек, боковых панелей, списков поиска и диалогов.",
+          "es": "Se documentaron los diseños compartidos de ajustes, barras laterales, listas de búsqueda y diálogos."
+        },
+        "sources": [
+          "docs/rules/iced-ui.md"
+        ]
+      }
+    ]
   }
 ]

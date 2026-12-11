@@ -255,10 +255,12 @@ panel from the source preview. A full-height divider separates the spaces sideba
 workspace. All dividers follow the current appearance.
 
 The top toolbar buttons open **Project files**, **Uncommitted files**, **Dependencies**, and
-**Problems**. **Uncommitted files** includes staged, unstaged, and untracked files. Drag **Project
-files** and **Uncommitted files** to change their order. QIWE saves the order and opens the first
-visible file tool at startup. **Project files** comes first by default. Missing deleted files open
-their previous committed contents.
+**Problems**. **Uncommitted files** includes staged, unstaged, and untracked files. Missing deleted
+files open their previous committed contents.
+
+Drag a tool button within the top or bottom group. A line marks the drop position. QIWE saves the
+order across restarts. The current panel stays open during reordering. At startup, QIWE opens the
+first visible button from **Project files** and **Uncommitted files**.
 
 Right-click the vertical toolbar to choose its buttons. Check a tool to show its button. Clear the
 check to hide the button and close its open panel. The menu stays open as you make changes. Click
@@ -399,7 +401,9 @@ both columns of side-by-side comparisons. Each comparison column selects and cop
 source. Copied text excludes line numbers and change markers, preserves source tabs, and uses LF
 line endings. Empty lines remain empty. Selection spans folded lines between its endpoints,
 including their hidden text. For paged files, selection covers only the current part. Changing the
-source clears its selection. Settings lists the copy and select-all shortcuts.
+source clears its selection. Drag a selection to a text area's edge to scroll and extend it.
+Scrolling speeds up as you move farther toward the edge. Releasing the pointer stops scrolling.
+Settings lists the copy and select-all shortcuts.
 
 Ordinary previews display plain text before syntax colors. Git comparisons open in the saved view
 once the changes are ready. A thin progress bar remains above the preview until preparation
@@ -622,9 +626,31 @@ Identical hashes in different repositories remain separate entries. The graph us
 hashes and preserves separate repository lanes across pages. Commit file changes compare against the
 first parent. Root commits compare against an empty tree. Commit previews highlight changes against
 that same parent. Deleted files show their previous contents in red. The file tab identifies the
-selected commit. Other files open their selected commit revision. History and source previews remain
-read-only for Git revisions and comparisons. Local and server text files support explicit editing
-and saving. QIWE Code does not create commits.
+selected commit. Other files open their selected commit revision.
+
+Press **F4** from a Git comparison or revision tab to open the current file on disk. The Git tab
+stays open. If the working file is already open, QIWE selects its existing tab. QIWE maps the cursor
+and selection to the working file when it can. Change the shortcut under **Settings → Shortcuts →
+Open Working File**.
+
+Select **Edit Working File** in an uncommitted comparison to edit the current version in place. The
+previous version stays selectable. The editor uses its own scroll position while you edit. Select
+**Return to Comparison** to restore the synchronized comparison. Edits use the standard save
+behavior. The comparison updates shortly after typing pauses and keeps the editor position.
+
+Press **F7** or **Shift+F7** to move between changes. You can also use the arrow buttons or click a
+changed line. The toolbar shows the selected change and the total number of changes.
+
+Choose **Restore Change** to replace the selected block with its previous version. Use Undo to
+reverse the replacement. Choose **Stage Change** to add a saved block to the Git index. QIWE keeps
+the other staged changes. If a staged change overlaps the selected block, QIWE rejects the request.
+
+Commit comparisons and server comparisons are read-only. Click a symbol in a commit comparison, then
+press Command+B on macOS or Ctrl+B on Windows and Linux. Definition, type, implementation, and
+documentation commands read the selected version. Definition targets in the same repository open
+from the same commit or its parent, according to the selected side. QIWE maps locations returned by
+the language server to the historical file when it can. Back and Forward can return to an open
+revision or comparison.
 
 Commit titles follow the active graph lanes in each row. Wider sections elsewhere do not add empty
 space before titles. Author and date columns stay aligned. Bold names mark commits from the
@@ -741,8 +767,8 @@ Language changes apply immediately. **Theme** selects a bundled or imported them
 switches between its dark and light variants. QIWE and its dark variant remain the defaults. The
 application keeps your selection across restarts. Theme changes preserve open files and scroll
 positions. See [themes](themes.md) for import and customization. Code adjusts the source font size
-and line numbers. Code and Terminal each have a font family list. The bottom toolbar lists Terminal,
-Docker, Git, and Pipelines in that order. Opening one panel hides the current panel. Select the
+and line numbers. Code and Terminal each have a font family list. The bottom toolbar groups tools
+such as Terminal, Docker, Git, and Pipelines. Opening one panel hides the current panel. Select the
 active button again to collapse its panel. The buttons stay at the bottom of the vertical toolbar
 when you open, switch, or collapse a panel. Drag the horizontal divider to resize the open panel. If
 the buttons no longer fit, scroll the toolbar to reach them.
@@ -779,13 +805,13 @@ development.
 
 In **Keyboard shortcuts**, click a shortcut button to open the recording dialog. The dialog dims the
 settings window and shows instructions and errors. Escape or **Cancel** keeps the previous shortcut.
-Use Ctrl, Command, Super, or Alt with a letter, digit, or F1–F12. Shift can supplement these
-modifiers. QIWE Code rejects combinations assigned to another listed action or reserved application
-commands. A rejected combination keeps recording open and preserves the previous shortcut. Valid
-changes apply immediately and persist with workspace preferences. Shortcuts follow physical key
-positions across keyboard layouts. Text fields and the terminal retain their own keyboard controls.
-The settings-opening shortcut remains fixed. macOS also reserves its hide and quit shortcuts. The
-table lists the defaults.
+Use a function key or combine Ctrl, Command, Super, or Alt with a letter, digit, or function key.
+Shift can supplement these modifiers. QIWE Code rejects combinations assigned to another listed
+action or reserved application commands. A rejected combination keeps recording open and preserves
+the previous shortcut. Valid changes apply immediately and persist with workspace preferences.
+Shortcuts follow physical key positions across keyboard layouts. Text fields and the terminal retain
+their own keyboard controls. The settings-opening shortcut remains fixed. macOS also reserves its
+hide and quit shortcuts. The table lists the defaults.
 
 | Group | macOS               | Windows and Linux | Action                          |
 | ----- | ------------------- | ----------------- | ------------------------------- |
@@ -793,6 +819,7 @@ table lists the defaults.
 | Code  | Command + F         | Ctrl + F          | Find text in the current file   |
 | Code  | Command + Shift + F | Ctrl + Shift + F  | Find text in project files      |
 | Code  | Shift + Command + O | Ctrl + Shift + N  | Open search with files only     |
+| Code  | F4                  | F4                | Open the working file from Git  |
 | Code  | Command + C         | Ctrl + C          | Copy selected source text       |
 | Code  | Command + A         | Ctrl + A          | Select all source text          |
 | Tabs  | Command + W         | Ctrl + W          | Close the active file tab       |
@@ -873,7 +900,8 @@ editor writes a HEX value when you change an RGB or HSL value.
 The editor compares changed lines against Git HEAD on a background worker. The uncommitted-files
 section opens separate comparison tabs for the same paths. Comparison controls appear in comparison
 tabs, including explicit server comparisons. Ordinary file tabs have no comparison controls. Git
-revisions, comparison snapshots, and paged files retain the source viewer.
+revisions, server comparisons, and paged files retain the source viewer. Working comparisons can
+open the editor beside the previous version.
 
 ### Markdown views
 

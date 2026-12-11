@@ -62,9 +62,94 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
+    pub(crate) fn dragging(&self, lane: Lane) -> bool {
+        self.dragging && self.lane == Some(lane)
+    }
+
     pub(crate) fn lane(&self) -> Option<Lane> {
         self.lane
     }
+    pub(crate) fn comparison_caret(
+        &self,
+        document: &Document,
+    ) -> Option<(Side, iced::widget::text_editor::Position)> {
+        if self.fingerprint != Some(document.fingerprint) {
+            return None;
+        }
+        self.comparison_position(document, self.focus?)
+    }
+
+    fn comparison_position(
+        &self,
+        document: &Document,
+        position: Position,
+    ) -> Option<(Side, iced::widget::text_editor::Position)> {
+        let comparison = document.comparison.as_ref()?;
+        let (side, line, index) = match self.lane? {
+            Lane::Unified => {
+                let (side, line) = comparison.unified_side(position.row)?;
+                (side, line, position.row)
+            }
+            lane => {
+                let side = if lane == Lane::Before {
+                    Side::Before
+                } else {
+                    Side::After
+                };
+                let cell = comparison.cell(side, position.row.checked_add(1)?)?;
+                (side, cell.number, cell.index)
+            }
+        };
+        let source = document.source_lines.get(index)?;
+        Some((
+            side,
+            iced::widget::text_editor::Position {
+                line: line.checked_sub(1)?,
+                column: source_offset(source, position.byte, false),
+            },
+        ))
+    }
+
+    pub(crate) fn file_cursor(
+        &self,
+        document: &Document,
+    ) -> Option<(Side, iced::widget::text_editor::Cursor)> {
+        use iced::widget::text_editor as editor;
+        if self.fingerprint != Some(document.fingerprint) {
+            return None;
+        }
+        let locate = |position| {
+            if document.comparison.is_some() {
+                return self.comparison_position(document, position);
+            }
+            let line = document
+                .line_info
+                .get(position.row)?
+                .number
+                .checked_sub(1)?;
+            let source = document.source_lines.get(position.row)?;
+            Some((
+                Side::After,
+                editor::Position {
+                    line,
+                    column: source_offset(source, position.byte, false),
+                },
+            ))
+        };
+        let (side, position) = locate(self.focus?)?;
+        let selection = self
+            .anchor
+            .and_then(locate)
+            .and_then(|(other, anchor)| (other == side && anchor != position).then_some(anchor));
+        Some((
+            side,
+            editor::Cursor {
+                position,
+                selection,
+            },
+        ))
+    }
+
     /// Map the caret of a plain paged preview back to its position in the source file.
     pub(crate) fn source_caret(
         &self,
@@ -94,10 +179,21 @@ impl Selection {
     }
 
     pub(crate) fn reveal_caret(&mut self, document: &Document, row: usize, source_byte: usize) {
-        let prefix = &document.source_lines[row][..source_byte];
+        self.reveal_position(document, Lane::Unified, row, row, source_byte);
+    }
+
+    pub(crate) fn reveal_position(
+        &mut self,
+        document: &Document,
+        lane: Lane,
+        row: usize,
+        index: usize,
+        source_byte: usize,
+    ) {
+        let prefix = &document.source_lines[index][..source_byte];
         let byte = prefix.len() + 3 * prefix.bytes().filter(|byte| *byte == b'\t').count();
         let position = Position { row, byte };
-        self.update(Action::Start(Lane::Unified, position), document);
+        self.update(Action::Start(lane, position), document);
         self.update(Action::End, document);
         self.highlighted_row = Some(row);
     }

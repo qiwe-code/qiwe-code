@@ -484,6 +484,27 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 ],
             ),
             shortcut_group(
+                t(Key::Git),
+                "settings-shortcuts-git",
+                vec![
+                    setting(
+                        t(Key::OpenWorkingSource),
+                        t(Key::OpenWorkingSourceDescription),
+                        shortcut_control(app, Command::OpenWorkingSource),
+                    ),
+                    setting(
+                        t(Key::DiffPreviousChange),
+                        String::new(),
+                        shortcut_control(app, Command::PreviousChange),
+                    ),
+                    setting(
+                        t(Key::DiffNextChange),
+                        String::new(),
+                        shortcut_control(app, Command::NextChange),
+                    ),
+                ],
+            ),
+            shortcut_group(
                 t(Key::Deployment),
                 "settings-shortcuts-deployment",
                 vec![
@@ -596,13 +617,17 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
         };
         crate::ui::context_menu::dismiss_on_escape(base, dismiss)
     } else {
-        base
+        crate::ui::context_menu::on_key(base, |_| None)
     };
     if selected == SettingsTab::Archive {
         return archive::overlay(app, base);
     }
-    if selected == SettingsTab::Store && !app.store.pending.is_empty() {
-        return crate::ui::store::review(app, base);
+    if selected == SettingsTab::Store {
+        return if app.store.pending.is_empty() {
+            crate::ui::context_menu::idle(base)
+        } else {
+            crate::ui::store::review(app, base)
+        };
     }
     if deployment.is_some_and(|connections| app.modules.deployment.has_settings_dialog(connections))
         && let Some(dialog) = crate::modules::deployment::settings_dialog(
@@ -622,7 +647,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             crate::app::modules::deployment_message(crate::modules::deployment::Event::CloseDialog),
         )
     } else {
-        base
+        crate::ui::context_menu::idle(base)
     }
 }
 
@@ -796,7 +821,7 @@ pub(crate) fn shortcut_recording_overlay<'a>(
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
     if app.shortcuts.recording.is_none() {
-        return base;
+        return crate::ui::context_menu::idle(base);
     }
     let cancel = Message::Shortcut(crate::app::shortcuts::Event::Cancel);
     let mut content = modal::content(app.i18n.text(Key::ShortcutRecording)).push(

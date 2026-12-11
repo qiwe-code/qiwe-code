@@ -101,11 +101,11 @@ pub(super) fn controls(app: &App) -> Element<'_, Message> {
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let (Some(point), Some(repos)) = (app.repository_menu, app.repository.as_ref()) else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let count = repos.repositories.len().saturating_sub(2);
     if count == 0 {
-        return base;
+        return crate::ui::context_menu::idle(base);
     }
     let height = (count as f32 * theme::HEADER_REPOSITORY_ROW_HEIGHT)
         .min(theme::HEADER_REPOSITORY_MENU_HEIGHT);

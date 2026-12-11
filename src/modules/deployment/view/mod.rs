@@ -384,7 +384,7 @@ pub(crate) fn overlay<'a, Message: Clone + 'a>(
     map: impl Fn(Event) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
     let Some(entry) = &state.menu else {
-        return base;
+        return context_menu::idle(base);
     };
     context_menu::overlay(
         base,
@@ -448,8 +448,12 @@ pub(crate) fn target_popup<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     map: impl Fn(Event) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
+    let base = container(base)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into();
     let Some((operation, choices)) = &state.target else {
-        return base;
+        return context_menu::on_key(context_menu::idle(base), |_| None);
     };
     let title = if matches!(operation, Operation::Compare(_)) {
         Key::DeploymentCompare
@@ -457,10 +461,7 @@ pub(crate) fn target_popup<'a, Message: Clone + 'a>(
         Key::DeploymentUpload
     };
     let popup = context_menu::overlay(
-        container(base)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into(),
+        base,
         iced::Point::new(16., 12.),
         iced::Size::new(360., 56. + (choices.len() as f32 * 36.).min(288.)),
         move || {

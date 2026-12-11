@@ -55,7 +55,8 @@ occupy the list area. In wider panels, drag the divider to resize the properties
 properties initially use 30% of the space beside the navigation. Click the image name in container
 properties to reveal the exact image in the inventory. In image properties, open **Containers** to
 see running containers created from that image. Click a container in the tab to reveal it in the
-inventory. Use **Back to list** to return to the filtered results and scroll position.
+inventory. Use **Back to list** to return to the filtered results and scroll position. The inventory
+keeps its scroll position when a resource menu or dialog opens.
 
 In **Containers**, use the status filters with search. A search without matches offers **Reset
 filters**. An empty container list offers **Create container**. Hover over, select, or focus a row

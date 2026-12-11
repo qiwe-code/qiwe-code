@@ -520,14 +520,11 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     if let Some(browser) = &app.editor.actions {
         return actions::overlay(app, browser, base);
     }
-    // Keep the source widget at the same tree position when the action dialog closes.
-    crate::ui::context_menu::on_key(iced::widget::stack![base], |_| None)
+    crate::ui::context_menu::idle(base)
 }
 
 fn background_overlays<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
-    if let Some(browser) = &app.editor.hierarchy {
-        return hierarchy::overlay(app, browser, base);
-    }
+    use crate::ui::context_menu;
     let base = menu::overlay(app, base);
     let base = color::overlay(app, base);
     let base = if let Some(buffer) = app.editor_buffer()
@@ -536,7 +533,6 @@ fn background_overlays<'a>(app: &'a App, base: Element<'a, Message>) -> Element<
         && let Some((index, point)) = buffer.marks.open
         && let Some(hunk) = buffer.marks.hunks.get(index)
     {
-        use crate::ui::context_menu;
         context_menu::overlay(
             base,
             point,
@@ -600,8 +596,15 @@ fn background_overlays<'a>(app: &'a App, base: Element<'a, Message>) -> Element<
             Message::Editor(Event::Marks(crate::app::editor::marks::Event::Close)),
         )
     } else {
-        base
+        context_menu::idle(base)
     };
+    let base = context_menu::slot(
+        base,
+        app.editor
+            .hierarchy
+            .as_ref()
+            .map(|browser| move |empty| hierarchy::overlay(app, browser, empty)),
+    );
     if app.editor.pending.is_none()
         || app.editor.saving_all
         || app
@@ -611,7 +614,7 @@ fn background_overlays<'a>(app: &'a App, base: Element<'a, Message>) -> Element<
             .and_then(crate::app::files::operations::request)
             .is_some()
     {
-        return base;
+        return context_menu::idle(base);
     }
     let busy = app
         .tabs

@@ -62,10 +62,10 @@ pub(super) fn title(app: &App) -> Element<'_, Message> {
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some((index, point)) = app.header_projects else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let Some(space) = app.workspace.spaces.get(index) else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     context_menu::overlay(
         base,

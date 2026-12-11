@@ -44,7 +44,7 @@ pub(super) fn header_prefix(app: &App) -> Element<'_, Message> {
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some((menu, point)) = app.menu_bar else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let size = match menu {
         Menu::File => Size::new(260., 250.),

@@ -17,6 +17,9 @@ pub(crate) enum Command {
     NavigateBack,
     NavigateForward,
     GoToFile,
+    OpenWorkingSource,
+    PreviousChange,
+    NextChange,
     FileStructure,
     ProjectSymbols,
     Dependencies,
@@ -37,7 +40,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 29] = [
+    pub(crate) const ALL: [Self; 32] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -50,6 +53,9 @@ impl Command {
         Self::NavigateBack,
         Self::NavigateForward,
         Self::GoToFile,
+        Self::OpenWorkingSource,
+        Self::PreviousChange,
+        Self::NextChange,
         Self::FileStructure,
         Self::ProjectSymbols,
         Self::Dependencies,
@@ -85,6 +91,8 @@ impl Command {
                 Self::NavigateForward => "BracketRight",
                 Self::GoToFile if cfg!(target_os = "macos") => "O",
                 Self::GoToFile => "N",
+                Self::OpenWorkingSource => "F4",
+                Self::PreviousChange | Self::NextChange => "F7",
                 Self::FileStructure => "F12",
                 Self::CallHierarchy => "H",
                 Self::ProjectSymbols => "O",
@@ -100,10 +108,22 @@ impl Command {
             }
             .to_owned(),
             control: matches!(self, Self::QuickDocumentation | Self::CallHierarchy)
-                || (!cfg!(target_os = "macos") && self != Self::CodeActions),
+                || (!cfg!(target_os = "macos")
+                    && !matches!(
+                        self,
+                        Self::CodeActions
+                            | Self::OpenWorkingSource
+                            | Self::PreviousChange
+                            | Self::NextChange
+                    )),
             super_key: !matches!(
                 self,
-                Self::QuickDocumentation | Self::CallHierarchy | Self::CodeActions
+                Self::QuickDocumentation
+                    | Self::CallHierarchy
+                    | Self::CodeActions
+                    | Self::OpenWorkingSource
+                    | Self::PreviousChange
+                    | Self::NextChange
             ) && cfg!(target_os = "macos"),
             alt: matches!(
                 self,
@@ -126,6 +146,7 @@ impl Command {
                     | Self::ReopenTab
                     | Self::DeploymentCompare
                     | Self::DeploymentUpload
+                    | Self::PreviousChange
             ),
         }
     }
@@ -145,12 +166,15 @@ impl Binding {
         let key = self.key.as_bytes();
         let supported = matches!(self.key.as_str(), "BracketLeft" | "BracketRight" | "Enter")
             || (key.len() == 1 && (key[0].is_ascii_uppercase() || key[0].is_ascii_digit()))
-            || self
-                .key
-                .strip_prefix('F')
-                .and_then(|n| n.parse::<u8>().ok())
-                .is_some_and(|n| (1..=12).contains(&n) && self.key == format!("F{n}"));
-        supported && (self.control || self.super_key || self.alt)
+            || self.function_key();
+        supported && (self.control || self.super_key || self.alt || self.function_key())
+    }
+
+    fn function_key(&self) -> bool {
+        self.key
+            .strip_prefix('F')
+            .and_then(|n| n.parse::<u8>().ok())
+            .is_some_and(|n| (1..=12).contains(&n) && self.key == format!("F{n}"))
     }
 
     pub(crate) fn reserved(&self) -> bool {
@@ -169,6 +193,9 @@ impl Binding {
             && self.control != cfg!(target_os = "macos")
             && self.super_key == cfg!(target_os = "macos")
         {
+            return true;
+        }
+        if self.key == "F10" && self.shift && !self.control && !self.super_key && !self.alt {
             return true;
         }
         cfg!(target_os = "macos")
@@ -219,6 +246,8 @@ impl Shortcuts {
         matches!(
             command,
             Command::FindInFiles
+                | Command::PreviousChange
+                | Command::NextChange
                 | Command::DebugAtCaret
                 | Command::RunTest
                 | Command::FileStructure

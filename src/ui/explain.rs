@@ -49,7 +49,7 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         base
     };
     let Some(request) = &app.explain.setup else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let action = |key, event| {
         theme::text_button(app.i18n.text(key))

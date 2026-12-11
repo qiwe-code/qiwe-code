@@ -236,6 +236,424 @@ fn comparison_app() -> App {
     app
 }
 
+#[tokio::test]
+async fn working_comparison_edits_and_saves_the_file_while_keeping_its_git_baseline() {
+    use iced::futures::StreamExt;
+    use iced::widget::{Id, text_editor};
+    use iced_test::runtime::{Action, task};
+    let directory = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(directory.path()).unwrap();
+    let path = root.join("changes.rs");
+    let before = "fn before() {}\n";
+    let working = "fn working() {}\n";
+    std::fs::write(&path, working).unwrap();
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    app.workspace.create_space("Work".into(), vec![root]);
+    let _ = app.open_working_change(path.clone());
+    let tab = app.preview().id;
+    let _ = app.finish_preview(
+        tab,
+        Ok(Document::from_source(
+            crate::domain::changes::Source {
+                text: working.into(),
+                previous: Some(before.into()),
+                ..Default::default()
+            },
+            "rs",
+        )),
+    );
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    ui.click(Id::new("edit-working-comparison")).unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    assert!(ui.find(Id::from(format!("text-editor-{tab}"))).is_ok());
+    assert!(ui.find(Id::new("diff-line-0-1")).is_ok());
+    drop(ui);
+
+    let _ = app.update(Message::Editor(super::super::editor::Event::Action(
+        tab,
+        text_editor::Action::Edit(text_editor::Edit::Insert(' ')),
+    )));
+    let save = app.update(Message::ToggleComparisonEdit(tab));
+    let mut stream = task::into_stream(save).unwrap();
+    let result = loop {
+        let event = stream.next().await.expect("save action");
+        if let Action::Output(message @ Message::Editor(super::super::editor::Event::Saved(..))) =
+            event
+        {
+            break message;
+        }
+    };
+    let _ = app.update(result);
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        format!(" {working}")
+    );
+    assert!(!app.preview().editing_comparison);
+    assert!(app.editor_buffer().is_none());
+    assert_eq!(
+        app.preview()
+            .document
+            .as_ref()
+            .unwrap()
+            .comparison
+            .as_ref()
+            .unwrap()
+            .before_text
+            .as_str(),
+        before
+    );
+}
+
+#[test]
+fn commit_comparison_accepts_navigation_shortcuts_from_each_read_only_side() {
+    use crate::ui::code::selection::{Action, Lane, Position};
+    use iced::keyboard::{
+        Event, Location, Modifiers,
+        key::{Code, Physical},
+    };
+    let mut app = app();
+    let root = PathBuf::from("project");
+    let commit = Commit {
+        id: "f".repeat(40),
+        parents: vec!["a".repeat(40)],
+        subject: "Change source".to_owned(),
+        author: String::new(),
+        is_current_author: false,
+        date: String::new(),
+        timestamp: 0,
+        refs: String::new(),
+        graph: GraphRow::default(),
+    };
+    let _ = app.open_source(Source::Commit {
+        root,
+        commit: Box::new(commit),
+        file: ChangedFile {
+            path: "main.rs".into(),
+            status: 'M',
+        },
+    });
+    let tab = app.preview().id;
+    let _ = app.finish_preview(
+        tab,
+        Ok(Document::from_source(
+            crate::domain::changes::Source {
+                text: "fn updated() {}".into(),
+                previous: Some("fn original() {}".into()),
+                ..Default::default()
+            },
+            "rs",
+        )),
+    );
+    let window = iced::window::Id::unique();
+    app.window_id = Some(window);
+    app.navigation = super::super::Navigation::Files;
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    assert!(
+        ui.find(iced::widget::Id::new("edit-working-comparison"))
+            .is_err()
+    );
+    drop(ui);
+    for lane in [Lane::Before, Lane::After, Lane::Unified] {
+        let _ = app.update(Message::CodeSelection(
+            tab,
+            Action::Start(lane, Position { row: 0, byte: 5 }),
+        ));
+        let _ = app.update(Message::CodeSelection(tab, Action::End));
+        let key = iced::keyboard::Key::Character("b".into());
+        let _ = app.update(Message::Shortcut(super::super::shortcuts::Event::Key(
+            window,
+            Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key,
+                physical_key: Physical::Code(Code::KeyB),
+                location: Location::Standard,
+                modifiers: Modifiers::COMMAND,
+                repeat: false,
+                text: None,
+            },
+            iced::event::Status::Ignored,
+        )));
+        assert!(app.editor.location_search.is_some(), "{lane:?}");
+        assert!(app.editor_buffer().is_none());
+        let _ = app.update(Message::Editor(
+            super::super::editor::Event::DismissDefinitions,
+        ));
+    }
+}
+
+#[tokio::test]
+async fn dragging_past_visible_diff_rows_scrolls_and_extends_the_selection() {
+    use iced::{Event as Input, Point, Size, mouse, time::Instant, widget::Id, window};
+    use iced_test::{
+        core::{clipboard, renderer::Headless},
+        runtime::{UserInterface, user_interface},
+    };
+    let mut app = comparison_app();
+    let tab = app.preview().id;
+    let body = (1..=180)
+        .map(|row| format!("line {row}\n"))
+        .collect::<String>();
+    let _ = app.finish_preview(
+        tab,
+        Ok(Document::from_source(
+            crate::domain::changes::Source {
+                text: format!("new\n{body}"),
+                previous: Some(format!("old\n{body}")),
+                ..Default::default()
+            },
+            "txt",
+        )),
+    );
+    let size = Size::new(1080., 720.);
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), size, app.view());
+    let bounds = ui
+        .find(Id::new("source-after"))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
+    let start = Point::new(bounds.x + 85., bounds.y + 7.);
+    let edge = Point::new(start.x, bounds.y + bounds.height - 3.);
+    drop(ui);
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut cache = user_interface::Cache::default();
+    let now = Instant::now();
+    let frames = std::iter::once((
+        start,
+        Input::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+    ))
+    .chain(std::iter::once((
+        edge,
+        Input::Mouse(mouse::Event::CursorMoved { position: edge }),
+    )))
+    .chain((0..14).map(|frame| {
+        (
+            edge,
+            Input::Window(window::Event::RedrawRequested(
+                now + std::time::Duration::from_millis(frame * 16),
+            )),
+        )
+    }))
+    .chain(std::iter::once((
+        edge,
+        Input::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    )))
+    .chain(std::iter::once((
+        edge,
+        Input::Window(window::Event::RedrawRequested(
+            now + std::time::Duration::from_millis(280),
+        )),
+    )));
+    let mut previous = 0.;
+    for (step, (point, input)) in frames.enumerate() {
+        let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+        let mut messages = Vec::new();
+        ui.update(
+            &[input],
+            mouse::Cursor::Available(point),
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        cache = ui.into_cache();
+        for message in messages {
+            let _ = app.update(message);
+        }
+        let offset = app.preview().diff_scroll_y;
+        if (2..16).contains(&step) {
+            assert!(
+                offset > previous && offset - previous < 20.,
+                "step {step}, {previous} → {offset}"
+            );
+        } else if step >= 16 {
+            assert_eq!(offset, previous);
+        }
+        previous = offset;
+    }
+    let document = app.preview().document.as_ref().unwrap();
+    let text = app.preview().selection.copy(document).unwrap();
+    let row_height = f32::from(app.workspace.preferences.code_size)
+        * f32::from(app.workspace.preferences.code_line_height)
+        / 100.;
+    let initially_visible = (bounds.height / row_height).ceil() as usize;
+    assert!(text.lines().count() > initially_visible, "{text}");
+}
+
+#[tokio::test]
+async fn f4_carries_the_selection_from_the_previous_version_into_the_working_file() {
+    use crate::ui::code::selection::{Action as Select, Lane, Position};
+    use iced::{futures::StreamExt, widget::text_editor};
+    use iced_test::runtime::{Action, task};
+    let mut app = app();
+    let diff = open_change(&mut app, "main.rs");
+    let before = "start\nselect me\n";
+    let after = "inserted\nstart\nselect me\n";
+    let _ = app.finish_preview(
+        diff,
+        Ok(Document::from_source(
+            crate::domain::changes::Source {
+                text: after.into(),
+                previous: Some(before.into()),
+                ..Default::default()
+            },
+            "rs",
+        )),
+    );
+    for message in [
+        Select::Start(Lane::Before, Position { row: 1, byte: 0 }),
+        Select::Extend(Lane::Before, Position { row: 1, byte: 6 }),
+        Select::End,
+    ] {
+        let _ = app.update(Message::CodeSelection(diff, message));
+    }
+    let _ = app.update(Message::OpenWorkingSource);
+    let working = app.preview().id;
+    assert_ne!(working, diff);
+    let completion = app.finish_preview(working, Ok(Document::plain(after.into())));
+    let mut events = task::into_stream(completion).unwrap();
+    while let Some(action) = events.next().await {
+        if let Action::Output(message @ Message::WorkingPosition(_)) = action {
+            let _ = app.update(message);
+            break;
+        }
+    }
+    assert_eq!(
+        app.editor_buffer().unwrap().content.cursor(),
+        text_editor::Cursor {
+            position: text_editor::Position { line: 2, column: 6 },
+            selection: Some(text_editor::Position { line: 2, column: 0 }),
+        }
+    );
+}
+
+#[tokio::test]
+async fn following_a_definition_uses_the_blob_from_the_selected_commit() {
+    use crate::app::editor::{self, definition::HistoricalTarget};
+    let repository = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(repository.path()).unwrap();
+    let git = |arguments: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(&root)
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "commit.gpgSign", "false"]);
+    let relative = "target.rs";
+    let historical = "fn definition() {}\n";
+    std::fs::write(root.join(relative), historical).unwrap();
+    git(&["add", "--", relative]);
+    git(&["commit", "-qm", "Add historical definition"]);
+    let revision = git(&["rev-parse", "HEAD"]);
+    std::fs::write(root.join(relative), "fn different() {}\n").unwrap();
+
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.workspace
+        .create_space("Work".into(), vec![root.clone()]);
+    app.loaded = true;
+    let _ = app.open_git_revision(root.clone(), "source.rs".into(), revision.clone());
+    let origin = app.preview().id;
+    let _ = app.finish_preview(origin, Ok(Document::plain("definition()".into())));
+    let _ = app.update(Message::Editor(editor::Event::HistoricalDefinition(
+        HistoricalTarget {
+            tab: origin,
+            root,
+            path: relative.into(),
+            revision: revision.clone(),
+            position: crate::domain::language::Position {
+                line: 0,
+                character: 3,
+            },
+        },
+    )));
+    let destination = app.preview().id;
+    assert!(
+        matches!(&app.preview().source, Some(Source::Revision { path, id, .. }) if path == relative && *id == revision)
+    );
+    let document = app.preview().source.clone().unwrap().read().await.unwrap();
+    assert_eq!(document.text, historical);
+    let _ = app.finish_preview(destination, Ok(document));
+    let _ = app.reveal_definition();
+    let document = app.preview().document.as_ref().unwrap();
+    assert_eq!(
+        app.preview()
+            .selection
+            .source_caret(document)
+            .unwrap()
+            .character,
+        3
+    );
+    assert!(app.editor_buffer().is_none());
+}
+
+#[tokio::test]
+async fn navigating_to_a_change_and_restoring_it_updates_the_diff_and_supports_undo() {
+    use crate::app::{editor, tabs::comparison::Event};
+    use iced::futures::StreamExt;
+    use iced_test::runtime::{Action, task};
+    let mut app = comparison_app();
+    let id = app.preview().id;
+    let original = app.preview().document.as_ref().unwrap().text.clone();
+    let _ = app.update(Message::Comparison(Event::Step(true)));
+    assert_eq!(app.preview().selected_hunk, Some(0));
+    let document = app.preview().document.as_ref().unwrap();
+    let first = document.comparison.as_ref().unwrap().hunks[0].clone();
+    let count = document.comparison.as_ref().unwrap().hunks.len();
+    let before = document.comparison.as_ref().unwrap().before_text.clone();
+    let _ = app.update(Message::Comparison(Event::Restore(
+        id,
+        document.fingerprint,
+        0,
+    )));
+    let buffer = app.editor_buffer().unwrap();
+    let restored = buffer.document.text.clone();
+    let old = crate::domain::editor::hunks::line_bytes(&before, first.source_lines(Side::Before))
+        .unwrap();
+    let new = crate::domain::editor::hunks::line_bytes(&original, first.source_lines(Side::After))
+        .unwrap();
+    let mut expected = original.clone();
+    expected.replace_range(new, &before[old]);
+    assert_eq!(*restored, expected);
+    let cursor = buffer.content.cursor();
+    let recompute = app.update(Message::Comparison(Event::Recompute(id, buffer.autosave)));
+    let mut results = task::into_stream(recompute).unwrap();
+    let Some(Action::Output(message)) = results.next().await else {
+        panic!("comparison result missing");
+    };
+    let _ = app.update(message);
+    assert_eq!(app.preview().document.as_ref().unwrap().text, expected);
+    assert!(
+        app.preview()
+            .document
+            .as_ref()
+            .unwrap()
+            .comparison
+            .as_ref()
+            .unwrap()
+            .hunks
+            .len()
+            < count
+    );
+    assert_eq!(app.editor_buffer().unwrap().content.cursor(), cursor);
+    let _ = app.update(Message::Editor(editor::Event::Undo(id, false)));
+    assert_eq!(*app.editor_buffer().unwrap().document.text, original);
+}
+
 #[test]
 fn appearance_switch_preserves_prepared_files_and_diff_positions() {
     use crate::domain::workspace::Appearance;
@@ -1824,6 +2242,57 @@ fn pending_reads_finish_in_their_tab_and_cannot_reopen_closed_tabs() {
 }
 
 #[test]
+fn f4_opens_the_working_file_from_a_comparison_or_commit_and_reuses_its_tab() {
+    use iced::{
+        event::Status,
+        keyboard::{
+            Event, Key, Location, Modifiers,
+            key::{Code, Named, Physical},
+        },
+    };
+    let mut app = app();
+    let window = iced::window::Id::unique();
+    app.window_id = Some(window);
+    let press_f4 = |app: &mut App| {
+        let _ = app.update(Message::Shortcut(super::super::shortcuts::Event::Key(
+            window,
+            Event::KeyPressed {
+                key: Key::Named(Named::F4),
+                modified_key: Key::Named(Named::F4),
+                physical_key: Physical::Code(Code::F4),
+                location: Location::Standard,
+                modifiers: Modifiers::NONE,
+                repeat: false,
+                text: None,
+            },
+            Status::Ignored,
+        )));
+    };
+    let relative = "nested/src/lib.rs";
+    let comparison = open_change(&mut app, relative);
+    press_f4(&mut app);
+    let working = app.preview().id;
+    assert_ne!(working, comparison);
+    assert_eq!(
+        app.preview().path.as_deref(),
+        Some(Path::new("project/nested/src/lib.rs"))
+    );
+    assert!(matches!(
+        &app.preview().source,
+        Some(Source::Working { compare: false, .. })
+    ));
+    assert_eq!(app.tabs.files.len(), 2);
+
+    let _ = app.open_git_revision("project/nested".into(), "src/lib.rs".into(), "a".repeat(40));
+    press_f4(&mut app);
+    assert_eq!(app.preview().id, working);
+    assert_eq!(app.tabs.files.len(), 3);
+    press_f4(&mut app);
+    assert_eq!(app.preview().id, working);
+    assert_eq!(app.tabs.files.len(), 3);
+}
+
+#[test]
 fn commit_versions_have_separate_tabs_from_working_files() {
     let mut app = app();
     let working = open(&mut app, "src/lib.rs");
@@ -1855,6 +2324,8 @@ fn commit_versions_have_separate_tabs_from_working_files() {
     assert_eq!(app.tabs.files.len(), 2);
     assert_eq!(app.preview().id, historical);
     assert_eq!(app.preview().revision.as_deref(), Some(commit.id.as_str()));
+    let _ = app.update(Message::OpenWorkingSource);
+    assert_eq!(app.preview().id, working);
     assert_eq!(open(&mut app, "src/lib.rs"), working);
     assert_eq!(app.preview().document.as_ref().unwrap().text, "working");
 

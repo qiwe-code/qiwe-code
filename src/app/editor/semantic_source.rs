@@ -4,7 +4,7 @@ use super::{App, Target};
 use crate::{
     domain::language::{Position, byte_offset},
     i18n::Key,
-    ui::code::Document,
+    ui::code::{Document, comparison::Side},
 };
 use iced::widget::text_editor;
 use std::{
@@ -15,6 +15,11 @@ use std::{
 #[derive(Debug, Clone)]
 pub(crate) enum Snapshot {
     Editor(Arc<String>),
+    Revision(Arc<Document>),
+    Comparison {
+        document: Arc<Document>,
+        side: Side,
+    },
     Page {
         document: Arc<Document>,
         root: PathBuf,
@@ -31,6 +36,19 @@ impl Snapshot {
         }
         let preview = app.preview();
         let document = preview.document.as_ref()?;
+        if preview.commit_comparison() {
+            if document.comparison.is_none() && document.page.is_none() {
+                return Some((Self::Revision(document.clone()), preview.path.clone()?));
+            }
+            let (side, _) = preview.selection.comparison_caret(document)?;
+            return Some((
+                Self::Comparison {
+                    document: document.clone(),
+                    side,
+                },
+                preview.path.clone()?,
+            ));
+        }
         document.page?;
         let (root, path) = preview.working_paths()?;
         Some((
@@ -47,7 +65,9 @@ impl Snapshot {
             Self::Editor(text) => app
                 .editor_buffer()
                 .is_some_and(|b| Arc::ptr_eq(text, &b.document.text)),
-            Self::Page { document, .. } => app
+            Self::Page { document, .. }
+            | Self::Comparison { document, .. }
+            | Self::Revision(document) => app
                 .preview()
                 .document
                 .as_ref()
@@ -58,6 +78,14 @@ impl Snapshot {
     pub(super) fn line(&self, app: &App, line: usize) -> Option<String> {
         match self {
             Self::Editor(_) => Some(app.editor_buffer()?.content.line(line)?.text.to_string()),
+            Self::Revision(document) => Some(document.source_lines.get(line)?.to_string()),
+            Self::Comparison { document, side } => {
+                let cell = document
+                    .comparison
+                    .as_ref()?
+                    .cell(*side, line.checked_add(1)?)?;
+                Some(document.source_lines.get(cell.index)?.to_string())
+            }
             Self::Page { document, .. } => Some(
                 document
                     .source_lines
@@ -70,6 +98,17 @@ impl Snapshot {
     pub(super) fn caret(&self, app: &App) -> Option<text_editor::Position> {
         match self {
             Self::Editor(_) => Some(app.editor_buffer()?.content.cursor().position),
+            Self::Revision(document) => app
+                .preview()
+                .selection
+                .file_cursor(document)
+                .map(|(_, cursor)| cursor.position),
+            Self::Comparison { document, side } => app
+                .preview()
+                .selection
+                .comparison_caret(document)
+                .filter(|(current, _)| current == side)
+                .map(|(_, position)| position),
             Self::Page { document, .. } => {
                 let pos = app.preview().selection.source_caret(document)?;
                 let line = pos.line as usize;
@@ -89,6 +128,19 @@ impl Snapshot {
     pub(super) async fn load(&self, path: &Path) -> Result<Arc<String>, Key> {
         match self {
             Self::Editor(text) => Ok(text.clone()),
+            Self::Revision(document) => Ok(Arc::new(document.text.clone())),
+            Self::Comparison {
+                document,
+                side: Side::Before,
+            } => document
+                .comparison
+                .as_ref()
+                .map(|comparison| comparison.before_text.clone())
+                .ok_or(Key::EditorLanguageUnavailable),
+            Self::Comparison {
+                document,
+                side: Side::After,
+            } => Ok(Arc::new(document.text.clone())),
             Self::Page { document, root } => {
                 let version = document
                     .page
@@ -103,6 +155,14 @@ impl Snapshot {
                 .map(Arc::new)
                 .map_err(|_| Key::EditorLanguageUnavailable)
             }
+        }
+    }
+
+    pub(super) fn comparison_side(&self) -> Option<Side> {
+        match self {
+            Self::Comparison { side, .. } => Some(*side),
+            Self::Revision(_) => Some(Side::After),
+            _ => None,
         }
     }
 

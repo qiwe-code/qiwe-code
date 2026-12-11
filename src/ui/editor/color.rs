@@ -498,7 +498,7 @@ impl canvas::Program<Message, Theme> for Track<'_> {
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(picker) = app.color_picker() else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     context_menu::overlay(
         base,

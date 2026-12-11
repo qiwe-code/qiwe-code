@@ -441,7 +441,6 @@ pub(crate) enum Message {
     PanelMotionFrame(std::time::Instant),
     ResizeSpacesSidebar(f32, bool),
     ResizeFilePanel(f32, bool),
-    MoveFilePanel(usize, usize),
     ToggleWorktreeFolder {
         repository: Option<PathBuf>,
         path: String,
@@ -459,6 +458,8 @@ pub(crate) enum Message {
     CodeSelection(u64, crate::ui::code::selection::Action),
     ReadFilePart(u64, tabs::PageDirection),
     OpenCommitFile(usize),
+    OpenWorkingSource,
+    WorkingPosition(tabs::position::Destination),
     FileFacts(u64, u64, Option<crate::domain::changes::FileFacts>),
     FileLoaded(u64, u64, Result<Document, Failure>),
     ToggleSvgSource(u64),
@@ -551,6 +552,8 @@ pub(crate) enum Message {
     ReopenClosedTab,
     ToggleUnchanged(u64),
     ToggleDiffView(u64),
+    Comparison(tabs::comparison::Event),
+    ToggleComparisonEdit(u64),
     ResizeDiff {
         id: u64,
         before_share: f32,
@@ -887,13 +890,14 @@ impl App {
                     | Message::ToggleSpacesSidebar
                     | Message::ResizeSpacesSidebar(..)
                     | Message::ResizeFilePanel(_, _)
-                    | Message::MoveFilePanel(_, _)
+                    | Message::Toolbar(toolbar::Event::Move(..))
                     | Message::Refresh
                     | Message::RefreshGitRepositories
                     | Message::SelectBranch(_)
                     | Message::AllRepositories
                     | Message::SelectCommit(_)
                     | Message::CopyCommitId(_)
+                    | Message::OpenWorkingSource
                     | Message::SelectTab(_)
                     | Message::KeepPreviewTab(_)
                     | Message::CloseTab(_)
@@ -902,6 +906,12 @@ impl App {
                     | Message::Update(updates::Event::Download | updates::Event::Install)
                     | Message::ToggleUnchanged(_)
                     | Message::ToggleDiffView(_)
+                    | Message::Comparison(
+                        tabs::comparison::Event::Step(_)
+                            | tabs::comparison::Event::Restore(..)
+                            | tabs::comparison::Event::Stage(..)
+                    )
+                    | Message::ToggleComparisonEdit(_)
                     | Message::SetMarkdownViewMode(..)
                     | Message::ExpandUnchanged(_, _)
                     | Message::Jobs(
@@ -1596,22 +1606,6 @@ impl App {
                     return self.save();
                 }
             }
-            Message::MoveFilePanel(from, to) => {
-                let preferences = &mut self.workspace.preferences;
-                if from != to
-                    && [from, to].into_iter().all(|index| {
-                        preferences.file_panels.get(index).is_some_and(|panel| {
-                            panel.is_reorderable()
-                                && preferences.toolbar_item_visible(panel.toolbar_key())
-                        })
-                    })
-                {
-                    preferences.file_panels.swap(from, to);
-                    self.file_panel = self.workspace.preferences.first_file_panel();
-                    self.file_panel_visible = true;
-                    return self.save();
-                }
-            }
             Message::ToggleWorktreeFolder { repository, path } => {
                 self.toggle_worktree_folder(repository, path)
             }
@@ -1762,7 +1756,16 @@ impl App {
                     && let Some(preview) = self.preview_for_request(id)
                     && let Some(document) = &preview.document
                 {
+                    let start = match &action {
+                        crate::ui::code::selection::Action::Start(lane, position) => {
+                            Some((*lane, position.row))
+                        }
+                        _ => None,
+                    };
                     preview.selection.update(action, document);
+                    if let Some((lane, row)) = start {
+                        preview.select_hunk_at(lane, row);
+                    }
                 }
             }
             Message::OpenFile(path) => return self.open_file(path),
@@ -1770,6 +1773,8 @@ impl App {
             Message::InspectWindow(..) => return Task::none(),
             Message::OpenWorkingChange(path) => return self.open_working_change(path),
             Message::OpenCommitFile(index) => return self.open_commit_file(index),
+            Message::OpenWorkingSource => return self.open_working_source(),
+            Message::WorkingPosition(position) => return self.apply_working_position(position),
             Message::ToggleSvgSource(id) => return self.toggle_svg_source(id),
             Message::SetMarkdownViewMode(id, mode) => return self.set_markdown_view_mode(id, mode),
             Message::ImageLoaded(generation, request, result) if generation == self.generation => {
@@ -2398,6 +2403,8 @@ impl App {
             Message::CloseTab(id) => return self.close_tab(id),
             Message::ToggleUnchanged(id) => return self.toggle_unchanged(id),
             Message::ToggleDiffView(id) => return self.toggle_diff_view(id),
+            Message::Comparison(event) => return self.update_comparison(event),
+            Message::ToggleComparisonEdit(id) => return self.toggle_comparison_edit(id),
             Message::ResizeDiff {
                 id,
                 before_share,

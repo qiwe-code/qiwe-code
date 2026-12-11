@@ -163,7 +163,11 @@ pub(crate) async fn working_status(directory: PathBuf) -> Result<Worktree, Failu
     Ok(status)
 }
 
-async fn baseline(root: &Path, revision: &str, path: &str) -> Result<Option<String>, Failure> {
+pub(super) async fn baseline(
+    root: &Path,
+    revision: &str,
+    path: &str,
+) -> Result<Option<String>, Failure> {
     if !valid_id(revision) {
         return Err(Failure::Read);
     }

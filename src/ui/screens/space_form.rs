@@ -32,7 +32,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             form(app, base, draft)
         }
     } else {
-        base
+        crate::ui::context_menu::idle(base)
     };
     let layers = stack![base];
     if let Some(target) = target {

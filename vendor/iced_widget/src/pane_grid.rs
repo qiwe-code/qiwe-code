@@ -370,7 +370,10 @@ where
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(Memory::default())
+        tree::State::new(Memory {
+            order: self.panes.clone(),
+            ..Memory::default()
+        })
     }
 
     fn children(&self) -> Vec<Tree> {

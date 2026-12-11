@@ -13,7 +13,7 @@ use std::path::Path;
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(point) = app.tabs.menu else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let count = app
         .tabs
@@ -22,7 +22,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         .filter(|preview| !preview.title.is_empty())
         .count();
     if count == 0 {
-        return base;
+        return crate::ui::context_menu::idle(base);
     }
     let height = (count as f32 * theme::TAB_MENU_ROW_HEIGHT).min(theme::TAB_MENU_MAX_HEIGHT);
     context_menu::overlay(

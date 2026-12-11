@@ -17,7 +17,7 @@ use iced::{
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(dialog) = &app.search_everywhere.dialog else {
-        return base;
+        return crate::ui::context_menu::idle(base);
     };
     let placeholder = match dialog.scope {
         Scope::FileSymbols | Scope::ProjectSymbols => Key::SearchSymbolPlaceholder,

@@ -211,7 +211,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             Message::Files(Event::BehaviorMenu(None)),
         )
     } else {
-        base
+        context_menu::idle(base)
     };
     let base = crate::ui::branch_selection::watch(
         base,
@@ -1843,8 +1843,7 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
     ];
     let tab = app.preview();
     let markdown_mode = app.markdown_view_mode();
-    let ready =
-        app.preview().error.is_none() && !app.preview().loading && app.preview().editor.is_none();
+    let ready = tab.error.is_none() && !tab.loading && app.editor_buffer().is_none();
     let comparison = ready
         && app
             .preview()
@@ -1857,7 +1856,8 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
             .document
             .as_ref()
             .is_some_and(|document| document.can_fold());
-    let controls = usize::from(comparison) + usize::from(folding);
+    let edit_comparison = tab.can_edit_comparison() || tab.editing_comparison;
+    let controls = usize::from(comparison) + usize::from(folding) + usize::from(edit_comparison);
     let markdown_width = if markdown_mode.is_some() {
         MARKDOWN_BUTTONS.len() as f32 * theme::FILE_TAB_TOOL_HEIGHT + theme::FILE_TAB_TOOL_GAP
     } else {
@@ -2077,6 +2077,25 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
             tooltip::Position::Bottom,
         ));
     }
+    if edit_comparison {
+        bar = bar.push(
+            container(IconButton::Inline(theme::FILE_TAB_TOOL_SIZE).view(
+                &app.i18n,
+                if tab.editing_comparison {
+                    Icon::SplitDiff
+                } else {
+                    Icon::Rename
+                },
+                if tab.editing_comparison {
+                    Key::DiffFinishEditing
+                } else {
+                    Key::DiffEdit
+                },
+                Some(Message::ToggleComparisonEdit(tab.id)),
+            ))
+            .id("edit-working-comparison"),
+        );
+    }
     if comparison {
         let split = app.workspace.preferences.diff_view == DiffView::SideBySide;
         bar = bar.push(
@@ -2168,7 +2187,14 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
 
 fn source_pane(app: &App) -> Element<'_, Message> {
     let content: Element<'_, Message> = if let Some(buffer) = app.editor_buffer() {
-        crate::ui::editor::view(app, buffer, app.animations_enabled())
+        if app.preview().editing_comparison
+            && let Some(document) = &app.preview().document
+            && let Some(comparison) = &document.comparison
+        {
+            diff::view(app, document, comparison)
+        } else {
+            crate::ui::editor::view(app, buffer, app.animations_enabled())
+        }
     } else if app.preview().loading
         && (app.preview().document.is_none() || app.preview().awaiting_editor())
     {
@@ -2394,6 +2420,11 @@ fn source_pane(app: &App) -> Element<'_, Message> {
                     horizontal: scrollable::Scrollbar::default(),
                 })
                 .id("source-code")
+                .selection_dragging(
+                    app.preview()
+                        .selection
+                        .dragging(code::selection::Lane::Unified),
+                )
                 .wheel_scroll_scale(theme::CODE_WHEEL_SCROLL_SCALE)
                 .style(if document.comparison.is_some() {
                     theme::code_scroll
@@ -2529,8 +2560,13 @@ fn source_pane(app: &App) -> Element<'_, Message> {
     } else {
         content
     };
-    if app.preview().editor.is_none() && !app.preview().loading && app.preview().document.is_some()
-    {
+    let content = column![
+        diff::toolbar(app).unwrap_or_else(|| space().into()),
+        content,
+    ]
+    .height(Length::Fill)
+    .into();
+    if app.editor_buffer().is_none() && !app.preview().loading && app.preview().document.is_some() {
         let id = app.preview().id;
         context_menu::trigger(content, move |point| {
             crate::app::editor::menu::message(crate::app::editor::menu::Event::OpenViewer(
@@ -2588,7 +2624,7 @@ fn preview(app: &App) -> Element<'_, Message> {
         .preview()
         .document
         .as_ref()
-        .is_some_and(|d| d.page.is_some())
+        .is_some_and(|d| d.page.is_some() || app.preview().commit_comparison())
     {
         crate::ui::editor::paged_language_overlays(app, body)
     } else {

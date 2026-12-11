@@ -39,6 +39,24 @@ pub(crate) enum SearchPane {
 
 pub(crate) struct SearchPanes(pub pane_grid::State<SearchPane>);
 
+impl SearchPanes {
+    pub(crate) fn results_only() -> &'static pane_grid::State<SearchPane> {
+        static PANES: std::sync::LazyLock<pane_grid::State<SearchPane>> =
+            std::sync::LazyLock::new(|| {
+                let mut panes = SearchPanes::default().0;
+                if let Some((&id, _)) = panes
+                    .panes
+                    .iter()
+                    .find(|(_, pane)| matches!(pane, SearchPane::Results))
+                {
+                    panes.maximize(id);
+                }
+                panes
+            });
+        &PANES
+    }
+}
+
 impl Default for SearchPanes {
     fn default() -> Self {
         Self(pane_grid::State::with_configuration(

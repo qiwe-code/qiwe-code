@@ -58,10 +58,13 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                             .style(theme::primary),
                     ),
             );
-        return modal::overlay(base, content.into(), 420., message(Event::RenameCancel));
+        return context_menu::on_key(
+            modal::overlay(base, content.into(), 420., message(Event::RenameCancel)),
+            |_| None,
+        );
     }
     let Some(menu) = app.editor.menu.as_ref().filter(|menu| menu.tab == tab) else {
-        return base;
+        return context_menu::on_key(context_menu::idle(base), |_| None);
     };
     let items = app.editor_menu_items(menu);
     let selected = items.get(menu.selected).copied();

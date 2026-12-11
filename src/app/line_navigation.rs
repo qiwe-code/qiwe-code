@@ -196,7 +196,18 @@ impl App {
         line: usize,
         preceding_rows: usize,
     ) -> bool {
-        let side_by_side = self.workspace.preferences.diff_view == DiffView::SideBySide;
+        self.reveal_source_location(line, preceding_rows, None)
+    }
+
+    pub(super) fn reveal_source_location(
+        &mut self,
+        line: usize,
+        preceding_rows: usize,
+        location: Option<(crate::ui::code::comparison::Side, u32)>,
+    ) -> bool {
+        use crate::ui::code::comparison::Side;
+        let side_by_side = self.workspace.preferences.diff_view == DiffView::SideBySide
+            || self.preview().editing_comparison;
         let size = self.workspace.preferences.code_size as f32;
         let line_height = f32::from(self.workspace.preferences.code_line_height) / 100.;
         let id = self.preview().id;
@@ -215,24 +226,28 @@ impl App {
                 } else {
                     Lane::Before
                 };
-            preview
-                .selection
-                .lane()
-                .filter(|lane| *lane != Lane::Unified)
+            location
+                .map(|(side, _)| Lane::from(side))
+                .or_else(|| {
+                    preview
+                        .selection
+                        .lane()
+                        .filter(|lane| *lane != Lane::Unified)
+                })
                 .unwrap_or(fallback)
         } else {
             Lane::Unified
         };
         let side = usize::from(lane == Lane::After);
-        let index = if lane != Lane::Unified {
-            document.comparison.as_ref().and_then(|comparison| {
-                comparison
-                    .rows
-                    .iter()
-                    .filter_map(|row| row.cells[side].as_ref())
-                    .find(|cell| cell.number == line)
-                    .map(|cell| cell.index)
-            })
+        let index = if let Some(side) = location.map(|(side, _)| side).or(match lane {
+            Lane::Before => Some(Side::Before),
+            Lane::After => Some(Side::After),
+            Lane::Unified => None,
+        }) {
+            document
+                .comparison
+                .as_ref()
+                .and_then(|comparison| comparison.cell(side, line).map(|cell| cell.index))
         } else {
             document
                 .line_info
@@ -289,13 +304,21 @@ impl App {
             preview.diff_scroll_x = 0.;
             preview.diff_scroll_y = y;
         }
-        let length = document.lines[index]
-            .iter()
-            .map(|(text, _)| text.len())
-            .sum();
-        preview
-            .selection
-            .update(Action::Line(lane, coordinate, length), &document);
+        if let Some((_, character)) = location {
+            let source = &document.source_lines[index];
+            let position = crate::domain::language::Position { line: 0, character };
+            let Some(byte) = crate::domain::language::byte_offset(source, position) else {
+                return false;
+            };
+            preview
+                .selection
+                .reveal_position(&document, lane, coordinate, index, byte);
+        } else {
+            let length = document.display_line(index).len();
+            preview
+                .selection
+                .update(Action::Line(lane, coordinate, length), &document);
+        }
         true
     }
 }

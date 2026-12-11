@@ -14,7 +14,8 @@ two variants draw inspiration from WebStorm's default Islands themes.
 
 Darcula uses the classic WebStorm 2025.1.1 palette for the workspace, source editor, and terminal.
 Its light appearance pairs IntelliJ Light interface colors with the classic light editor scheme.
-Both appearances use JetBrains Mono for code and the terminal.
+Both appearances use JetBrains Mono for code and the terminal. React component tags use a distinct
+type color.
 
 Use the [package store](package-store.md) to find and install published themes. Choose **Import
 theme** to install a local JSON file. The application copies the file and applies the theme

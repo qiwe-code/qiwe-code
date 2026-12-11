@@ -1676,3 +1676,101 @@ fn ssh_dialog_shows_two_labeled_fields_without_a_nested_connection_section() {
         }
     }
 }
+
+#[tokio::test]
+async fn resource_menu_and_confirmation_preserve_the_inventory_scroll() {
+    use crate::{
+        i18n::{I18n, Language},
+        ui::theme,
+    };
+    use iced::{Rectangle, Size, Vector, widget::Id};
+    use iced_test::{
+        core::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        runtime::{UserInterface, user_interface},
+    };
+
+    #[derive(Default)]
+    struct Scroll(Option<f32>);
+    impl Operation for Scroll {
+        fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+            visit(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            _: Rectangle,
+            _: Rectangle,
+            offset: Vector,
+            _: &mut dyn operation::Scrollable,
+        ) {
+            if id == Some(&Id::new(view::ROWS)) {
+                self.0 = Some(offset.y);
+            }
+        }
+    }
+
+    let rows = (0..48)
+        .map(|index| {
+            format!(r#"{{"ID":"id{index:02}","Names":"row{index:02}","State":"running"}}"#)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut state = State {
+        open: true,
+        context: Some("local".into()),
+        items: Arc::new(adapter::parse(Kind::Containers, &rows).unwrap()),
+        ..Default::default()
+    };
+    state.filter();
+    let i18n = I18n::new(Language::English);
+    let size = Size::new(900., 380.);
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut cache = user_interface::Cache::default();
+    for (step, event) in [
+        None,
+        Some(Event::Menu("id16".into(), Point::new(150., 150.))),
+        Some(Event::Act(Action::Remove)),
+        Some(Event::Dismiss),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if let Some(event) = event {
+            let _ = state.update(event, Path::new("."), true);
+        }
+        assert_eq!(state.menu.is_some(), step == 1);
+        assert_eq!(state.draft.is_some(), step == 2);
+        let content = overlay(
+            &state,
+            &i18n,
+            true,
+            panel(&state, &i18n, true, None),
+            |event| event,
+            None,
+        );
+        let mut ui = UserInterface::build(content, size, cache, &mut renderer);
+        if step == 0 {
+            ui.operate(
+                &renderer,
+                &mut operation::scrollable::scroll_to(
+                    Id::new(view::ROWS),
+                    iced::widget::scrollable::AbsoluteOffset {
+                        x: None,
+                        y: Some(320.),
+                    },
+                ),
+            );
+        }
+        let mut scroll = Scroll::default();
+        ui.operate(&renderer, &mut scroll);
+        assert_eq!(scroll.0, Some(320.), "Docker step {step}");
+        cache = ui.into_cache();
+    }
+}

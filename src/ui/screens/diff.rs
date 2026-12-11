@@ -1,6 +1,6 @@
 //! Render synchronized comparison panes with shared folding and change connectors.
 
-use crate::ui::presentation::{divider, vertical_divider};
+use crate::ui::presentation::{IconButton, divider, vertical_divider};
 use crate::ui::theme::iced;
 use crate::{
     app::{App, Message},
@@ -12,7 +12,9 @@ use crate::{
             comparison::{Cell, Comparison, Hunk, Side},
             folding::SideRow,
         },
-        file_icons, resize, theme,
+        file_icons,
+        icons::Icon,
+        resize, theme,
     },
 };
 use iced::{
@@ -26,6 +28,76 @@ use iced::{
 
 const BRIDGE_WIDTH: f32 = 32.;
 const MIN_PANE_WIDTH: f32 = 120.;
+
+pub(super) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
+    use crate::app::tabs::comparison::Event;
+    let tab = app.preview();
+    let document = tab.document.as_ref()?;
+    let comparison = document.comparison.as_ref()?;
+    let count = comparison.hunks.len();
+    let selected = tab.selected_hunk.filter(|index| *index < count);
+    let nav = |next, label, icon, id| {
+        container(IconButton::Compact.view(
+            &app.i18n,
+            icon,
+            label,
+            (count > 0).then_some(Message::Comparison(Event::Step(next))),
+        ))
+        .id(id)
+    };
+    let mut args = FluentArgs::new();
+    args.set("current", selected.map_or(0, |index| index + 1) as i64);
+    args.set("count", count as i64);
+    let mut bar = row![
+        nav(
+            false,
+            Key::DiffPreviousChange,
+            Icon::Up,
+            "diff-previous-change"
+        ),
+        text(app.i18n.format(Key::DiffChangeCount, &args))
+            .size(12)
+            .style(theme::MUTED.text()),
+        nav(true, Key::DiffNextChange, Icon::Down, "diff-next-change"),
+        space::horizontal(),
+    ]
+    .align_y(Alignment::Center)
+    .spacing(6);
+    if tab.working_comparison() {
+        let message = |event: fn(u64, [u8; 32], usize) -> Event| {
+            selected.map(|index| Message::Comparison(event(tab.id, document.fingerprint, index)))
+        };
+        let restore = theme::compact_button(app.i18n.text(Key::DiffRestore))
+            .on_press_maybe(message(Event::Restore).filter(|_| tab.can_restore_hunk()));
+        let stage = theme::compact_button(app.i18n.text(Key::DiffStage))
+            .on_press_maybe(message(Event::Stage).filter(|_| tab.can_stage_hunk()));
+        let stage = container(stage).id("diff-stage-selected");
+        let stage: Element<'_, Message> =
+            if tab.editor.as_ref().is_some_and(|buffer| buffer.protected()) {
+                crate::ui::tooltip::view(
+                    stage,
+                    text(app.i18n.text(Key::DiffStageSaveFirst)).size(12),
+                    crate::ui::tooltip::Position::Bottom,
+                )
+                .into()
+            } else {
+                stage.into()
+            };
+        bar = bar
+            .push(container(restore).id("diff-restore-selected"))
+            .push(stage);
+    }
+    Some(
+        column![
+            container(bar)
+                .width(Length::Fill)
+                .padding([2, 8])
+                .style(theme::surface),
+            divider()
+        ]
+        .into(),
+    )
+}
 
 pub(super) fn view<'a>(
     app: &'a App,
@@ -66,14 +138,30 @@ pub(super) fn view<'a>(
             heading(after, after_width),
         ]
         .align_y(Alignment::Center);
-        let bridges = canvas::Canvas::new(Connectors {
-            hunks: preview.folding.side_hunks(comparison),
-            row_height: app.workspace.preferences.code_size as f32
-                * (f32::from(app.workspace.preferences.code_line_height) / 100.),
-            offset: preview.diff_scroll_y,
-        })
-        .width(bridge_width)
-        .height(Length::Fill);
+        let editor = preview
+            .editing_comparison
+            .then(|| app.editor_buffer())
+            .flatten();
+        let bridges: Element<'_, Message> = if editor.is_some() {
+            container(vertical_divider())
+                .width(bridge_width)
+                .center_x(bridge_width)
+                .into()
+        } else {
+            canvas::Canvas::new(Connectors {
+                hunks: preview.folding.side_hunks(comparison),
+                row_height: app.workspace.preferences.code_size as f32
+                    * (f32::from(app.workspace.preferences.code_line_height) / 100.),
+                offset: preview.diff_scroll_y,
+            })
+            .width(bridge_width)
+            .height(Length::Fill)
+            .into()
+        };
+        let after_pane = editor.map_or_else(
+            || pane(app, document, comparison, Side::After, narrower_width),
+            |buffer| crate::ui::editor::view(app, buffer, app.animations_enabled()),
+        );
         let content = column![
             container(headings).style(theme::surface),
             divider(),
@@ -87,8 +175,7 @@ pub(super) fn view<'a>(
                 ))
                 .width(before_width),
                 column![bridges, space().height(12)].height(Length::Fill),
-                container(pane(app, document, comparison, Side::After, narrower_width))
-                    .width(after_width),
+                container(after_pane).width(after_width),
             ]
             .height(Length::Fill),
         ]
@@ -214,6 +301,7 @@ fn pane<'a>(
             }),
         )
         .id(side.scroll_id())
+        .selection_dragging(preview.selection.dragging(side.into()))
         .wheel_scroll_scale(theme::CODE_WHEEL_SCROLL_SCALE)
         .direction(scrollable::Direction::Both {
             vertical: code::overview::scrollbar(),

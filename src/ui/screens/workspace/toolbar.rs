@@ -3,7 +3,7 @@
 use crate::{
     app::{
         App, Message, modules,
-        toolbar::{Event, Item},
+        toolbar::{Event, Item, bottom_tools},
     },
     domain::workspace::FilePanel,
     i18n::Key,
@@ -22,34 +22,16 @@ use iced::{
     widget::{Column, column, container, row, scrollable, space, stack, text},
 };
 
-const TOP_TOOLS: [FilePanel; 3] = [
-    FilePanel::Changes,
-    FilePanel::Dependencies,
-    FilePanel::Problems,
-];
-
-const BOTTOM_TOOLS: [(ModuleId, Icon, Key, &str); 5] = [
-    (
-        ModuleId::Terminal,
-        Icon::Terminal,
-        Key::Terminal,
-        "nav-terminal",
-    ),
-    (
-        ModuleId::Kubernetes,
-        Icon::Kubernetes,
-        Key::Kubernetes,
-        "nav-kubernetes",
-    ),
-    (ModuleId::Docker, Icon::Docker, Key::Docker, "nav-docker"),
-    (ModuleId::Git, Icon::Branch, Key::Git, "nav-git"),
-    (
-        ModuleId::Pipelines,
-        Icon::Play,
-        Key::Pipelines,
-        "nav-pipelines",
-    ),
-];
+fn module_tool(id: ModuleId) -> (Icon, Key, &'static str) {
+    match id {
+        ModuleId::Terminal => (Icon::Terminal, Key::Terminal, "nav-terminal"),
+        ModuleId::Kubernetes => (Icon::Kubernetes, Key::Kubernetes, "nav-kubernetes"),
+        ModuleId::Docker => (Icon::Docker, Key::Docker, "nav-docker"),
+        ModuleId::Git => (Icon::Branch, Key::Git, "nav-git"),
+        ModuleId::Pipelines => (Icon::Play, Key::Pipelines, "nav-pipelines"),
+        ModuleId::Deployment => (Icon::Server, Key::Deployment, "nav-deployment"),
+    }
+}
 
 fn file_tool(panel: FilePanel) -> (Icon, Key, &'static str) {
     match panel {
@@ -93,44 +75,24 @@ fn file_button(app: &App, panel: FilePanel) -> Element<'_, Message> {
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
     let displayed = |item: Item| item.available(app) && item.visible(app);
-    let panels: Vec<_> = app
+    let panels = app
         .workspace
         .preferences
         .file_panels
         .iter()
         .copied()
-        .enumerate()
-        .filter(|(_, panel)| panel.is_reorderable() && displayed(Item::File(*panel)))
+        .map(Item::File)
+        .filter(|&item| displayed(item))
         .collect();
-    let reorderable =
-        Column::with_children(panels.iter().map(|&(_, panel)| file_button(app, panel)))
-            .spacing(theme::FILE_PANEL_TOOL_INSET)
-            .width(theme::FILE_PANEL_TOOL_SIZE);
-    let reorderable = reorder::fixed_column(reorderable, move |from, to| {
-        Message::MoveFilePanel(panels[from].0, panels[to].0)
-    });
-    let top = column![reorderable]
-        .extend(
-            TOP_TOOLS
-                .into_iter()
-                .filter(|panel| !panel.is_reorderable() && displayed(Item::File(*panel)))
-                .map(|panel| file_button(app, panel)),
-        )
-        .spacing(theme::FILE_PANEL_TOOL_INSET);
+    let top = toolbar_group(panels, app);
 
-    let bottom = BOTTOM_TOOLS
+    let modules = bottom_tools(app)
         .into_iter()
-        .filter(|(module, ..)| displayed(Item::Module(*module)))
-        .map(|(module, icon, label, id)| {
-            tool_button(
-                app,
-                (icon, label, id),
-                app.module_open(module),
-                Message::Module(modules::Event::Toggle(module)),
-            )
-        });
+        .map(Item::Module)
+        .filter(|&item| displayed(item))
+        .collect();
     let bottom = container(
-        scrollable(column(bottom).spacing(theme::FILE_PANEL_TOOL_INSET))
+        scrollable(toolbar_group(modules, app))
             .anchor_bottom()
             .style(theme::scroll),
     )
@@ -151,6 +113,23 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     .into()
 }
 
+fn toolbar_group(items: Vec<Item>, app: &App) -> Element<'_, Message> {
+    let buttons = Column::with_children(items.iter().copied().map(|item| match item {
+        Item::File(panel) => file_button(app, panel),
+        Item::Module(id) => tool_button(
+            app,
+            module_tool(id),
+            app.module_open(id),
+            Message::Module(modules::Event::Toggle(id)),
+        ),
+    }))
+    .spacing(theme::FILE_PANEL_TOOL_INSET)
+    .width(theme::FILE_PANEL_TOOL_SIZE);
+    reorder::fixed_column(buttons, move |from, to| {
+        Message::Toolbar(Event::Move(items[from], items[to]))
+    })
+}
+
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let layers = stack![base];
     let Some(point) = app.toolbar_menu else {
@@ -162,14 +141,21 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             point,
             Size::new(244., 252.),
             || {
-                let mut options =
-                    Column::with_children(TOP_TOOLS.into_iter().filter_map(|panel| {
-                        let (icon, label, _) = file_tool(panel);
-                        menu_item(app, Item::File(panel), icon, label)
-                    }));
-                let bottom: Vec<_> = BOTTOM_TOOLS
+                let mut options = Column::with_children(
+                    app.workspace
+                        .preferences
+                        .file_panels
+                        .iter()
+                        .copied()
+                        .filter_map(|panel| {
+                            let (icon, label, _) = file_tool(panel);
+                            menu_item(app, Item::File(panel), icon, label)
+                        }),
+                );
+                let bottom: Vec<_> = bottom_tools(app)
                     .into_iter()
-                    .filter_map(|(module, icon, label, _)| {
+                    .filter_map(|module| {
+                        let (icon, label, _) = module_tool(module);
                         menu_item(app, Item::Module(module), icon, label)
                     })
                     .collect();

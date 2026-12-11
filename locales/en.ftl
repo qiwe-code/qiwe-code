@@ -90,6 +90,16 @@ diff-side-by-side = Show changes side by side
 diff-unified = Show changes in one column
 diff-before = Before changes
 diff-after = After changes
+diff-edit-working-file = Edit Working File
+diff-finish-editing = Return to Comparison
+diff-previous-change = Previous Change
+diff-next-change = Next Change
+diff-change-count = { $current } of { $count }
+diff-restore-change = Restore Change
+diff-stage-change = Stage Change
+diff-stage-save-first = Save the file to stage this change.
+diff-change-staged = Change staged
+diff-stage-failed = Could not stage the change. Check whether the file or the Git index changed.
 keyboard-shortcuts = Keyboard shortcuts
 shortcut-tabs = Tabs
 close-active-tab-description = Close the active file tab.
@@ -260,6 +270,8 @@ go-to-line = Go to Line
 go-to-line-description = Enter a line number in the open file.
 go-to-file = Go to File
 go-to-file-description = Search project files by name and open the selected file.
+open-working-source = Open Working File
+open-working-source-description = Open the current project file from a Git comparison or revision.
 search-everywhere = Search everywhere
 search-everywhere-description = Search project files and switch projects in one popup.
 search-placeholder = Search files and projects
@@ -654,8 +666,8 @@ clone-destination-exists = This folder already exists. Choose a new repository f
 clone-failed = Could not clone the repository. Check Git access and choose a new folder before retrying.
 
 shortcut-recording = Press a shortcut…
-shortcut-instructions = Press Ctrl, Command, Super, or Alt with a letter, digit, or F1–F12. Escape cancels.
-shortcut-invalid = Use Ctrl, Command, Super, or Alt with a letter, digit, or F1–F12.
+shortcut-instructions = Press a function key or a key combination. Press Escape to cancel.
+shortcut-invalid = Press F1–F12, or combine Ctrl, Command, Super, or Alt with a letter, digit, or function key.
 shortcut-conflict = This shortcut is already in use. Choose another shortcut.
 
 # Source editing
