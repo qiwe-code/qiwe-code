@@ -532,7 +532,7 @@ fn git_activity_opens_once_per_conflict_and_tracks_the_selected_file() {
         app.i18n = Rc::new(I18n::new(language));
         app.loaded = true;
         let root = &roots[0];
-        let file = root.join("src/clash.rs");
+        let file = root.join("src").join("clash.rs");
         let mut status = Worktree::new(
             root,
             [(

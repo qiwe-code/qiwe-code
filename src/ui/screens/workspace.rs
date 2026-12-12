@@ -291,10 +291,6 @@ fn header(app: &App) -> Element<'_, Message> {
             && app.module_enabled(ModuleId::Git)
             && (app.repository.is_some() || app.changes.status.has_activity());
         let mut group = Row::new().spacing(8).align_y(Alignment::Center);
-        #[cfg(target_os = "windows")]
-        {
-            group = group.push(super::menu_bar::header_prefix(app));
-        }
         if branches && app.changes.status.has_activity() {
             group = group.push(super::header_repositories::operations::indicator(app));
         }
@@ -304,7 +300,7 @@ fn header(app: &App) -> Element<'_, Message> {
                 .as_ref()
                 .is_some_and(|set| set.repositories.len() > 1)
             {
-                size.width * 0.58
+                (size.width * 0.58).max(320.).min(size.width * 0.8)
             } else {
                 (size.width * 0.42).min(theme::HEADER_REPOSITORY_WIDTH)
             }
@@ -326,7 +322,11 @@ fn header(app: &App) -> Element<'_, Message> {
             .into()
     })
     .height(theme::WORKSPACE_HEADER_HEIGHT);
-    let mut heading = row![title].spacing(12).align_y(Alignment::Center);
+    // Measure the Windows menus before dividing the remaining width between project and branches.
+    let heading = Row::new().spacing(12).align_y(Alignment::Center);
+    #[cfg(target_os = "windows")]
+    let heading = heading.push(super::menu_bar::header_prefix(app));
+    let mut heading = heading.push(title);
     if !is_settings
         && !app
             .external_zone_modules(crate::domain::modules::Placement::Header)
@@ -420,6 +420,16 @@ fn header_controls(app: &App, panel_span: f32) -> Element<'_, Message> {
         theme::MACOS_WINDOW_CONTROLS_WIDTH * 100. / f32::from(app.workspace.preferences.window_zoom)
     } else {
         theme::FILE_PANEL_TOOL_INSET
+    };
+    #[cfg(target_os = "windows")]
+    let panel_span = if app
+        .repository
+        .as_ref()
+        .is_some_and(|set| set.repositories.len() > 1)
+    {
+        panel_span.min(120.)
+    } else {
+        panel_span
     };
     let mut controls = Row::new();
     let mut minimum = inset;

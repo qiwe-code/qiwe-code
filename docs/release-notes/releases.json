@@ -5854,6 +5854,21 @@
         "sources": [
           "src/app/tabs/comparison.rs"
         ]
+      },
+      {
+        "id": "windows-branch-label-space",
+        "category": "fixed",
+        "platforms": [
+          "windows"
+        ],
+        "text": {
+          "en": "The Windows header reserves space for branch names beside the project title.",
+          "ru": "В Windows шапка проекта оставляет место для названий веток рядом с названием проекта.",
+          "es": "En Windows, la cabecera reserva espacio para los nombres de las ramas junto al título del proyecto."
+        },
+        "sources": [
+          "src/ui/screens/workspace.rs"
+        ]
       }
     ]
   }

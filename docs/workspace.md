@@ -40,11 +40,12 @@ it. QIWE Code remembers the side, width, and visibility across restarts.
 Open Settings from the button to the right of **Refresh Git repositories**. Hover over the footer
 path to see its full value. Click it to copy the path.
 
-The header shows the current branches beside the project name. An arrow lists additional
-repositories when the project contains more than two. Select a branch label or repository entry to
-open a popup. Search branch names and actions without changing the history filter. Select a branch
-to open its [Git actions](git-actions.md). Choose **Show Git history** to reveal the repository in
-the bottom panel. Escape or a click outside closes the popup.
+The header shows the current branches beside the project name. On Windows, the header reduces empty
+space beside the sidebar button to fit multiple branch names. An arrow lists additional repositories
+when the project contains more than two. Select a branch label or repository entry to open a popup.
+Search branch names and actions without changing the history filter. Select a branch to open its
+[Git actions](git-actions.md). Choose **Show Git history** to reveal the repository in the bottom
+panel. Escape or a click outside closes the popup.
 
 Choose **Select Opened File** beside **Project Files** to expand its parent folders and reveal the
 selected local file. The control becomes available for local file tabs inside the project. Open **…
