@@ -5885,6 +5885,22 @@
           "src/app/mod.rs",
           "src/infrastructure/external/mod.rs"
         ]
+      },
+      {
+        "id": "windows-startup-checks",
+        "category": "maintenance",
+        "platforms": [
+          "windows"
+        ],
+        "text": {
+          "en": "Windows builds reserve more stack space for complex layouts. Installer checks report launch failures in more detail.",
+          "ru": "Сборки Windows резервируют больше места в стеке для сложных окон. Проверки установщика подробнее сообщают об ошибках запуска.",
+          "es": "Las versiones de Windows reservan más espacio de pila para diseños complejos. Las pruebas del instalador detallan los errores de inicio."
+        },
+        "sources": [
+          "build.rs",
+          ".github/scripts/test-windows-installer.ps1"
+        ]
       }
     ]
   }

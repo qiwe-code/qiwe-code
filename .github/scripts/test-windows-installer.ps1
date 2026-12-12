@@ -30,9 +30,24 @@ try {
             Start-Sleep -Milliseconds 100
         } while ($true)
 
+        function Write-LaunchState {
+            param([System.Diagnostics.Process]$Instance)
+            $Instance.Refresh()
+            if ($Instance.HasExited) {
+                Write-Host "Process $($Instance.Id) exited with code $($Instance.ExitCode)."
+            } else {
+                Write-Host "Process $($Instance.Id) window=$($Instance.MainWindowHandle) responding=$($Instance.Responding) CPU=$($Instance.TotalProcessorTime)"
+            }
+            $listening = [System.IO.Directory]::GetFiles('\\.\pipe\') -contains '\\.\pipe\iwe-code-external'
+            Write-Host "Forwarding pipe present=$listening"
+        }
         $second = [System.Diagnostics.Process]::Start($start)
         try {
-            if (-not $second.WaitForExit(10000)) { throw 'The second launch did not exit after forwarding.' }
+            if (-not $second.WaitForExit(10000)) {
+                Write-LaunchState $app
+                Write-LaunchState $second
+                throw 'The second launch did not exit after forwarding.'
+            }
             if ($second.ExitCode -ne 0) { throw "The second launch failed: $($second.ExitCode)." }
         } finally {
             if (-not $second.HasExited) {

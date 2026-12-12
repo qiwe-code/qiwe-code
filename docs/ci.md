@@ -111,6 +111,9 @@ test checks uninstallation before deleting its temporary profile. If Windows rep
 directory, cleanup retries ten times in total. A persistent error fails the test and lists remaining
 entries.
 
+Windows builds with MSVC reserve 8 MiB for the main thread stack. The installer check reports
+process and pipe status if forwarding times out.
+
 Windows packaging uses PowerShell and the system's `tar.exe` for update archives.
 
 Windows packages remain unsigned by default. Optional Microsoft Artifact Signing covers the
