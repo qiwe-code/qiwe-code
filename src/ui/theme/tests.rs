@@ -260,3 +260,46 @@ fn darcula_distinguishes_react_components_from_source_text() {
         }
     }
 }
+
+#[test]
+fn project_tree_marks_ignored_rows_without_recoloring_names_or_selection() {
+    use crate::domain::changes::FileStatus::{Ignored, Modified};
+    use button::Status::{Active, Hovered};
+    for theme in [Theme::Light, Theme::Dark] {
+        let normal = project_label(&theme, false, None).color;
+        assert_eq!(
+            normal,
+            Some(if theme.native().extended_palette().is_dark {
+                Color::WHITE
+            } else {
+                TEXT.resolve(&theme)
+            })
+        );
+        for directory in [true, false] {
+            assert_eq!(
+                project_label(&theme, directory, Some(Ignored)).color,
+                normal
+            );
+        }
+        assert_eq!(project_label(&theme, true, Some(Modified)).color, normal);
+        assert_eq!(
+            project_label(&theme, false, Some(Modified)).color,
+            Some(FILE_MODIFIED.resolve(&theme))
+        );
+        let ignored = project_item(false, true);
+        assert_ne!(
+            ignored(&theme, Active).background,
+            tree_item(false)(&theme, Active).background
+        );
+        assert_ne!(
+            ignored(&theme, Active).background,
+            ignored(&theme, Hovered).background
+        );
+        for state in [Active, Hovered] {
+            assert_eq!(
+                project_item(true, true)(&theme, state).background,
+                tree_item(true)(&theme, state).background
+            );
+        }
+    }
+}

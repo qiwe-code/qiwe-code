@@ -18,6 +18,8 @@ fn active_file_highlight_changes_when_the_active_file_changes() {
             .into_iter()
             .enumerate()
             .map(|(index, path)| Entry {
+                inclusion: None,
+                flat: false,
                 path: path.into(),
                 status: FileStatus::Modified,
                 selected: Some(index) == selected,
@@ -55,6 +57,8 @@ fn compact_folders_show_localized_counts_and_open_the_correct_file_without_badge
             .into_iter()
             .enumerate()
             .map(|(index, (path, status))| Entry {
+                inclusion: None,
+                flat: false,
                 path: path.into(),
                 status,
                 selected: index == 1,

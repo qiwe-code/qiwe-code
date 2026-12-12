@@ -1,3 +1,4 @@
+mod outline;
 mod toolbar;
 
 use super::{auth, diff, git, git_actions, pipelines, settings, unified};
@@ -171,9 +172,12 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             .confirmation()
             .map(|(kind, _)| app.confirmation(kind)),
     );
+    let base = super::working_changes::overlay(app, base);
     let base = super::header_repositories::overlay(app, base);
+    let base = super::header_repositories::options_overlay(app, base);
     let base = super::header_projects::overlay(app, base);
     let base = super::tab_menu::overlay(app, base);
+    let base = diff::file_overlay(app, base);
     let base =
         crate::modules::terminal::tab_menu(&app.modules.terminal, &app.i18n, base, |event| {
             Message::Module(crate::app::modules::Event::Terminal(event))
@@ -244,7 +248,10 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
                         app,
                         pipelines::overlay(
                             app,
-                            toolbar::overlay(app, spaces_sidebar_menu(app, base)),
+                            outline::overlay(
+                                app,
+                                toolbar::overlay(app, spaces_sidebar_menu(app, base)),
+                            ),
                         ),
                     ),
                 ),
@@ -256,6 +263,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let base = super::search_everywhere::overlay(app, base);
     let base = super::text_search::overlay(app, base);
     let base = super::line_navigation::overlay(app, base);
+    let base = super::header_repositories::operations::overlay(app, base);
     let base = crate::ui::notifications::overlay(
         &app.notifications,
         &app.i18n,
@@ -278,19 +286,47 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 
 fn header(app: &App) -> Element<'_, Message> {
     let is_settings = app.navigation == Navigation::Settings;
-    let title = super::header_projects::title(app);
-    #[cfg(target_os = "windows")]
-    let title = container(
-        row![super::menu_bar::header_prefix(app), title]
-            .spacing(12)
-            .align_y(Alignment::Center),
-    )
-    .clip(true)
-    .width(Length::Fill);
+    let title = responsive(move |size| {
+        let branches = !is_settings
+            && app.module_enabled(ModuleId::Git)
+            && (app.repository.is_some() || app.changes.status.has_activity());
+        let mut group = Row::new().spacing(8).align_y(Alignment::Center);
+        #[cfg(target_os = "windows")]
+        {
+            group = group.push(super::menu_bar::header_prefix(app));
+        }
+        if branches && app.changes.status.has_activity() {
+            group = group.push(super::header_repositories::operations::indicator(app));
+        }
+        let reserve = if branches {
+            if app
+                .repository
+                .as_ref()
+                .is_some_and(|set| set.repositories.len() > 1)
+            {
+                size.width * 0.58
+            } else {
+                (size.width * 0.42).min(theme::HEADER_REPOSITORY_WIDTH)
+            }
+        } else {
+            0.
+        };
+        group = group.push(
+            container(super::header_projects::title(app))
+                .max_width((size.width - reserve).max(0.))
+                .clip(true),
+        );
+        if branches {
+            group = group.push(super::header_repositories::controls(app));
+        }
+        container(group)
+            .clip(true)
+            .center_y(theme::WORKSPACE_HEADER_HEIGHT)
+            .width(Length::Fill)
+            .into()
+    })
+    .height(theme::WORKSPACE_HEADER_HEIGHT);
     let mut heading = row![title].spacing(12).align_y(Alignment::Center);
-    if !is_settings && app.repository.is_some() {
-        heading = heading.push(super::header_repositories::controls(app));
-    }
     if !is_settings
         && !app
             .external_zone_modules(crate::domain::modules::Placement::Header)
@@ -1006,6 +1042,60 @@ fn project_content(app: &App, width: f32) -> Element<'_, Message> {
         .file_panel_width
         .clamp(minimum, maximum);
     let (file_panel, progress, moving) = app.file_panel_slide();
+    let files: Element<'_, Message> = if file_panel == FilePanel::Project {
+        let panes = pane_grid(&app.outline.dock.panes, |_, panel, _| {
+            pane_grid::Content::new(file_panel_content(app, *panel, panel_width))
+        })
+        .spacing(1)
+        .min_size(85.)
+        .style(theme::panes)
+        .on_resize(6, |event| {
+            Message::Outline(crate::app::outline::Event::Resize(event))
+        });
+        container(panes)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::separator)
+            .into()
+    } else {
+        file_panel_content(app, file_panel, panel_width)
+    };
+    let files = container(files)
+        .id("project-files-panel")
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(theme::surface);
+    // Keep the preview in the same child slot when the file panel is hidden.
+    let file_divider = container(container(vertical_divider()).width(progress)).width(1.);
+    resize::horizontal(
+        Row::from_vec(vec![
+            panel_slide::viewport(files, Edge::Left, panel_width, panel_width * progress)
+                .id("file-panel-slide-viewport")
+                .into(),
+            file_divider.id("file-panel-divider").into(),
+            container(preview(app))
+                .id("source-preview")
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+        ])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into(),
+        (app.file_panel_visible && !moving).then_some(panel_width),
+        panel_width * progress,
+        minimum..=maximum,
+        Message::ResizeFilePanel,
+    )
+}
+
+fn file_panel_content(
+    app: &App,
+    file_panel: crate::domain::workspace::FilePanel,
+    panel_width: f32,
+) -> Element<'_, Message> {
+    use crate::domain::workspace::FilePanel;
+    let lower = matches!(file_panel, FilePanel::Structure | FilePanel::Bookmarks);
     let content: Element<'_, Message> = match file_panel {
         FilePanel::Project => {
             let root = app.workspace.directory().unwrap();
@@ -1021,6 +1111,9 @@ fn project_content(app: &App, width: f32) -> Element<'_, Message> {
         FilePanel::Changes => {
             super::working_changes::view(app, panel_width - 2. * theme::FILE_PANEL_CONTENT_INSET)
         }
+        FilePanel::Structure | FilePanel::Bookmarks => container(outline::view(app, file_panel))
+            .width((panel_width - 2. * theme::FILE_PANEL_CONTENT_INSET).max(1.))
+            .into(),
         FilePanel::Problems => container(super::problems::view(app))
             .width((panel_width - 2. * theme::FILE_PANEL_CONTENT_INSET).max(1.))
             .into(),
@@ -1030,6 +1123,8 @@ fn project_content(app: &App, width: f32) -> Element<'_, Message> {
     };
     let title = app.i18n.text(match file_panel {
         FilePanel::Project => Key::ProjectFiles,
+        FilePanel::Structure => Key::Structure,
+        FilePanel::Bookmarks => Key::Bookmarks,
         FilePanel::Problems => Key::Problems,
         FilePanel::Dependencies => Key::Dependencies,
         FilePanel::Changes => Key::WorkingChanges,
@@ -1042,10 +1137,17 @@ fn project_content(app: &App, width: f32) -> Element<'_, Message> {
                 .font(theme::semibold())
                 .wrapping(text::Wrapping::None)
         )
-        .id("file-panel-title")
+        .id(if lower {
+            "outline-title"
+        } else {
+            "file-panel-title"
+        })
         .width(Length::Fill)
     ]
     .align_y(Alignment::Center);
+    if lower {
+        heading = heading.push(outline::controls(app, file_panel));
+    }
     if file_panel == FilePanel::Dependencies {
         heading = heading.push(icon_button(
             &app.i18n,
@@ -1080,7 +1182,11 @@ fn project_content(app: &App, width: f32) -> Element<'_, Message> {
     }
     let mut files = column![
         container(heading)
-            .id("file-panel-header")
+            .id(if lower {
+                "outline-header"
+            } else {
+                "file-panel-header"
+            })
             .height(theme::FILE_PANEL_HEADER_HEIGHT)
             .width(Length::Fill)
             .padding([0., theme::FILE_PANEL_CONTENT_INSET])
@@ -1090,25 +1196,15 @@ fn project_content(app: &App, width: f32) -> Element<'_, Message> {
     ];
     if file_panel == FilePanel::Changes {
         files = files
-            .push(
-                container(row![icon_button(
-                    &app.i18n,
-                    Icon::Refresh,
-                    Key::RefreshWorkingChanges,
-                    Message::Worktree(crate::app::changes::Event::RefreshManually),
-                    false,
-                )])
-                .id("working-changes-toolbar")
-                .padding([
-                    theme::FILE_PANEL_TOOL_INSET,
-                    theme::FILE_PANEL_CONTENT_INSET,
-                ])
-                .width(Length::Fill),
-            )
+            .push(super::working_changes::toolbar(app, panel_width))
             .push(divider());
     }
     let browser = scrollable(container(content).padding(theme::FILE_PANEL_CONTENT_INSET))
-        .id("project-files-browser")
+        .id(if lower {
+            "outline-browser"
+        } else {
+            "project-files-browser"
+        })
         .width(Length::Fill)
         .direction(scrollable::Direction::Both {
             vertical: scrollable::Scrollbar::default(),
@@ -1127,33 +1223,18 @@ fn project_content(app: &App, width: f32) -> Element<'_, Message> {
     } else {
         browser.into()
     };
-    let files = container(files.push(browser))
-        .id("project-files-panel")
+    let mut files = files.push(browser);
+    if file_panel == FilePanel::Changes {
+        files = files
+            .push(divider())
+            .push(super::working_changes::footer(app, panel_width));
+    }
+    container(files)
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(theme::surface);
-    // Keep the preview in the same child slot when the file panel is hidden.
-    let file_divider = container(container(vertical_divider()).width(progress)).width(1.);
-    resize::horizontal(
-        Row::from_vec(vec![
-            panel_slide::viewport(files, Edge::Left, panel_width, panel_width * progress)
-                .id("file-panel-slide-viewport")
-                .into(),
-            file_divider.id("file-panel-divider").into(),
-            container(preview(app))
-                .id("source-preview")
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into(),
-        ])
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into(),
-        (app.file_panel_visible && !moving).then_some(panel_width),
-        panel_width * progress,
-        minimum..=maximum,
-        Message::ResizeFilePanel,
-    )
+        .clip(true)
+        .style(theme::surface)
+        .into()
 }
 
 fn space_project_entry(
@@ -1698,23 +1779,14 @@ fn file_tree<'a>(
                 file_icons::project_file(&entry.path, || app.nestjs_icons_for(&entry.path))
             };
             let status = app.changes.status.status(&entry.path, entry.directory);
+            let directory = entry.directory;
+            let ignored = status == Some(crate::domain::changes::FileStatus::Ignored);
             let item = row![
                 marker,
                 symbol,
                 text(&entry.name)
                     .size(theme::FILE_TREE_TEXT_SIZE)
-                    .style(
-                        (if let Some(index) = repository_index {
-                            theme::repository_color(index)
-                        } else if status == Some(crate::domain::changes::FileStatus::Ignored) {
-                            theme::ICON_ORANGE
-                        } else if entry.directory {
-                            theme::MUTED
-                        } else {
-                            status.map(theme::file_status).unwrap_or(theme::TEXT)
-                        })
-                        .text()
-                    )
+                    .style(move |theme| theme::project_label(theme, directory, status))
                     .wrapping(text::Wrapping::None),
                 space().width(Length::Fill),
             ]
@@ -1728,7 +1800,7 @@ fn file_tree<'a>(
             .height(theme::FILE_TREE_ROW_HEIGHT)
             .align_y(Alignment::Center);
             let mut hint = entry.path.to_string_lossy().into_owned();
-            if !entry.directory
+            if (!directory || ignored)
                 && let Some(status) = status
             {
                 hint.push('\n');
@@ -1741,7 +1813,7 @@ fn file_tree<'a>(
                         .width(Length::Fill)
                         .height(Length::Fill)
                         .style(move |theme| {
-                            let style = theme::tree_item(active)(theme, status);
+                            let style = theme::project_item(active, ignored)(theme, status);
                             container::Style {
                                 background: style.background,
                                 border: style.border,
@@ -1771,7 +1843,7 @@ fn file_tree<'a>(
                     .height(theme::FILE_TREE_ROW_HEIGHT)
                     .padding([0, 6])
                     .width(Length::Fill)
-                    .style(theme::tree_item(active))
+                    .style(theme::project_item(active, ignored))
                     .into()
             };
             body = body.push(context_menu::trigger(
@@ -1852,189 +1924,192 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
             .document
             .as_ref()
             .is_some_and(|document| document.comparison.is_some());
-    let folding = comparison
-        && app
-            .preview()
-            .document
-            .as_ref()
-            .is_some_and(|document| document.can_fold());
-    let controls = usize::from(comparison) + usize::from(folding);
+    let options = app.workspace.preferences.editor_tabs;
+    let controls = usize::from(comparison);
     let markdown_width = if markdown_mode.is_some() {
         MARKDOWN_BUTTONS.len() as f32 * theme::FILE_TAB_TOOL_HEIGHT + theme::FILE_TAB_TOOL_GAP
     } else {
         0.
     };
-    let tabs_width: f32 = app
+    let labels: Vec<_> = app
         .tabs
         .files
         .iter()
         .filter(|preview| !preview.title.is_empty())
         .map(|preview| {
-            tab_label::width(&tab_label::label(&preview.title, preview.label_revision()))
+            let label = tab_label::for_tab(app, preview);
+            let width = tab_label::width(&label);
+            (preview, label, width)
         })
-        .sum();
+        .collect();
+    let tabs_width: f32 = labels.iter().map(|(_, _, width)| width).sum();
     let remaining = (available_width
+        - theme::FILE_TAB_TOOL_HEIGHT
         - theme::FILE_TAB_TOOL_GAP
         - markdown_width
         - controls as f32 * (theme::FILE_TAB_TOOL_SIZE + theme::FILE_TAB_TOOL_GAP))
         .max(0.);
     let overflow = tabs_width > remaining + 0.5;
 
-    let tabs = app
-        .tabs
-        .files
-        .iter()
-        .filter(|preview| !preview.title.is_empty())
-        .map(|preview| {
-            let active = preview.id == app.preview().id;
-            let label = tab_label::label(&preview.title, preview.label_revision());
-            let width = tab_label::width(&label);
-            let mut description = if let Some(revision) = preview.label_revision() {
-                format!("{}\n{}", preview.title, revision)
-            } else {
-                preview.title.clone()
-            };
-            for label in file_status_labels(app, preview) {
-                description.push('\n');
-                description.push_str(&app.i18n.text(label));
-            }
-            if preview
-                .document
-                .as_ref()
-                .is_some_and(|document| document.comparison_failed)
-            {
-                description.push_str(&format!("\n{}", app.i18n.text(Key::ComparisonFailed)));
-            }
-            if let Some(buffer) = &preview.editor {
-                let status = buffer.error.or_else(|| {
-                    if buffer.saving {
-                        Some(Key::EditorSaving)
-                    } else if buffer.document.dirty() {
-                        Some(Key::EditorUnsaved)
-                    } else {
-                        None
-                    }
-                });
-                if let Some(status) = status {
-                    description.push_str(&format!("\n{}", app.i18n.text(status)));
+    let tabs = labels.into_iter().map(|(preview, label, width)| {
+        let active = preview.id == app.preview().id;
+        let mut description = if let Some(revision) = preview.label_revision() {
+            format!("{}\n{}", preview.title, revision)
+        } else {
+            preview.title.clone()
+        };
+        for label in file_status_labels(app, preview) {
+            description.push('\n');
+            description.push_str(&app.i18n.text(label));
+        }
+        if preview
+            .document
+            .as_ref()
+            .is_some_and(|document| document.comparison_failed)
+        {
+            description.push_str(&format!("\n{}", app.i18n.text(Key::ComparisonFailed)));
+        }
+        if let Some(buffer) = &preview.editor {
+            let status = buffer.error.or_else(|| {
+                if buffer.saving {
+                    Some(Key::EditorSaving)
+                } else if buffer.document.dirty() {
+                    Some(Key::EditorUnsaved)
+                } else {
+                    None
                 }
+            });
+            if let Some(status) = status {
+                description.push_str(&format!("\n{}", app.i18n.text(status)));
             }
-            let select = tooltip::view(
-                container(
-                    row![
-                        if preview.remote {
-                            icon(Icon::Server, theme::MUTED)
+        }
+        let select = tooltip::view(
+            container(
+                Row::with_children((!options.hide_icons).then(|| {
+                    if preview.git_log {
+                        icon(Icon::Branch, theme::MUTED)
+                    } else if preview.remote {
+                        icon(Icon::Server, theme::MUTED)
+                    } else {
+                        let path = preview.path.as_deref();
+                        file_icons::project_file(
+                            path.unwrap_or_else(|| Path::new(&preview.title)),
+                            || {
+                                preview.revision.is_none()
+                                    && path.is_some_and(|path| app.nestjs_icons_for(path))
+                            },
+                        )
+                    }
+                }))
+                .push(
+                    text(label)
+                        .font(if preview.temporary {
+                            iced::Font {
+                                style: iced::font::Style::Italic,
+                                ..theme::font()
+                            }
                         } else {
-                            let path = preview.path.as_deref();
-                            file_icons::project_file(
-                                path.unwrap_or_else(|| Path::new(&preview.title)),
-                                || {
-                                    preview.revision.is_none()
-                                        && path.is_some_and(|path| app.nestjs_icons_for(path))
-                                },
-                            )
-                        },
-                        text(label)
-                            .font(if preview.temporary {
-                                iced::Font {
-                                    style: iced::font::Style::Italic,
-                                    ..theme::font()
-                                }
-                            } else {
-                                theme::font()
-                            })
-                            .style(
-                                preview
-                                    .path
-                                    .as_deref()
-                                    .filter(|_| !preview.remote && preview.revision.is_none())
-                                    .and_then(|path| app.changes.status.status(path, false))
-                                    .or_else(|| preview
+                            theme::font()
+                        })
+                        .style(
+                            preview
+                                .path
+                                .as_deref()
+                                .filter(|_| !preview.remote && preview.revision.is_none())
+                                .and_then(|path| app.changes.status.status(path, false))
+                                .or_else(|| {
+                                    preview
                                         .editor
                                         .as_ref()
                                         .filter(|buffer| buffer.document.dirty())
-                                        .map(|_| crate::domain::changes::FileStatus::Modified))
-                                    .map(theme::file_status)
-                                    .unwrap_or(theme::TEXT)
-                                    .text()
-                            )
-                            .size(theme::FILE_TAB_TEXT_SIZE)
-                            .shaping(text::Shaping::Advanced)
-                            .wrapping(text::Wrapping::None),
-                    ]
-                    .spacing(theme::FILE_TAB_LABEL_GAP)
-                    .height(Length::Fill)
-                    .align_y(Alignment::Center),
+                                        .map(|_| crate::domain::changes::FileStatus::Modified)
+                                })
+                                .map(theme::file_status)
+                                .unwrap_or(theme::TEXT)
+                                .text(),
+                        )
+                        .size(theme::FILE_TAB_TEXT_SIZE)
+                        .shaping(text::Shaping::Advanced)
+                        .wrapping(text::Wrapping::None),
                 )
-                .padding([4., theme::FILE_TAB_PADDING])
-                .width(Length::Fill)
-                .height(theme::FILE_TABS_HEIGHT - 2.)
-                .id(format!("file-tab-{}", preview.id)),
-                text(description).size(12),
-                tooltip::Position::Bottom,
-            );
-            let close = tooltip::view(
-                container(
-                    button(
-                        if preview
-                            .editor
-                            .as_ref()
-                            .is_some_and(|buffer| buffer.document.dirty())
-                        {
-                            text("•")
-                                .size(18)
-                                .style(
-                                    if preview
-                                        .editor
-                                        .as_ref()
-                                        .is_some_and(|buffer| buffer.error.is_some())
-                                    {
-                                        theme::RED.text()
-                                    } else {
-                                        theme::YELLOW.text()
-                                    },
-                                )
-                                .into()
-                        } else {
-                            icon(Icon::Close, theme::FAINT)
-                        },
-                    )
-                    .on_press(Message::CloseTab(preview.id))
-                    .padding(4)
-                    .width(theme::FILE_TAB_CLOSE_WIDTH)
-                    .height(28)
-                    .style(theme::action(false)),
-                )
-                .id(format!("close-file-tab-{}", preview.id)),
-                text(app.i18n.text(Key::CloseTab)).size(12),
-                tooltip::Position::Bottom,
-            );
-            let content = column![
-                row![select, close, space().width(theme::FILE_TAB_END_GAP)]
-                    .align_y(Alignment::Center),
-                container(space())
-                    .height(2)
-                    .width(Length::Fill)
-                    .style(theme::tab_indicator(active)),
-            ];
-            let content: Element<'_, Message> = if preview.temporary {
-                mouse_area(content)
-                    .on_press(Message::SelectTab(preview.id))
-                    .on_double_click(Message::KeepPreviewTab(preview.id))
-                    .into()
-            } else {
-                content.into()
-            };
-            mouse_area(
-                button(content)
-                    .width(width)
-                    .padding(0)
-                    .on_press(Message::SelectTab(preview.id))
-                    .style(theme::file_tab(active)),
+                .spacing(theme::FILE_TAB_LABEL_GAP)
+                .height(Length::Fill)
+                .align_y(Alignment::Center),
             )
-            .on_middle_press(Message::CloseTab(preview.id))
-            .into()
-        });
+            .padding([4., theme::FILE_TAB_PADDING])
+            .width(Length::Fill)
+            .height(theme::FILE_TABS_HEIGHT - 2.)
+            .id(format!("file-tab-{}", preview.id)),
+            text(description).size(12),
+            tooltip::Position::Bottom,
+        );
+        let close = tooltip::view(
+            container(
+                button(
+                    if preview
+                        .editor
+                        .as_ref()
+                        .is_some_and(|buffer| buffer.document.dirty())
+                    {
+                        text("•")
+                            .size(18)
+                            .style(
+                                if preview
+                                    .editor
+                                    .as_ref()
+                                    .is_some_and(|buffer| buffer.error.is_some())
+                                {
+                                    theme::RED.text()
+                                } else {
+                                    theme::YELLOW.text()
+                                },
+                            )
+                            .into()
+                    } else {
+                        icon(Icon::Close, theme::FAINT)
+                    },
+                )
+                .on_press(Message::CloseTab(preview.id))
+                .padding(4)
+                .width(theme::FILE_TAB_CLOSE_WIDTH)
+                .height(28)
+                .style(theme::action(false)),
+            )
+            .id(format!("close-file-tab-{}", preview.id)),
+            text(app.i18n.text(Key::CloseTab)).size(12),
+            tooltip::Position::Bottom,
+        );
+        let content = column![
+            (if options.close_left {
+                row![close, select]
+            } else {
+                row![select, close]
+            })
+            .push(space().width(theme::FILE_TAB_END_GAP))
+            .align_y(Alignment::Center),
+            container(space())
+                .height(2)
+                .width(Length::Fill)
+                .style(theme::tab_indicator(active)),
+        ];
+        let content: Element<'_, Message> = if preview.temporary {
+            mouse_area(content)
+                .on_press(Message::SelectTab(preview.id))
+                .on_double_click(Message::KeepPreviewTab(preview.id))
+                .into()
+        } else {
+            content.into()
+        };
+        mouse_area(
+            button(content)
+                .width(width)
+                .padding(0)
+                .on_press(Message::SelectTab(preview.id))
+                .style(theme::file_tab(active)),
+        )
+        .on_middle_press(Message::CloseTab(preview.id))
+        .into()
+    });
     let mut bar = row![
         scrollable(Row::with_children(tabs))
             .id("file-tabs")
@@ -2069,7 +2144,10 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
                         .width(theme::FILE_TAB_TOOL_SIZE)
                         .height(theme::FILE_TAB_TOOL_HEIGHT)
                         .padding([4, 8])
-                        .style(theme::action(app.tabs.menu.is_some())),
+                        .style(theme::action(
+                            app.tabs.menu.is_some()
+                                && app.tabs.menu_kind == crate::app::tabs::TabMenu::Open,
+                        )),
                 )
                 .id("open-tabs"),
                 Message::OpenTabMenu,
@@ -2109,37 +2187,6 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
             .id("toggle-diff-view"),
         );
     }
-    if folding {
-        let collapsed = app.preview().folding.collapsed;
-        bar = bar.push(
-            container(tooltip::view(
-                button(
-                    container(icon(
-                        if collapsed {
-                            Icon::ExpandLines
-                        } else {
-                            Icon::CollapseLines
-                        },
-                        theme::MUTED,
-                    ))
-                    .center(Length::Fill),
-                )
-                .padding([4, 8])
-                .width(theme::FILE_TAB_TOOL_SIZE)
-                .height(theme::FILE_TAB_TOOL_HEIGHT)
-                .style(theme::action(collapsed))
-                .on_press(Message::ToggleUnchanged(app.preview().id)),
-                text(app.i18n.text(if collapsed {
-                    Key::ExpandUnchanged
-                } else {
-                    Key::CollapseUnchanged
-                }))
-                .size(12),
-                tooltip::Position::Bottom,
-            ))
-            .id("fold-unchanged"),
-        );
-    }
     if let Some(selected) = markdown_mode {
         let buttons = MARKDOWN_BUTTONS.into_iter().map(|(mode, icon, label, id)| {
             let button = IconButton::Inline(theme::FILE_TAB_TOOL_HEIGHT).button(
@@ -2156,12 +2203,26 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
         });
         bar = bar.push(Row::with_children(buttons));
     }
+    bar = bar.push(tooltip::view(
+        context_menu::anchored(
+            container(
+                button(container(icon(Icon::More, theme::MUTED)).center(Length::Fill))
+                    .width(theme::FILE_TAB_TOOL_HEIGHT)
+                    .height(theme::FILE_TAB_TOOL_HEIGHT)
+                    .padding(4)
+                    .style(theme::action(
+                        app.tabs.menu.is_some()
+                            && app.tabs.menu_kind != crate::app::tabs::TabMenu::Open,
+                    )),
+            )
+            .id("tab-actions"),
+            Message::OpenTabActions,
+        ),
+        text(app.i18n.text(Key::TabActions)).size(12),
+        tooltip::Position::Bottom,
+    ));
     container(bar)
         .id("file-tabs-header")
-        .padding(iced::Padding {
-            right: theme::FILE_TAB_TOOL_GAP,
-            ..iced::Padding::ZERO
-        })
         .height(theme::FILE_TABS_HEIGHT)
         .style(theme::sidebar)
         .into()
@@ -2223,6 +2284,7 @@ fn source_pane(app: &App) -> Element<'_, Message> {
                 let visible =
                     code::visible_rows(app.preview().scroll_y, viewport.height, height, count);
                 let (start, end) = (visible.start, visible.end);
+                let palette = app.theme();
                 let lines = (start..end).map(|row| {
                     let index = match app.preview().folding.row(row) {
                         code::folding::Row::Line(index) => index,
@@ -2281,7 +2343,7 @@ fn source_pane(app: &App) -> Element<'_, Message> {
                         spans
                             .iter()
                             .map(|(content, color)| {
-                                widget::span(content.as_str()).color(color.resolve(&app.theme()))
+                                widget::span(content.as_str()).color(color.resolve(&palette))
                             })
                             .collect::<Vec<_>>(),
                         size,
@@ -2395,7 +2457,7 @@ fn source_pane(app: &App) -> Element<'_, Message> {
                 )
                 .direction(scrollable::Direction::Both {
                     vertical: if document.comparison.is_some() {
-                        code::overview::scrollbar()
+                        theme::code_scrollbar()
                     } else {
                         scrollable::Scrollbar::default()
                     },
@@ -2407,6 +2469,7 @@ fn source_pane(app: &App) -> Element<'_, Message> {
                         .selection
                         .dragging(code::selection::Lane::Unified),
                 )
+                .lock_scroll_axis()
                 .wheel_scroll_scale(theme::CODE_WHEEL_SCROLL_SCALE)
                 .style(if document.comparison.is_some() {
                     theme::code_scroll
@@ -2427,11 +2490,9 @@ fn source_pane(app: &App) -> Element<'_, Message> {
                     scroll,
                     document,
                     &app.preview().folding,
-                    code::overview::Rows::Unified,
                     code::overview::Layout {
                         rows: count,
                         row_height: height,
-                        top_inset: 0.,
                         viewport,
                         content_width: width,
                     },
@@ -2440,66 +2501,7 @@ fn source_pane(app: &App) -> Element<'_, Message> {
             .into()
         }
     } else {
-        let no_project = app.workspace.directory().is_none();
-        let has_spaces = !app.workspace.spaces.is_empty();
-        let mut content = column![
-            text(app.i18n.text(if no_project {
-                if has_spaces {
-                    Key::ChooseProject
-                } else {
-                    Key::Greeting
-                }
-            } else {
-                Key::ChooseFile
-            }))
-            .size(30)
-            .font(theme::semibold())
-            .align_x(Alignment::Center),
-            text(app.i18n.text(if no_project {
-                if has_spaces {
-                    Key::ChooseProjectDescription
-                } else {
-                    Key::WelcomeDescription
-                }
-            } else {
-                Key::ChooseFileDescription
-            }))
-            .size(16)
-            .line_height(1.5)
-            .style(theme::MUTED.text())
-            .align_x(Alignment::Center),
-        ]
-        .spacing(16)
-        .align_x(Alignment::Center)
-        .max_width(520);
-        let show_action = if no_project {
-            !has_spaces
-        } else {
-            !app.file_panel_visible
-                || app.file_panel != crate::domain::workspace::FilePanel::Project
-        };
-        if show_action {
-            content = content.push(space().height(8)).push(
-                container(
-                    theme::text_button(app.i18n.text(if no_project {
-                        Key::NewSpace
-                    } else {
-                        Key::ProjectFiles
-                    }))
-                    .on_press_maybe(if no_project {
-                        (app.loaded && !app.picking)
-                            .then_some(Message::Space(crate::app::spaces::Message::New))
-                    } else {
-                        Some(Message::SelectFilePanel(
-                            crate::domain::workspace::FilePanel::Project,
-                        ))
-                    })
-                    .style(theme::primary),
-                )
-                .id("preview-empty-action"),
-            );
-        }
-        container(content).padding(40).center(Length::Fill).into()
+        empty_preview(app)
     };
     let content = if let Some((profile, path)) = &app.preview().pending_comparison {
         let key = if let Some(error) = app.preview().error {
@@ -2596,12 +2598,138 @@ fn file_panes(app: &App) -> Element<'_, Message> {
     .into()
 }
 
+fn empty_preview(app: &App) -> Element<'_, Message> {
+    use crate::{
+        app::search_everywhere::{Event, Scope},
+        domain::shortcuts::Command,
+    };
+    if app.workspace.directory().is_none() {
+        let empty = app.workspace.spaces.is_empty();
+        let mut content = column![
+            text(app.i18n.text(if empty {
+                Key::Greeting
+            } else {
+                Key::ChooseProject
+            }))
+            .size(30)
+            .font(theme::semibold())
+            .align_x(Alignment::Center),
+            text(app.i18n.text(if empty {
+                Key::WelcomeDescription
+            } else {
+                Key::ChooseProjectDescription
+            }))
+            .size(16)
+            .line_height(1.5)
+            .style(theme::MUTED.text())
+            .align_x(Alignment::Center)
+        ]
+        .spacing(16)
+        .align_x(Alignment::Center)
+        .max_width(520);
+        if empty {
+            content = content.push(space().height(8)).push(
+                container(
+                    theme::text_button(app.i18n.text(Key::NewSpace))
+                        .on_press_maybe(
+                            (app.loaded && !app.picking)
+                                .then_some(Message::Space(crate::app::spaces::Message::New)),
+                        )
+                        .style(theme::primary),
+                )
+                .id("preview-empty-action"),
+            );
+        }
+        return container(content).padding(40).center(Length::Fill).into();
+    }
+    let mut hints = Column::new().spacing(4);
+    for (key, command, scope) in [
+        (Key::SearchEverywhere, None, Scope::All),
+        (Key::GoToFile, Some(Command::GoToFile), Scope::Files),
+        (Key::RecentFiles, Some(Command::RecentFiles), Scope::Recent),
+        (
+            Key::RecentLocations,
+            Some(Command::RecentLocations),
+            Scope::Locations(false),
+        ),
+        (
+            Key::NavigationBar,
+            Some(Command::NavigationBar),
+            Scope::Navigation(None),
+        ),
+    ] {
+        let shortcut = command.map_or_else(
+            || app.i18n.text(Key::DoubleShift),
+            |c| {
+                app.workspace
+                    .preferences
+                    .shortcuts
+                    .binding(c)
+                    .compact_label()
+            },
+        );
+        hints = hints.push(
+            button(
+                row![
+                    text(app.i18n.text(key)).size(16).style(theme::MUTED.text()),
+                    text(shortcut).size(16).style(theme::BLUE.text())
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center),
+            )
+            .padding([5, 8])
+            .style(theme::action(false))
+            .on_press(Message::SearchEverywhere(Event::Open(scope))),
+        );
+    }
+    if !app.file_panel_visible || app.file_panel != crate::domain::workspace::FilePanel::Project {
+        hints = hints.push(
+            container(
+                button(
+                    text(app.i18n.text(Key::ProjectFiles))
+                        .size(16)
+                        .style(theme::MUTED.text()),
+                )
+                .on_press(Message::SelectFilePanel(
+                    crate::domain::workspace::FilePanel::Project,
+                ))
+                .style(theme::action(false))
+                .padding([5, 8]),
+            )
+            .id("preview-empty-action"),
+        );
+    }
+    hints = hints.push(
+        container(
+            text(app.i18n.text(Key::DropToOpen))
+                .style(theme::MUTED.text())
+                .size(16),
+        )
+        .padding([5, 8]),
+    );
+    container(hints)
+        .padding(16)
+        .center(Length::Fill)
+        .style(theme::code_surface)
+        .into()
+}
+
 fn preview(app: &App) -> Element<'_, Message> {
     let has_tabs = app
         .tabs
         .files
         .iter()
         .any(|preview| !preview.title.is_empty());
+    if app.preview().git_log {
+        let log = super::git::editor(app, app.preview().id);
+        return (if app.workspace.preferences.editor_tabs.bottom {
+            column![log, divider(), file_tabs(app)]
+        } else {
+            column![file_tabs(app), divider(), log]
+        })
+        .height(Length::Fill)
+        .into();
+    }
     let body = file_panes(app);
     let body = if app
         .preview()
@@ -2645,9 +2773,13 @@ fn preview(app: &App) -> Element<'_, Message> {
                 .style(theme::source_progress)
         ]
         .height(Length::Fill);
-        column![file_tabs(app), divider(), file_part_controls(app), content]
-            .height(Length::Fill)
-            .into()
+        (if app.workspace.preferences.editor_tabs.bottom {
+            column![file_part_controls(app), content, divider(), file_tabs(app)]
+        } else {
+            column![file_tabs(app), divider(), file_part_controls(app), content]
+        })
+        .height(Length::Fill)
+        .into()
     } else {
         content
     }

@@ -369,9 +369,10 @@ cargo test --locked --bin qiwe identical_php_names_follow_their_source_range_and
 
 ### Symbol navigation
 
-Open a call and use Go to Definition. Check the first visible row in the same file and another tab.
-The row should show the complete declaration. Near the end of a file, check that the last
-declaration stays visible. Back should restore the row and cursor from before the jump.
+Use Go to Definition when the editor already shows the declaration in the current file. Check that
+only the cursor moves. Repeat with a declaration outside the view and in another tab. The editor
+should show the declaration at the top when space permits. Near the file end, check that the last
+declaration stays visible. Back should restore the previous row and cursor.
 
 On macOS, Command+B on the call in `caller.ts` opened `declaration.ts`. Its first visible row showed
 the complete `showBadge` declaration on line 74.

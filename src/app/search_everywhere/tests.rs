@@ -226,3 +226,82 @@ fn project_queries_skip_the_file_cache_and_switching_scope_uses_the_latest_tree(
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn recent_search_keeps_closed_files_and_filters_visited_lines_by_project() {
+    let mut app = app();
+    let path = PathBuf::from("/tmp/alpha/main.rs");
+    let _ = app.open_file(path.clone());
+    let tab = app.preview().id;
+    let _ = app.finish_preview(
+        tab,
+        Ok(crate::ui::code::Document::new(
+            "one\ntwo\nthree\n".into(),
+            "rs",
+        )),
+    );
+    let _ = app.update_search_everywhere(Event::Open(Scope::Files));
+    let _ = app.update_search_everywhere(Event::Changed("main.rs:2".into()));
+    let _ = app.update_search_everywhere(Event::Selected);
+    assert_eq!(
+        app.preview()
+            .editor
+            .as_ref()
+            .unwrap()
+            .content
+            .cursor()
+            .position
+            .line,
+        1
+    );
+    let _ = app.update_editor(crate::app::editor::Event::Action(
+        tab,
+        iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Insert('X')),
+    ));
+    let _ = app.update_search_everywhere(Event::Open(Scope::Locations(true)));
+    let dialog = app.search_everywhere.dialog.as_ref().unwrap();
+    assert!(
+        matches!(dialog.rows.as_slice(),[Row::Visit(v)] if v.position.line==1 && v.lines[1]=="Xtwo")
+    );
+    let _ = app.update_search_everywhere(Event::Cancel);
+    let _ = app.update_editor(crate::app::editor::Event::Undo(tab, false));
+    let _ = app.close_tab(tab);
+    assert!(app.preview().path.is_none());
+    let _ = app.update_search_everywhere(Event::Open(Scope::Recent));
+    assert!(
+        matches!(app.search_everywhere.dialog.as_ref().unwrap().rows.as_slice(),[Row::File{path:p,..}] if p==&path)
+    );
+    let _ = app.update_search_everywhere(Event::Cancel);
+    app.workspace.select_project(0, 1);
+    let _ = app.update_search_everywhere(Event::Open(Scope::Recent));
+    assert!(
+        app.search_everywhere
+            .dialog
+            .as_ref()
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+}
+
+#[test]
+fn navigation_visits_spaces_before_switching_projects() {
+    let mut app = app();
+    let _ = app.update_search_everywhere(Event::Open(Scope::Navigation(None)));
+    assert_eq!(
+        app.search_everywhere.dialog.as_ref().unwrap().rows,
+        [Row::Space(0)]
+    );
+    let _ = app.update_search_everywhere(Event::Selected);
+    assert_eq!(app.search_everywhere.dialog.as_ref().unwrap().rows.len(), 2);
+    let _ = app.update_search_everywhere(Event::Parent);
+    assert_eq!(
+        app.search_everywhere.dialog.as_ref().unwrap().scope,
+        Scope::Navigation(None)
+    );
+    let _ = app.update_search_everywhere(Event::Selected);
+    let _ = app.update_search_everywhere(Event::Moved(true));
+    let _ = app.update_search_everywhere(Event::Selected);
+    assert_eq!(app.workspace.selected_project, Some(1));
+    assert!(app.search_everywhere.dialog.is_none());
+}

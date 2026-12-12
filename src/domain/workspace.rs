@@ -119,6 +119,26 @@ impl Space {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct BranchOptions {
+    pub hide_actions: bool,
+    pub group_prefix: bool,
+    pub hide_recent: bool,
+    pub show_tags: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct EditorTabs {
+    pub bottom: bool,
+    pub hide_icons: bool,
+    pub hide_extensions: bool,
+    pub show_directory: bool,
+    pub close_left: bool,
+    pub activate_left: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
@@ -149,6 +169,8 @@ pub(crate) struct Preferences {
     pub parameter_hints: bool,
     pub nestjs_generator_checkboxes: bool,
     pub nestjs_file_icons: bool,
+    pub branch_popup: BranchOptions,
+    pub editor_tabs: EditorTabs,
     pub preview_tab: bool,
     pub interface_animations: bool,
     pub show_update_notes: bool,
@@ -271,6 +293,8 @@ pub(crate) enum FilePanel {
     Changes,
     Dependencies,
     Problems,
+    Structure,
+    Bookmarks,
 }
 
 impl FilePanel {
@@ -280,6 +304,8 @@ impl FilePanel {
             Self::Changes => Some("changes"),
             Self::Dependencies => Some("dependencies"),
             Self::Problems => Some("problems"),
+            Self::Structure => Some("structure"),
+            Self::Bookmarks => Some("bookmarks"),
         }
     }
 }
@@ -320,6 +346,8 @@ impl Default for Preferences {
             window_zoom: 100,
             show_git: false,
             show_pipelines: false,
+            branch_popup: BranchOptions::default(),
+            editor_tabs: EditorTabs::default(),
             line_numbers: true,
             type_hints: true,
             parameter_hints: true,
@@ -341,6 +369,8 @@ impl Default for Preferences {
                 FilePanel::Changes,
                 FilePanel::Dependencies,
                 FilePanel::Problems,
+                FilePanel::Structure,
+                FilePanel::Bookmarks,
             ],
             bottom_toolbar_order: Vec::new(),
             hidden_toolbar_items: BTreeSet::new(),
@@ -387,10 +417,18 @@ pub(crate) struct Workspace {
     pub preferences: Preferences,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub project_tabs: BTreeMap<PathBuf, ProjectTabs>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub bookmarks: BTreeMap<PathBuf, Vec<Bookmark>>,
     pub providers: BTreeMap<String, Provider>,
     pub deployment: super::deployment::Connections,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Bookmark {
+    pub path: PathBuf,
+    pub line: u32,
+    pub label: String,
+}
 impl Workspace {
     pub(crate) fn all_projects(&self) -> Vec<(usize, usize)> {
         let mut entries: Vec<_> = self
@@ -484,6 +522,8 @@ impl Workspace {
             FilePanel::Changes,
             FilePanel::Dependencies,
             FilePanel::Problems,
+            FilePanel::Structure,
+            FilePanel::Bookmarks,
         ]) {
             if !panels.contains(&panel) {
                 panels.push(panel);
@@ -532,7 +572,6 @@ impl Workspace {
     pub(crate) fn prune_project_tabs(&mut self) {
         if !self.preferences.restore_project_tabs {
             self.project_tabs.clear();
-            return;
         }
         let directories: BTreeSet<_> = self
             .spaces
@@ -541,6 +580,8 @@ impl Workspace {
             .flat_map(|space| space.projects.iter().chain(&space.archived_projects))
             .map(|project| &project.directory)
             .collect();
+        self.bookmarks
+            .retain(|root, marks| directories.contains(root) && !marks.is_empty());
         self.project_tabs
             .retain(|root, _| directories.contains(root));
     }
@@ -909,6 +950,7 @@ struct StoredWorkspace {
     selected_directory: usize,
     preferences: Preferences,
     project_tabs: BTreeMap<PathBuf, ProjectTabs>,
+    bookmarks: BTreeMap<PathBuf, Vec<Bookmark>>,
     providers: BTreeMap<String, Provider>,
     deployment: super::deployment::Connections,
 }
@@ -952,6 +994,7 @@ impl From<StoredWorkspace> for Workspace {
             selected_project,
             preferences: stored.preferences,
             project_tabs: stored.project_tabs,
+            bookmarks: stored.bookmarks,
             providers: stored.providers,
             deployment: stored.deployment,
         }

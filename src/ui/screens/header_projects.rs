@@ -56,7 +56,7 @@ pub(super) fn title(app: &App) -> Element<'_, Message> {
     container(contents)
         .id("workspace-heading")
         .clip(true)
-        .width(Length::Fill)
+        .width(Length::Shrink)
         .into()
 }
 

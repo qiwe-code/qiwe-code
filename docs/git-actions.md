@@ -9,9 +9,12 @@ identify the owning repository. **Fetch all remotes** visits every discovered re
 repository receives its own completion notification. Other actions affect only the selected branch's
 repository.
 
-The update icon separates its incoming arrow from the branch line so both remain clear at toolbar
-size. The branch toolbar places equally sized action buttons above the branch tree. It stays visible
-while the tree scrolls. The scrollbar reaches the panel's right edge without covering branch names.
+The toolbar scrolls independently on the left of the branch tree. The arrow hides or restores the
+tree. Search matches branch names across nested folders without changing the history filter.
+**Search my branches** matches the latest commit author against each repository’s configured Git
+email. Toggle the filter again to refresh its results. Git does not record who created a branch.
+**Compare with current** shows a unified diff from the current commit to the selected revision. The
+star marks a favorite for this session. The settings menu controls tags and single-click behavior.
 
 | Action            | Behavior                                                                                      |
 | ----------------- | --------------------------------------------------------------------------------------------- |
@@ -26,7 +29,9 @@ while the tree scrolls. The scrollbar reaches the panel's right edge without cov
 Updating an inactive branch keeps the current checkout unchanged. Updating a remote reference
 fetches its remote. Updates reject branches checked out in another worktree. Diverged histories
 require resolution outside QIWE Code. Checkout and current-branch updates require clean working
-files. Creating a branch without switching can preserve existing working changes.
+files. Checkout checks the reference and working files in parallel. Git reports untracked
+directories without listing each file inside them. Creating a branch without switching can preserve
+existing working changes.
 
 Creation and renaming validate branch names before changing references. Checkout does not overwrite
 an existing local tracking branch or ignored local files. Push never forces updates or implicitly
@@ -35,6 +40,26 @@ mirroring. Local deletion rejects the current branch and branches Git considers 
 open in another working copy receive a specific error. Switch that copy to another branch before
 retrying deletion. Remote deletion identifies its remote effect in the confirmation dialog. Tags
 have separate actions for pushing and deleting.
+
+## Branch popup
+
+Click a branch in the workspace header. The popup uses the references already loaded for that
+repository. Search also checks collapsed groups. Select a local branch, remote branch, or tag to
+open its action menu. The current branch also has shortcuts for update, push, and branch creation.
+**Fetch all remotes** still covers all repositories. **Uncommitted files** opens the project
+changes.
+
+The settings button opens a separate menu and keeps the branch list and search visible. Press Escape
+to return to the search field. Use this menu to include actions in searches, group names by prefix,
+or show tags. The recent group tracks up to five branches observed as current in that repository
+during this session. The application saves these display options locally. Large lists initially show
+up to 100 references. Choose **Show more** or narrow the search to see the rest.
+
+## Log tabs
+
+The plus button opens an independent view of the current log. Refresh reloads that view from Git.
+Opening a log or selecting a revision never changes the working tree. File history uses the selected
+repository and treats file names as literal paths.
 
 ## Multiple branches
 
@@ -104,3 +129,28 @@ available. Opening the menu leaves the history filter unchanged.
 The module checks the repository again before applying confirmed changes. When Git stops on a
 conflict, resolve and stage the affected files before continuing, or cancel the Git operation. While
 that operation is active, the module blocks other Git writes to the repository.
+
+### Follow an interrupted Git operation
+
+The workspace header shows the operation and the number of conflicted files. Rebase progress appears
+when Git provides the current step and total. QIWE Code also detects operations started outside the
+application. Each repository and linked worktree has its own status.
+
+New conflicts open a list of affected project files. Click a path to review its working comparison.
+Close the list to keep editing. Click the header indicator to reopen it or refresh the status. The
+indicator remains visible until Git finishes the operation, even after you resolve all files.
+
+Save each text file after removing the conflict markers. Choose **Mark as resolved** to stage the
+entire reviewed file. The action checks that the saved file still matches the editor. Handle deleted
+or binary files in Git. Continue or abort the operation from the indicator when Git supports it.
+Continue remains unavailable while the repository has unresolved files.
+
+### Resolve simple conflicts
+
+Open a conflicted text file in **Uncommitted Files**. Click the wand in either comparison layout.
+QIWE Code compares each intact conflict with the common ancestor and both versions in the Git index.
+It combines independent edits, such as a changed declaration and a changed value on the same line.
+It leaves ambiguous blocks, overlapping edits, and unsupported conflicts for manual review.
+
+Review the result in the editor. Undo reverts the whole operation in one step. Normal autosave rules
+apply. The wand does not stage the file or continue the Git operation.

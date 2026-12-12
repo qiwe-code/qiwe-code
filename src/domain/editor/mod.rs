@@ -1,6 +1,7 @@
 //! Track editable text and bounded undo history independently of the interface.
 
 pub(crate) mod colors;
+pub(crate) mod conflicts;
 pub(crate) mod hunks;
 pub(crate) mod indentation;
 

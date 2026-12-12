@@ -55,7 +55,7 @@ impl App {
                 / 100.;
             let split = self.workspace.preferences.diff_view == DiffView::SideBySide;
             let (side, line) = if split && let Some(comparison) = &document.comparison {
-                let row = (tab.diff_scroll_y / height.max(1.)) as usize;
+                let row = (tab.side_offset(Side::After).1 / height.max(1.)) as usize;
                 let SideRow::Line(pair) = tab
                     .folding
                     .side_row(row.min(tab.folding.side_len(comparison).checked_sub(1)?))

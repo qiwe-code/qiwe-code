@@ -420,15 +420,17 @@ pub(crate) fn git_message(event: crate::modules::git::Event) -> Message {
 pub(crate) fn pipelines_message(event: crate::modules::pipelines::Event) -> Message {
     Message::Module(Event::Pipelines(event))
 }
-fn git_event(event: crate::modules::git::Event) -> Message {
+pub(super) fn git_event(event: crate::modules::git::Event) -> Message {
     use crate::modules::git::Event as E;
     match event {
         E::Confirmation(choice) => Message::Confirmation(choice.map(git_event)),
+        E::Log(v) => Message::Log(v),
         E::Git(v) => Message::Git(v),
         E::BranchSelection(v) => Message::BranchSelection(v),
         E::Refresh => Message::Refresh,
         E::Hide => Message::TogglePanel(super::Panel::Module(ModuleId::Git)),
         E::ResizeGit(v) => Message::ResizeGit(v),
+        E::Filter(v) => Message::LogFilter(v),
         E::Search(v) => Message::Search(v),
         E::AllRepositories => Message::AllRepositories,
         E::ToggleBranchFolder(v) => Message::ToggleBranchFolder(v),
@@ -440,7 +442,6 @@ fn git_event(event: crate::modules::git::Event) -> Message {
         E::LoadMoreHistory => Message::LoadMoreHistory,
         E::OpenCommitFile(v) => Message::OpenCommitFile(v),
         E::ToggleCommitFolder(v) => Message::ToggleCommitFolder(v),
-        E::CloseCommitFiles => Message::CloseCommitFiles,
     }
 }
 fn pipelines_event(event: crate::modules::pipelines::Event) -> Message {
@@ -505,6 +506,7 @@ impl App {
                     }
                 }
                 ModuleId::Git => {
+                    self.clear_logs();
                     self.modules.git.git_actions.request += 1;
                     self.modules.git.git_actions.pending = false;
                     self.modules.git.git_actions.close_menu();

@@ -8,40 +8,10 @@ use crate::{
 use std::path::{Path, PathBuf};
 
 pub(super) async fn unfinished(root: &Path) -> Result<Option<String>, Error> {
-    let paths = run(
-        root,
-        &[
-            "rev-parse",
-            "--git-path",
-            "rebase-merge",
-            "--git-path",
-            "rebase-apply",
-            "--git-path",
-            "MERGE_HEAD",
-            "--git-path",
-            "CHERRY_PICK_HEAD",
-            "--git-path",
-            "REVERT_HEAD",
-            "--git-path",
-            "sequencer",
-            "--git-path",
-            "BISECT_START",
-        ],
-    )
-    .await?;
-    for (path, action) in
-        paths
-            .lines()
-            .zip(["rebase", "rebase", "merge", "cherry-pick", "revert", "", ""])
-    {
-        if tokio::fs::try_exists(root.join(path))
-            .await
-            .map_err(|_| Error::Failed)?
-        {
-            return Ok(Some(action.into()));
-        }
-    }
-    Ok(None)
+    crate::infrastructure::repository::operation_kind(root)
+        .await
+        .map(|state| state.map(|kind| kind.command().unwrap_or_default().to_owned()))
+        .map_err(|_| Error::Failed)
 }
 
 fn oid(value: &str) -> bool {
@@ -447,6 +417,23 @@ async fn protect_untracked(root: &Path, id: &str) -> Result<(), Error> {
 async fn read(root: &Path, action: Action, context: &Context) -> Result<Output, Error> {
     let id = &context.id;
     Ok(match action {
+        Action::Compare => Output::Patch(
+            String::from_utf8_lossy(
+                &run_bytes(
+                    root,
+                    &[
+                        "diff",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        &context.head,
+                        id,
+                        "--",
+                    ],
+                )
+                .await?,
+            )
+            .into_owned(),
+        ),
         Action::Tip => Output::Navigate(vec![id.clone()]),
         Action::Parents => Output::Navigate(context.parents.clone()),
         Action::Children => {

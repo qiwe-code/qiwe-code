@@ -208,7 +208,9 @@ impl Folding {
             // Equal rows reference the same unified lines on both sides.
             let first = comparison.rows[start].cells[1].as_ref();
             let last = comparison.rows[index - 1].cells[1].as_ref();
-            if let (Some(first), Some(last)) = (first, last) {
+            if first.is_none() || last.is_none() {
+                self.side_rows.extend((start..index).map(SideRow::Line));
+            } else if let (Some(first), Some(last)) = (first, last) {
                 let range = first.index..last.index + 1;
                 if self.expanded.contains(&range.start) {
                     self.side_rows.extend((start..index).map(SideRow::Line));

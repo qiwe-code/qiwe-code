@@ -9,7 +9,6 @@ use iced::{
     widget::{container, markdown, row, rule, scrollable, text},
 };
 
-const DOCUMENT_WIDTH: f32 = 680.;
 const DOCUMENT_PADDING: Padding = Padding {
     top: 36.,
     right: 24.,
@@ -53,13 +52,12 @@ pub(crate) fn view<'a>(
     let viewer = Viewer(selection);
     let document = container(markdown::view_with(items, settings, &viewer))
         .id("markdown-document")
-        .width(Length::Fill)
-        .max_width(DOCUMENT_WIDTH);
+        .width(Length::Fill);
     let pane = container(
         scrollable(
             container(document)
                 .padding(DOCUMENT_PADDING)
-                .center_x(Length::Fill),
+                .width(Length::Fill),
         )
         .width(Length::Fill)
         .height(Length::Fill)

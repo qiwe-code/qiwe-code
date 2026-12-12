@@ -22,6 +22,8 @@ pub(super) fn label(app: View<'_>, action: Action, branch: &str) -> String {
 }
 
 pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<'a, Message> {
+    let base = super::filters::popup(app, base);
+    let base = super::rail::settings(app, base);
     let base = super::history::menu(app, base);
     let base = if let Some((key, branch, point)) = &app.state.git_actions.menu {
         context_menu::overlay(

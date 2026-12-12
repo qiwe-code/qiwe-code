@@ -86,20 +86,9 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     } else {
         space().width(Length::Fill).height(Length::Fill).into()
     };
-    let tools = tool_rail::view(
-        "git-toolbar",
-        "git-toolbar-scroll",
-        column![
-            tool_rail::item(
-                "git-refresh",
-                Icon::Refresh,
-                app.i18n.text(Key::Refresh),
-                false,
-                Some(Message::Refresh)
-            ),
-            branch_tools(app),
-        ],
-    );
+    let tools = responsive(move |size| rail::view(app, size.height))
+        .width(rail::WIDTH)
+        .height(Length::Fill);
     let separator = vertical_divider();
     let content = row![tools, separator, content].height(Length::Fill);
     container(column![
@@ -113,7 +102,7 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
 }
 
 fn header<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
-    let toolbar_width = tool_rail::WIDTH + 1.;
+    let toolbar_width = rail::WIDTH + 1.;
     let regions = app.state.git_panes.layout().pane_regions(
         theme::GIT_PANE_SPACING,
         theme::GIT_PANE_MIN_SIZE,
@@ -130,8 +119,11 @@ fn header<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
         })
         .copied()
         .unwrap_or_default();
-    let commits_x = commits.x + toolbar_width;
-    let controls = row![
+    let commits_x = (commits.x + toolbar_width).max(112.);
+    let left = if app.editor_log { 0. } else { commits_x };
+    let mut bar = Row::new().align_y(Alignment::Center);
+    let narrow = width - left < 240.;
+    let hide = || {
         container(IconButton::Compact.view(
             app.i18n,
             Icon::Minus,
@@ -139,57 +131,23 @@ fn header<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
             Some(Message::Hide),
         ))
         .id("git-hide")
-    ];
-    let controls_width = 40.;
-    // Keep search usable when the branches column occupies most of the panel.
-    let controls_on_left = width - commits_x < controls_width + 136.;
-    let mut title = row![
-        icon(Icon::Branch, theme::MUTED),
-        text(app.i18n.text(Key::Log))
-            .size(14)
-            .font(theme::semibold())
-            .wrapping(text::Wrapping::None),
-        space().width(Length::Fill),
-    ]
-    .spacing(12)
-    .align_y(Alignment::Center);
-    let mut controls = Some(controls);
-    if controls_on_left {
-        title = title.push(controls.take().unwrap());
-    }
-    let title = container(title)
-        .width(commits_x)
-        .height(theme::PANEL_HEADER_HEIGHT)
-        .padding(iced::Padding {
-            top: 0.,
-            bottom: 0.,
-            left: 24.,
-            right: 8.,
-        })
-        .align_y(Alignment::Center);
-    let reserved = if controls_on_left {
-        0.
-    } else {
-        controls_width + 24.
+        .padding([0, 4])
     };
-    let search_width = (commits.width - 24.)
-        .min(width - commits_x - reserved - 24.)
-        .clamp(0., 560.);
-    let search = container(
-        theme::compact_field(&app.i18n.text(Key::SearchCommits), &app.state.query)
-            .id("git-search")
-            .on_input(Message::Search)
-            .width(search_width),
-    )
-    .padding([0, 12]);
-    let mut header = row![title, search, space().width(Length::Fill)].align_y(Alignment::Center);
-    if let Some(controls) = controls {
-        header = header.push(container(controls).padding(iced::Padding {
-            right: 24.,
-            ..iced::Padding::ZERO
-        }));
+    if !app.editor_log {
+        let mut title = row![log_tabs(app)].align_y(Alignment::Center);
+        if narrow {
+            title = title.push(hide());
+        }
+        bar = bar.push(container(title).width(left).padding([0, 4]));
     }
-    header.into()
+    bar = bar.push(filters::toolbar(
+        app,
+        (width - left - if app.editor_log || narrow { 0. } else { 32. }).max(96.),
+    ));
+    if !app.editor_log && !narrow {
+        bar = bar.push(hide());
+    }
+    container(bar).center_y(theme::PANEL_HEADER_HEIGHT).into()
 }
 
 fn selectable_group<'a>(
@@ -221,64 +179,20 @@ fn group_selected<'a>(app: View<'a>, target: &SelectionTarget) -> bool {
             .is_some_and(|repos| app.state.branch_selection.covers(&target.keys(repos)))
 }
 
-fn branch_tools<'a>(app: View<'a>) -> Element<'a, Message> {
-    use crate::modules::git::actions::{Action, Message as GitMessage};
-    let selected = app.state.branch.as_ref().and_then(|key| {
-        app.repository
-            .as_ref()?
-            .get(&key.root)?
-            .branches
-            .iter()
-            .find(|branch| branch.reference == key.reference)
-            .map(|branch| (key, branch))
-    });
-    let mut tools = Column::new().spacing(tool_rail::GAP);
-    for (id, symbol, key, message) in [
-        (
-            "git-fetch",
-            Icon::Fetch,
-            Key::GitFetchAll,
-            Some(Message::Git(GitMessage::Fetch)),
-        ),
-        (
-            "git-new-branch",
-            Icon::Plus,
-            Key::GitNewBranch,
-            selected.map(|(key, _)| Message::Git(GitMessage::Choose(Action::Create, key.clone()))),
-        ),
-        (
-            "git-update",
-            Icon::UpdateBranch,
-            Key::GitUpdateSelected,
-            selected
-                .filter(|(_, branch)| branch.kind != ReferenceKind::Tag)
-                .map(|(key, _)| Message::Git(GitMessage::Choose(Action::Update, key.clone()))),
-        ),
-        (
-            "git-push",
-            Icon::Upload,
-            Key::GitPush,
-            selected
-                .filter(|(_, branch)| branch.kind == ReferenceKind::Local)
-                .map(|(key, _)| Message::Git(GitMessage::Choose(Action::Push, key.clone()))),
-        ),
-    ] {
-        tools = tools.push(tool_rail::item(
-            id,
-            symbol,
-            app.i18n.text(key),
-            false,
-            message.filter(|_| !app.state.git_actions.pending),
-        ));
-    }
-    container(tools)
-        .id("git-branch-tools")
-        .width(Length::Fill)
-        .into()
-}
-
 fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
-    let mut items = Column::new().spacing(6).width(Length::Fill);
+    use crate::ui::icons::sized_icon;
+    let pane = &app.state.pane;
+    let query = pane.search.trim().to_lowercase();
+    let searching = pane.filtering();
+    let expanded_folder = |path: &str| {
+        if searching {
+            !pane.folded_results.contains(path)
+        } else {
+            app.state.expanded_branch_folders.contains(path)
+        }
+    };
+    let mut found = false;
+    let mut items = Column::new().width(Length::Fill);
     if let Some(repos) = &app.repository {
         let multiple = repos.repositories.len() > 1;
         if multiple {
@@ -291,9 +205,23 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
         }
         for (index, repo) in repos.repositories.iter().enumerate() {
             let indent = if multiple { 10. } else { 0. };
+            let matches = |branch: &Branch| {
+                (!pane.hide_tags || branch.kind != ReferenceKind::Tag)
+                    && (query.is_empty() || branch.name.to_lowercase().contains(&query))
+                    && pane.mine.as_ref().is_none_or(|keys| {
+                        keys.contains(&BranchKey {
+                            root: repo.root.clone(),
+                            reference: branch.reference.clone(),
+                        })
+                    })
+            };
+            if searching && !repo.branches.iter().any(matches) {
+                continue;
+            }
+            found = true;
             if multiple {
                 let group = format!("repo:{}", repo.root.display());
-                let expanded = app.state.expanded_branch_folders.contains(&group);
+                let expanded = expanded_folder(&group);
                 let target = SelectionTarget::Group {
                     root: repo.root.clone(),
                     kind: None,
@@ -306,7 +234,7 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                     button(
                         row![
                             file_icons::chevron(expanded),
-                            icon(Icon::Branch, theme::repository_color(index)),
+                            sized_icon(Icon::Branch, theme::repository_color(index), 14.),
                             ellipsis::text(
                                 repo.root
                                     .file_name()
@@ -319,7 +247,8 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                         .spacing(6)
                         .align_y(Alignment::Center),
                     )
-                    .padding([6, 4])
+                    .height(22)
+                    .padding([1, 4])
                     .width(Length::Fill)
                     .style(theme::action(selected))
                     .on_press(Message::ToggleBranchFolder(group)),
@@ -333,7 +262,11 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                 (ReferenceKind::Remote, "true", Key::RemoteBranches),
                 (ReferenceKind::Tag, "tags", Key::Tags),
             ] {
-                if !repo.branches.iter().any(|branch| branch.kind == kind) {
+                if !repo
+                    .branches
+                    .iter()
+                    .any(|branch| branch.kind == kind && matches(branch))
+                {
                     continue;
                 }
                 let group = if multiple {
@@ -341,7 +274,7 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                 } else {
                     group.to_owned()
                 };
-                let collapsed = !app.state.expanded_branch_folders.contains(&group);
+                let collapsed = !expanded_folder(&group);
                 let target = SelectionTarget::Group {
                     root: repo.root.clone(),
                     kind: Some(kind),
@@ -367,7 +300,8 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                     )
                     .on_press(Message::ToggleBranchFolder(group.clone()))
                     .width(Length::Fill)
-                    .padding([6, 4])
+                    .height(22)
+                    .padding([1, 4])
                     .style(theme::action(selected)),
                 ));
                 if collapsed {
@@ -376,12 +310,12 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                 let mut branches: Vec<_> = repo
                     .branches
                     .iter()
-                    .filter(|branch| branch.kind == kind)
+                    .filter(|branch| branch.kind == kind && matches(branch))
                     .collect();
                 branches.sort_by_cached_key(|branch| branch_order(branch));
                 let mut previous: Vec<&str> = Vec::new();
                 for branch in branches {
-                    let components: Vec<_> = if branch.current {
+                    let components: Vec<_> = if pane.flat || branch.current {
                         vec![branch.name.as_str()]
                     } else {
                         branch.name.split('/').collect()
@@ -396,7 +330,7 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                     for (depth, folder) in folders.iter().enumerate() {
                         let visual_depth = depth.min(5);
                         let path = format!("{group}/{}", folders[..=depth].join("/"));
-                        let collapsed = !app.state.expanded_branch_folders.contains(&path);
+                        let collapsed = !expanded_folder(&path);
                         if depth >= common {
                             let target = SelectionTarget::Group {
                                 root: repo.root.clone(),
@@ -409,12 +343,13 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                                 target,
                                 button(
                                     row![
-                                        space().width(indent + (visual_depth * 10) as f32),
-                                        icon(
+                                        space().width(indent + 12. + (visual_depth * 10) as f32),
+                                        sized_icon(
                                             if collapsed { Icon::Right } else { Icon::Down },
-                                            theme::FAINT
+                                            theme::FAINT,
+                                            14.
                                         ),
-                                        icon(Icon::Folder, theme::MUTED),
+                                        sized_icon(Icon::Folder, theme::MUTED, 14.),
                                         ellipsis::text(*folder, 12.)
                                     ]
                                     .spacing(3)
@@ -422,7 +357,8 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                                 )
                                 .on_press(Message::ToggleBranchFolder(path))
                                 .width(Length::Fill)
-                                .padding([3, 0])
+                                .height(22)
+                                .padding([2, 0])
                                 .style(theme::action(selected)),
                             ));
                         }
@@ -440,23 +376,27 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                         reference: branch.reference.clone(),
                     };
                     let active = if app.state.branch_selection.selected.is_empty() {
-                        app.state.branch.as_ref() == Some(&key)
+                        pane.focused.as_ref().or(app.state.branch.as_ref()) == Some(&key)
                     } else {
                         app.state.branch_selection.selected.contains(&key)
                     };
+                    let favorite = pane.favorites.contains(&key);
                     let line = row![
-                        space().width(indent + (folders.len().min(5) * 10) as f32),
-                        icon(
-                            if kind == ReferenceKind::Tag {
+                        space().width(indent + 12. + (folders.len().min(5) * 10) as f32),
+                        sized_icon(
+                            if favorite {
+                                Icon::Star
+                            } else if branch.current || kind == ReferenceKind::Tag {
                                 Icon::Tag
                             } else {
                                 Icon::Branch
                             },
-                            if branch.current {
-                                theme::GREEN
+                            if favorite || branch.current {
+                                theme::YELLOW
                             } else {
                                 theme::MUTED
-                            }
+                            },
+                            14.
                         ),
                         ellipsis::text(components.last().copied().unwrap_or(&branch.name), 12.)
                     ]
@@ -468,9 +408,16 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                                 container(
                                     button(line)
                                         .width(Length::Fill)
-                                        .padding([5, 6])
+                                        .height(22)
+                                        .padding([3, 6])
                                         .style(theme::action(active))
-                                        .on_press(Message::SelectBranch(key.clone())),
+                                        .on_press(if pane.navigate {
+                                            Message::BranchSelection(SelectionEvent::Tip(
+                                                key.clone(),
+                                            ))
+                                        } else {
+                                            Message::SelectBranch(key.clone())
+                                        }),
                                 )
                                 .id(if multiple {
                                     format!("branch-{}-{}", repo.root.display(), branch.reference)
@@ -507,14 +454,22 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
             );
         }
     }
+    if searching && !found {
+        items = items.push(text(app.i18n.text(Key::BranchNoMatches)).size(12));
+    }
     let header = container(
-        text(app.i18n.text(Key::Branches))
-            .size(11)
-            .style(theme::FAINT.text()),
+        row![
+            sized_icon(Icon::Search, theme::MUTED, 13.),
+            theme::compact_field(&app.i18n.text(Key::GitSearchBranch), &pane.search)
+                .id(app.state.widget_id("git-branch-search"))
+                .on_input(|v| Message::BranchSelection(SelectionEvent::Search(v)))
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center),
     )
-    .id("git-branches-heading")
+    .padding([3, 6])
     .width(Length::Fill)
-    .padding(theme::BRANCH_HEADER_INSET);
+    .id("git-branches-heading");
     let list = scrollable(container(items).padding(iced::Padding {
         left: theme::BRANCH_HEADER_INSET,
         ..iced::Padding::ZERO
@@ -604,8 +559,45 @@ fn commit_table<'a>(
     let Some(repo) = &app.repository else {
         return space().into();
     };
-    let query = app.state.query.to_lowercase();
-    let matching = app
+    use super::filter::Flag;
+    let f = &app.state.filter;
+    let case = f.has(Flag::Case);
+    let query = if case {
+        app.state.query.clone()
+    } else {
+        app.state.query.to_lowercase()
+    };
+    if f.has(Flag::Regex) && !query.is_empty() && f.regex.is_none() {
+        return center_message(app.i18n, Key::LogInvalid);
+    }
+    let matches = |s: &str| {
+        if f.has(Flag::Regex) {
+            f.regex.as_ref().is_some_and(|r| r.is_match(s))
+        } else if case {
+            s.contains(&query)
+        } else {
+            s.to_lowercase().contains(&query)
+        }
+    };
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let graph_visible = !app.state.filtering() && !f.options.no_merges && !f.has(Flag::Collapse);
+    let hash_width = if f.has(Flag::Hash) {
+        theme::COMMIT_HASH_WIDTH + 8.
+    } else {
+        0.
+    };
+    let author_width = if f.has(Flag::HideAuthor) {
+        0.
+    } else {
+        theme::COMMIT_AUTHOR_WIDTH + 8.
+    };
+    let date_width = if f.has(Flag::HideDate) {
+        0.
+    } else {
+        theme::COMMIT_DATE_WIDTH + 8.
+    };
+    let metadata = author_width + date_width + if f.options.signature { 50. } else { 0. };
+    let mut matching = app
         .state
         .git_actions
         .history
@@ -614,27 +606,37 @@ fn commit_table<'a>(
         .filter(|entry| repo.commit(&entry.key()).is_none())
         .chain(repo.commits.iter())
         .filter(|entry| {
-            let commit = &entry.commit;
-            query.is_empty()
-                || entry
-                    .root
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_lowercase()
-                    .contains(&query)
-                || [
-                    &commit.id,
-                    &commit.subject,
-                    &commit.author,
-                    &commit.refs,
-                    &commit.date,
-                ]
-                .iter()
-                .any(|value| value.to_lowercase().contains(&query))
-                || (query.contains(['.', ',']) && history_date(&commit.date).contains(&query))
+            let c = &entry.commit;
+            f.accepts(c, now)
+                && (query.is_empty()
+                    || [&c.id, &c.subject, &c.author, &c.refs, &c.date]
+                        .iter()
+                        .any(|s| matches(s))
+                    || matches(&history_date(&c.date))
+                    || matches(&entry.root.file_name().unwrap_or_default().to_string_lossy()))
         })
         .collect::<Vec<_>>();
+
+    if f.has(Flag::Collapse) && !app.state.filtering() {
+        let mut previous = None;
+        matching.retain(|entry| {
+            let c = &entry.commit;
+            let keep = c.parents.len() != 1
+                || !c.refs.is_empty()
+                || previous != Some((&entry.root, &c.id))
+                || app
+                    .state
+                    .selected_commit
+                    .as_ref()
+                    .is_some_and(|k| k.root == entry.root && k.id == c.id);
+            previous = if c.parents.len() == 1 {
+                Some((&entry.root, &c.parents[0]))
+            } else {
+                None
+            };
+            keep
+        });
+    }
     if matching.is_empty() {
         if app.state.history_loading {
             return space().width(Length::Fill).height(Length::Fill).into();
@@ -658,62 +660,70 @@ fn commit_table<'a>(
     } else {
         theme::COMMIT_GRAPH_PADDING
     };
-    let widest_graph = if query.is_empty() {
+    let widest_graph = if graph_visible {
         matching
             .iter()
-            .map(|commit| graph::width(&commit.commit.graph, graph_padding))
+            .map(|entry| graph::width(&entry.commit.graph, graph_padding))
             .fold(0., f32::max)
     } else {
-        68.
+        8.
     };
-    let table_width = available_width.max(
-        widest_graph
-            + 172.
-            + theme::COMMIT_AUTHOR_WIDTH
-            + theme::COMMIT_DATE_WIDTH
-            + theme::COMMIT_HASH_WIDTH
-            + 8.,
-    );
-    let start = ((app.state.history_scroll_y / 30.) as usize)
+    let table_width = available_width.max(widest_graph + 172. + metadata + hash_width);
+    let start = ((app.state.history_scroll_y / theme::COMMIT_ROW_HEIGHT) as usize)
         .saturating_sub(8)
         .min(matching.len());
-    let end = (start + (available_height / 30.).ceil() as usize + 16).min(matching.len());
-    let mut rows = Column::new().push(space().height(start as f32 * 30.));
+    let end = (start + (available_height / theme::COMMIT_ROW_HEIGHT).ceil() as usize + 16)
+        .min(matching.len());
+    let mut rows = Column::new().push(space().height(start as f32 * theme::COMMIT_ROW_HEIGHT));
     for entry in &matching[start..end] {
         let commit = &entry.commit;
         let key = entry.key();
         let selected = app.state.selected_commit.as_ref() == Some(&key);
-        let graph_width = if query.is_empty() {
+        let graph_width = if graph_visible {
             graph::width(&commit.graph, graph_padding)
         } else {
-            68.
+            8.
         };
-        let subject_width =
-            table_width - graph_width - theme::COMMIT_AUTHOR_WIDTH - theme::COMMIT_DATE_WIDTH - 36.;
-        let graph: Element<'_, Message> = if query.is_empty() {
-            container(graph::view(&commit.graph, graph_width))
-                .id(format!(
-                    "commit-graph-{}-{}",
-                    entry.root.display(),
-                    commit.id
-                ))
-                .into()
+        let subject_width = table_width - graph_width - metadata - 20.;
+        let graph: Element<'_, Message> = if graph_visible {
+            container(graph::view(
+                &commit.graph,
+                graph_width,
+                f.has(Flag::ShortEdges),
+            ))
+            .id(format!(
+                "commit-graph-{}-{}",
+                entry.root.display(),
+                commit.id
+            ))
+            .into()
         } else {
-            text(&commit.id[..7])
-                .font(Font::MONOSPACE)
-                .size(11)
-                .style(theme::BLUE.text())
-                .width(68)
-                .into()
+            space().width(8).into()
         };
-        let reference_space = 270.
-            + theme::COMMIT_HASH_WIDTH
-            + if repo.repositories.len() > 1 {
-                theme::COMMIT_REPOSITORY_MAX_WIDTH + 8.
-            } else {
-                0.
-            };
-        let has_refs = !commit.refs.is_empty() && subject_width > reference_space;
+        let refs = commit
+            .refs
+            .split(", ")
+            .filter(|name| !f.has(Flag::HideTags) || !name.starts_with("tag: "))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let has_refs = !refs.is_empty()
+            && subject_width
+                > 270.
+                    + hash_width
+                    + if repo.repositories.len() > 1 {
+                        theme::COMMIT_REPOSITORY_MAX_WIDTH + 8.
+                    } else {
+                        0.
+                    };
+        let bold = (f.has(Flag::Merges) && commit.parents.len() > 1)
+            || (f.has(Flag::Current)
+                && f.current
+                    .get(&entry.root)
+                    .is_some_and(|ids| ids.contains(&commit.id)))
+            || (f.has(Flag::Unpicked)
+                && f.unpicked
+                    .get(&entry.root)
+                    .is_some_and(|ids| ids.contains(&commit.id)));
         let active = if entry.root == repo.active_root {
             app.active_pipelines(&commit.id)
         } else {
@@ -797,55 +807,78 @@ fn commit_table<'a>(
             app.state.copied_commit.as_ref() == Some(&commit.id),
             tooltip::Position::Bottom,
         );
-        let natural_width =
-            ellipsis::measured_width(&commit.subject, 13.).ceil() + theme::COMMIT_HASH_WIDTH + 8.;
+        let natural_width = ellipsis::measured_width(&commit.subject, 13.).ceil()
+            + hash_width
+            + if bold { 36. } else { 0. };
+        let mut line = row![tooltip::view(
+            ellipsis::text_with_font(
+                &commit.subject,
+                13.,
+                if bold {
+                    theme::semibold()
+                } else {
+                    theme::font()
+                }
+            ),
+            text(format!(
+                "{}\n{} · {}",
+                commit.subject, commit.author, commit.id
+            ))
+            .size(12),
+            tooltip::Position::Bottom
+        )];
+        if f.has(Flag::Hash) {
+            line = line.push(hash);
+        }
         let title = container(
             container(
-                row![
-                    tooltip::view(
-                        ellipsis::text(&commit.subject, 13.),
-                        text(format!(
-                            "{}\n{} · {}",
-                            commit.subject, commit.author, commit.id
-                        ))
-                        .size(12),
-                        tooltip::Position::Bottom,
-                    ),
-                    hash
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .width(Length::Fill),
+                line.spacing(8)
+                    .align_y(Alignment::Center)
+                    .width(Length::Fill),
             )
             .width(Length::Fill)
             .max_width(natural_width),
         )
         .width(Length::Fill);
-        let mut subject = subject
+        let badge = || {
+            tooltip::view(
+                container(
+                    text(short(
+                        &refs,
+                        if f.has(Flag::FullRefs) {
+                            (subject_width / 14.) as usize
+                        } else {
+                            15
+                        },
+                    ))
+                    .size(10)
+                    .style(theme::BLUE.text())
+                    .wrapping(text::Wrapping::None),
+                )
+                .padding([2, 5])
+                .style(theme::badge),
+                text(refs.clone()).size(12),
+                tooltip::Position::Bottom,
+            )
+        };
+        if has_refs && f.has(Flag::Left) {
+            subject = subject.push(badge());
+        }
+        subject = subject
             .push(title)
             .spacing(8)
             .align_y(Alignment::Center)
             .width(subject_width);
-        if has_refs {
-            subject = subject.push(
-                container(
-                    text(short(&commit.refs, 15))
-                        .size(10)
-                        .style(theme::BLUE.text())
-                        .wrapping(text::Wrapping::None),
-                )
-                .padding([2, 5])
-                .style(theme::badge),
-            );
+        if has_refs && !f.has(Flag::Left) {
+            subject = subject.push(badge());
         }
-        let item = row![
-            graph,
-            subject,
-            tooltip::view(
+        let mut item = row![graph, subject];
+        if author_width > 0. {
+            item = item.push(tooltip::view(
                 container(ellipsis::text_with_font(
                     commit.author.as_str(),
                     theme::COMMIT_METADATA_SIZE,
-                    if commit.is_current_author {
+                    if commit.is_current_author && !f.has(Flag::NoMine) {
                         theme::semibold()
                     } else {
                         theme::font()
@@ -854,16 +887,35 @@ fn commit_table<'a>(
                 .width(theme::COMMIT_AUTHOR_WIDTH),
                 text(&commit.author).size(12),
                 tooltip::Position::Bottom,
-            ),
-            text(history_date(&commit.date))
+            ));
+        }
+        if date_width > 0. {
+            item = item.push(
+                text(history_date(
+                    if f.has(Flag::Timestamp) && !commit.committed.is_empty() {
+                        &commit.committed
+                    } else {
+                        &commit.date
+                    },
+                ))
                 .size(theme::COMMIT_METADATA_SIZE)
                 .style(theme::MUTED.text())
                 .wrapping(text::Wrapping::None)
-                .width(theme::COMMIT_DATE_WIDTH)
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .height(30);
+                .width(theme::COMMIT_DATE_WIDTH),
+            );
+        }
+        if f.options.signature {
+            item = item.push(
+                text(&commit.signature)
+                    .size(12)
+                    .width(42)
+                    .font(Font::MONOSPACE),
+            );
+        }
+        let item = item
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .height(theme::COMMIT_ROW_HEIGHT);
         let target = key.clone();
         rows = rows.push(context_menu::trigger(
             container(
@@ -882,7 +934,7 @@ fn commit_table<'a>(
             },
         ));
     }
-    rows = rows.push(space().height((matching.len() - end) as f32 * 30.));
+    rows = rows.push(space().height((matching.len() - end) as f32 * theme::COMMIT_ROW_HEIGHT));
     container(
         scrollable(
             column![
@@ -892,7 +944,7 @@ fn commit_table<'a>(
             ]
             .width(table_width),
         )
-        .id("commit-history")
+        .id(app.state.widget_id("commit-history"))
         .on_scroll(|viewport| Message::HistoryScrolled {
             offset: viewport.absolute_offset().y,
             remaining: viewport.absolute_offset_reversed().y,
@@ -947,42 +999,88 @@ fn changed_files<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
     }))
     .width(width)
     .height(Length::Fill)
-    .padding(16)
+    .padding(5)
     .style(theme::surface)
     .into()
 }
 
 fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<'a, Message> {
+    use super::log::{Action, Panel};
+    let state = &app.state.files;
+    let id = app.state.log_id;
+    let panel = move |event| Message::Log(Action::Panel(id, event));
+    let tool = |symbol, key, msg| IconButton::Small.view(app.i18n, symbol, key, msg);
+    let selected = state
+        .selected
+        .filter(|&i| i < app.state.changed_files.len());
     let heading = row![
-        text(app.i18n.text(Key::ChangedFiles))
-            .size(11)
-            .style(theme::MUTED.text())
-            .width(Length::Fill),
-        text(app.state.changed_files.len())
-            .size(11)
-            .style(theme::FAINT.text()),
+        tool(
+            Icon::SplitDiff,
+            Key::GitLogDiff,
+            selected.map(Message::OpenCommitFile)
+        ),
+        tool(
+            Icon::Rollback,
+            Key::GitFileRevert,
+            selected
+                .filter(|_| !app.state.git_actions.pending)
+                .map(|_| panel(Panel::Revert))
+        ),
+        tool(
+            Icon::Clock,
+            Key::GitHistoryUntil,
+            selected.map(|_| panel(Panel::History))
+        ),
+        context_menu::anchored(
+            container(tool(Icon::Eye, Key::GitLogView, None)).id("commit-view-options"),
+            move |p| panel(Panel::Menu(p))
+        ),
         container(tooltip::view(
-            IconButton::Inline(28.).button(Icon::Close, Some(Message::CloseCommitFiles), false),
-            text(app.i18n.text(Key::HidePanel)).size(12),
-            tooltip::Position::Left,
+            text(app.state.changed_files.len())
+                .size(11)
+                .style(theme::FAINT.text()),
+            text(app.i18n.text(Key::ChangedFiles)).size(12),
+            tooltip::Position::Top
         ))
-        .id("close-commit-files"),
+        .center_x(Length::Fill),
+        tool(
+            Icon::ExpandLines,
+            Key::CommitExpand,
+            (!state.flat).then(|| panel(Panel::Expand(true)))
+        ),
+        tool(
+            Icon::CollapseLines,
+            Key::CommitCollapse,
+            (!state.flat).then(|| panel(Panel::Expand(false)))
+        )
     ]
-    .spacing(8)
+    .spacing(2)
     .align_y(Alignment::Center);
+    let heading: Element<'a, Message> = if width < 190. {
+        scrollable(heading.width(190.))
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::hidden(),
+            ))
+            .into()
+    } else {
+        heading.into()
+    };
     let entries = app
         .state
         .changed_files
         .iter()
         .enumerate()
         .map(|(index, file)| changed_tree::Entry {
+            inclusion: None,
+            flat: state.flat,
             path: file.path.clone(),
             status: crate::domain::changes::FileStatus::from_git(file.status),
-            selected: app.state.selected_commit.as_ref().is_some_and(|key| {
-                app.preview_revision.as_ref() == Some(&key.id)
-                    && app.preview_path.as_ref() == Some(&key.root.join(&file.path))
-            }),
-            open: Message::OpenCommitFile(index),
+            selected: selected == Some(index),
+            open: if state.preview {
+                panel(Panel::Select(index))
+            } else {
+                Message::OpenCommitFile(index)
+            },
         })
         .collect();
     let mut files = Column::new().push(changed_tree::view(
@@ -1013,34 +1111,51 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
             .width(Length::Fill)
     ]
     .spacing(6);
-    if height >= 175.
-        && let Some(commit) = app.repository.as_ref().and_then(|repo| {
-            app.state.selected_commit.as_ref().and_then(|key| {
-                repo.commit(key).or_else(|| {
-                    app.state
-                        .git_actions
-                        .history
-                        .revealed
-                        .as_ref()
-                        .filter(|entry| entry.key() == *key)
-                        .map(|entry| &entry.commit)
-                })
-            })
-        })
+    if state.preview && selected.is_some() {
+        content = content.push(divider()).push(patch_view(&state.patch));
+    }
+    if !state.hide_details
+        && let Some(commit) = &state.commit
     {
-        content = content
-            .push(divider())
-            .push(text(short(&commit.subject, 32)).size(11))
-            .push(
+        let author = text(&commit.author).size(12);
+        let name: Element<'a, Message> = if state.email.is_empty() {
+            author.into()
+        } else {
+            tooltip::view(author, text(&state.email).size(12), tooltip::Position::Top).into()
+        };
+        let mut details = column![
+            text(&commit.subject).font(theme::semibold()).size(13),
+            iced::widget::Row::new()
+                .push(
+                    text(format!(
+                        "{} · {}",
+                        commit.id.get(..8).unwrap_or(&commit.id),
+                        history_date(&commit.date)
+                    ))
+                    .size(12)
+                )
+                .push(name)
+                .spacing(6)
+                .wrap()
+        ]
+        .spacing(6)
+        .padding(5);
+        if !state.branches.is_empty() {
+            details = details.push(
                 text(format!(
                     "{} · {}",
-                    &commit.id[..8],
-                    history_date(&commit.date)
+                    app.i18n.text(Key::Branches),
+                    state.branches
                 ))
-                .font(Font::MONOSPACE)
-                .size(10)
-                .style(theme::FAINT.text()),
+                .size(12)
+                .style(theme::MUTED.text()),
             );
+        }
+        content = content.push(divider()).push(
+            scrollable(details)
+                .style(theme::scroll)
+                .height((height * 0.31).min(112.)),
+        );
     }
     content.height(Length::Fill).into()
 }
@@ -1052,16 +1167,16 @@ use crate::{
     },
     i18n::I18n,
 };
-use std::path::PathBuf;
+
 #[derive(Clone, Copy)]
 pub(crate) struct View<'a> {
     pub state: &'a super::State,
+    pub tabs: &'a [(u64, String)],
+    pub editor_log: bool,
     pub i18n: &'a I18n,
     pub repository: &'a Option<RepositorySet>,
     pub repository_error: Option<Failure>,
     pub loading: bool,
-    pub preview_revision: &'a Option<String>,
-    pub preview_path: &'a Option<PathBuf>,
     pub active_runs: &'a [Pipeline],
     pub bulk_allowed: [bool; 3],
     pub confirmations: &'a std::collections::BTreeSet<crate::domain::confirmation::Kind>,
@@ -1100,12 +1215,14 @@ impl<'a> View<'a> {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Log(super::log::Action),
     Confirmation(crate::domain::confirmation::Choice<Event>),
     Git(super::actions::Message),
     BranchSelection(super::selection::Event),
     Refresh,
     Hide,
     ResizeGit(iced::widget::pane_grid::ResizeEvent),
+    Filter(super::filter::Event),
     Search(String),
     AllRepositories,
     ToggleBranchFolder(String),
@@ -1123,10 +1240,137 @@ pub(crate) enum Event {
     LoadMoreHistory,
     OpenCommitFile(usize),
     ToggleCommitFolder(String),
-    CloseCommitFiles,
 }
 
 mod actions;
 mod bulk;
+mod filters;
 mod history;
+mod rail;
 pub(crate) use actions::overlay;
+pub(crate) use rail::tools;
+
+pub(crate) fn log_tabs<'a>(app: View<'a>) -> Element<'a, Message> {
+    responsive(move |size| tab_strip(app, size.width))
+        .width(Length::Fill)
+        .height(theme::PANEL_HEADER_HEIGHT)
+        .into()
+}
+
+fn tab_strip<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
+    use super::log::Action;
+    if app.editor_log {
+        return space().width(Length::Fill).into();
+    }
+    let mut tabs = Row::new().align_y(Alignment::Center);
+    let mut total = 0.;
+    for (id, label) in std::iter::once((0, app.i18n.text(Key::Log))).chain(app.tabs.iter().cloned())
+    {
+        let active = id == app.state.log_id;
+        let tab_width =
+            ellipsis::measured_width(&label, 12.).ceil() + if id == 0 { 16. } else { 34. };
+        total += tab_width;
+        let mut tab = row![
+            button(text(label).size(12).wrapping(text::Wrapping::None))
+                .padding([5, 7])
+                .style(theme::action(false))
+                .on_press(Message::Log(Action::Select(id)))
+        ]
+        .align_y(Alignment::Center);
+        if id != 0 {
+            tab = tab.push(
+                button(crate::ui::icons::sized_icon(Icon::Close, theme::MUTED, 12.))
+                    .padding(3)
+                    .style(theme::action(false))
+                    .on_press(Message::Log(Action::Close(id))),
+            );
+        }
+        tabs = tabs.push(
+            container(
+                column![
+                    tab,
+                    container(space())
+                        .height(2)
+                        .width(Length::Fill)
+                        .style(theme::tab_indicator(active))
+                ]
+                .width(tab_width),
+            )
+            .id(format!("git-log-{id}")),
+        );
+    }
+    let title_width = if width >= 175. { 38. } else { 0. };
+    let title: Element<'_, Message> = if title_width > 0. {
+        container(
+            text(app.i18n.text(Key::Git))
+                .font(theme::semibold())
+                .size(12),
+        )
+        .center_x(title_width)
+        .into()
+    } else {
+        space().into()
+    };
+    container(
+        row![
+            title,
+            scrollable(tabs)
+                .id("git-log-tabs")
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::hidden()
+                ))
+                .width(total.min((width - title_width - 48.).max(0.)))
+                .style(theme::scroll),
+            container(IconButton::Compact.view(
+                app.i18n,
+                Icon::Plus,
+                Key::GitNewLog,
+                Some(Message::Log(Action::New))
+            ))
+            .id("git-new-log"),
+            context_menu::anchored(
+                container(IconButton::Compact.view(app.i18n, Icon::Down, Key::GitLogMenu, None))
+                    .id("git-log-menu"),
+                |p| Message::Log(Action::Menu(Some(p)))
+            )
+        ]
+        .align_y(Alignment::Center),
+    )
+    .center_y(theme::PANEL_HEADER_HEIGHT)
+    .into()
+}
+
+pub(crate) fn patch_view<M: 'static>(patch: &str) -> Element<'_, M> {
+    let lines = Column::with_children(patch.lines().map(|line| {
+        let color = if line.starts_with('+') {
+            theme::GREEN
+        } else if line.starts_with('-') {
+            theme::RED
+        } else if line.starts_with("@@") {
+            theme::BLUE
+        } else {
+            theme::MUTED
+        };
+        text(line)
+            .font(iced::Font::MONOSPACE)
+            .size(12)
+            .style(color.text())
+            .wrapping(text::Wrapping::None)
+            .into()
+    }));
+
+    container(
+        scrollable(lines)
+            .direction(scrollable::Direction::Both {
+                horizontal: Default::default(),
+                vertical: Default::default(),
+            })
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::scroll),
+    )
+    .height(Length::Fill)
+    .padding(6)
+    .style(theme::code_surface)
+    .into()
+}

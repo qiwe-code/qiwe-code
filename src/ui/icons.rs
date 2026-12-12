@@ -24,9 +24,18 @@ pub(crate) enum Icon {
     More,
     Check,
     Warning,
+    Wand,
+    SyncScroll,
     CollapseLines,
     ExpandLines,
+    Bookmark,
+    Structure,
     List,
+    Clock,
+    SortLog,
+    CherryPick,
+    Rollback,
+    Eye,
     MarkdownSource,
     MarkdownSplit,
     Image,
@@ -36,6 +45,7 @@ pub(crate) enum Icon {
     UnifiedDiff,
     Back,
     Branch,
+    Star,
     Tag,
     Play,
     Settings,
@@ -90,9 +100,18 @@ impl Icon {
             Self::More => "more",
             Self::Check => "check",
             Self::Warning => "warning",
+            Self::Wand => "wand",
+            Self::SyncScroll => "sync-scroll",
             Self::CollapseLines => "collapse-lines",
             Self::ExpandLines => "expand-lines",
+            Self::Bookmark => "bookmark",
+            Self::Structure => "structure",
             Self::List => "list",
+            Self::Clock => "clock",
+            Self::SortLog => "sort-log",
+            Self::CherryPick => "cherry-pick",
+            Self::Rollback => "rollback",
+            Self::Eye => "eye",
             Self::MarkdownSource => "markdown-source",
             Self::MarkdownSplit => "markdown-split",
             Self::Image => "image",
@@ -102,6 +121,7 @@ impl Icon {
             Self::UnifiedDiff => "unified-diff",
             Self::Back => "back",
             Self::Branch => "branch",
+            Self::Star => "star",
             Self::Tag => "tag",
             Self::Play => "play",
             Self::Settings => "settings",
@@ -571,6 +591,21 @@ impl Drawing {
                 });
                 frame.fill(&head, self.1.resolve(theme));
             }
+            Icon::Wand => {
+                line(&[(2., 16.), (12., 6.), (14., 8.), (4., 18.), (2., 16.)]);
+                line(&[(9., 9.), (11., 11.)]);
+                for (x, y) in [(6., 4.), (16., 3.), (16., 13.)] {
+                    line(&[(x - 1.5, y), (x + 1.5, y)]);
+                    line(&[(x, y - 1.5), (x, y + 1.5)]);
+                }
+            }
+            Icon::SyncScroll => {
+                for x in [5., 15.] {
+                    line(&[(x, 3.), (x, 17.)]);
+                    line(&[(x - 3., 6.), (x, 3.), (x + 3., 6.)]);
+                    line(&[(x - 3., 14.), (x, 17.), (x + 3., 14.)]);
+                }
+            }
             Icon::CollapseLines => {
                 line(&[(3., 10.), (17., 10.)]);
                 line(&[(10., 1.), (10., 6.)]);
@@ -584,6 +619,70 @@ impl Drawing {
                 line(&[(7., 4.), (10., 1.), (13., 4.)]);
                 line(&[(10., 14.), (10., 19.)]);
                 line(&[(7., 16.), (10., 19.), (13., 16.)]);
+            }
+            Icon::Clock => {
+                line(&[(10., 5.), (10., 10.), (14., 12.)]);
+                frame.stroke(&Path::circle(Point::new(10., 10.), 8.), stroke);
+            }
+            Icon::SortLog => {
+                line(&[(5., 2.), (5., 17.)]);
+                line(&[(2., 14.), (5., 17.), (8., 14.)]);
+                for (y, x) in [(4., 18.), (10., 16.), (16., 14.)] {
+                    line(&[(10., y), (x, y)]);
+                }
+            }
+            Icon::CherryPick => {
+                line(&[(5., 12.), (12., 3.), (15., 12.)]);
+                line(&[(12., 3.), (17., 3.)]);
+                for x in [5., 15.] {
+                    frame.stroke(&Path::circle(Point::new(x, 14.), 3.3), stroke);
+                }
+            }
+            Icon::Rollback => {
+                line(&[(8., 2.), (3., 7.), (8., 12.)]);
+                let arc = Path::new(|p| {
+                    p.move_to(Point::new(3., 7.));
+                    p.line_to(Point::new(12., 7.));
+                    p.bezier_curve_to(
+                        Point::new(19., 7.),
+                        Point::new(19., 17.),
+                        Point::new(12., 17.),
+                    );
+                    p.line_to(Point::new(6., 17.));
+                });
+                frame.stroke(&arc, stroke);
+            }
+            Icon::Eye => {
+                let eye = Path::new(|p| {
+                    p.move_to(Point::new(1., 10.));
+                    p.bezier_curve_to(
+                        Point::new(5., 2.),
+                        Point::new(15., 2.),
+                        Point::new(19., 10.),
+                    );
+                    p.bezier_curve_to(
+                        Point::new(15., 18.),
+                        Point::new(5., 18.),
+                        Point::new(1., 10.),
+                    );
+                });
+                frame.stroke(&eye, stroke);
+                frame.stroke(&Path::circle(Point::new(10., 10.), 2.6), stroke);
+            }
+            Icon::Bookmark => line(&[
+                (5., 3.),
+                (15., 3.),
+                (15., 17.),
+                (10., 13.),
+                (5., 17.),
+                (5., 3.),
+            ]),
+            Icon::Structure => {
+                line(&[(3., 2.), (3., 18.)]);
+                for y in [3., 12.] {
+                    line(&[(3., y + 2.), (7., y + 2.)]);
+                    line(&[(7., y), (17., y), (17., y + 5.), (7., y + 5.), (7., y)]);
+                }
             }
             Icon::List => {
                 for y in [5., 10., 15.] {
@@ -655,6 +754,21 @@ impl Drawing {
                 for (x, y) in [(5., 3.), (5., 17.), (15., 3.)] {
                     frame.stroke(&Path::circle(Point::new(x, y), 2.), stroke);
                 }
+            }
+            Icon::Star => {
+                line(&[
+                    (10., 1.),
+                    (13., 7.),
+                    (19., 8.),
+                    (14.5, 12.5),
+                    (16., 19.),
+                    (10., 16.),
+                    (4., 19.),
+                    (5.5, 12.5),
+                    (1., 8.),
+                    (7., 7.),
+                    (10., 1.),
+                ]);
             }
             Icon::Tag => {
                 line(&[

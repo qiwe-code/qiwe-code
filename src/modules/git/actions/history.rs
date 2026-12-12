@@ -27,6 +27,7 @@ impl Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Tip,
+    Compare,
     Merge,
     Rebase,
     SwitchRebase,
@@ -56,7 +57,7 @@ impl Action {
     pub(crate) fn reads(self) -> bool {
         matches!(
             self,
-            Self::Tip | Self::Parents | Self::Children | Self::Snapshot
+            Self::Tip | Self::Compare | Self::Parents | Self::Children | Self::Snapshot
         )
     }
 }
@@ -134,6 +135,7 @@ impl Dialog {
 pub(crate) enum Output {
     Done,
     Navigate(Vec<String>),
+    Patch(String),
     Snapshot(Vec<String>),
 }
 

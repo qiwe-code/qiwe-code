@@ -1099,6 +1099,17 @@ async fn typescript_pack_uses_unsaved_siblings_for_diagnostics_and_references() 
                 && range.is_some_and(|range| range["start"]["line"] == line)
         })
     };
+    let opened = service
+        .request(&workspace, &app, &text, pos, Query::OpenTypeScript)
+        .await
+        .unwrap();
+    assert_eq!(opened, Value::Bool(true));
+    let again = service
+        .request(&workspace, &app, &text, pos, Query::OpenTypeScript)
+        .await
+        .unwrap();
+    assert!(again.is_null());
+    assert_eq!(service.clients.len(), 1);
     service
         .maintain(
             &workspace,

@@ -30,7 +30,7 @@ fn preview_displays_fenced_and_indented_code_in_both_themes() {
 }
 
 #[test]
-fn reading_column_centers_on_wide_panes_and_wraps_in_narrow_panes() {
+fn document_fills_wide_panes_and_wraps_in_narrow_panes() {
     let heading = "A heading with room to breathe";
     let paragraph = "A paragraph keeps its left margin and wraps with the document column.";
     let items: Vec<_> = markdown::parse(&format!(
@@ -62,7 +62,10 @@ fn reading_column_centers_on_wide_panes_and_wraps_in_narrow_panes() {
     let (wide, wide_code) = measure(1280.);
     let (narrow, narrow_code) = measure(320.);
 
-    assert!((600. ..750.).contains(&wide.width));
+    for (bounds, width) in [(wide, 1280.), (narrow, 320.)] {
+        assert!((bounds.x - 24.).abs() < 1.);
+        assert!((bounds.width - (width - 48.)).abs() < 1.);
+    }
     assert!((wide.center_x() - 640.).abs() < 1.);
     assert!(narrow.x > 0. && narrow.x + narrow.width < 320.);
     assert!(narrow.width < wide.width);

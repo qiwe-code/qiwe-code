@@ -374,3 +374,223 @@ async fn idle_git_watch_notifies_on_changes_and_skips_repeated_results() {
         .is_empty()
     );
 }
+
+#[test]
+fn commit_controls_group_files_and_restrict_selection_to_one_repository() {
+    use crate::app::commit::{Event as C, Panel};
+    let (mut app, roots) = folder_test_app(true);
+    let _ = app.update(Message::Commit(C::Expand(false)));
+    assert_visible_files(&app, &[], &["top0.rs", "top1.rs"]);
+    let _ = app.update(Message::Commit(C::Expand(true)));
+    assert_visible_files(&app, &["top0.rs", "top1.rs"], &[]);
+    let _ = app.update(Message::Commit(C::Toggle(roots[1].join("src/top1.rs"))));
+    let _ = app.update(Message::Commit(C::Toggle(roots[0].join("src/top0.rs"))));
+    assert_eq!(app.changes.commit.selected.len(), 1);
+    assert_eq!(app.commit_root(), Some(roots[1].clone()));
+    let _ = app.update(Message::Commit(C::Restore));
+    assert!(!app.changes.commit.pending);
+    let _ = app.update(Message::Commit(C::Directories));
+    let _ = app.update(Message::Commit(C::Repositories));
+    assert_visible_files(&app, &["repo/src/top0.rs"], &["top0.rs"]);
+    let _ = app.update(Message::Commit(C::Amend));
+    assert!(app.changes.commit.pending);
+    let _ = app.update(Message::Commit(C::Loaded(
+        app.generation,
+        roots[1].clone(),
+        true,
+        Ok(vec![("a".repeat(40), "summary".into())]),
+    )));
+    assert!(!app.changes.commit.pending);
+    assert_eq!(app.changes.commit.content.text().trim(), "summary");
+    for locale in [Language::English, Language::Russian, Language::Spanish] {
+        let (mut localized, _) = folder_test_app(false);
+        localized.i18n = Rc::new(I18n::new(locale));
+        localized.changes.commit.popup = Some((Panel::Settings, iced::Point::new(300., 400.)));
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (1440., 920.),
+            localized.view(),
+        );
+        assert_eq!(
+            ui.find(iced::widget::Id::new("working-changes-toolbar"))
+                .unwrap()
+                .bounds()
+                .height,
+            30.
+        );
+        drop(ui);
+        localized.workspace.preferences.file_panel_width =
+            crate::domain::workspace::Preferences::MIN_FILE_PANEL_WIDTH;
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (1440., 920.),
+            localized.view(),
+        );
+        let group = ui.find(iced::widget::Id::new(Panel::Group.id())).unwrap();
+        assert_eq!(group.visible_bounds().unwrap().height, 26.);
+        let count = ui.find("0").unwrap();
+        assert_eq!(count.visible_bounds().unwrap().width, count.bounds().width);
+
+        assert!(
+            ui.find(localized.i18n.text(crate::i18n::Key::CommitPush))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn commit_editor_dispatches_submit_only_with_command_enter() {
+    use crate::app::commit::{Event as C, INPUT};
+    use iced::keyboard::{self, Modifiers, key};
+    let (app, _) = folder_test_app(false);
+    for (modifiers, expected) in [
+        (Modifiers::COMMAND, Some(false)),
+        (Modifiers::COMMAND | Modifiers::SHIFT, Some(true)),
+        (Modifiers::NONE, None),
+    ] {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+        ui.click(iced::widget::Id::new(INPUT)).unwrap();
+        ui.simulate([iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key::Named::Enter),
+            modified_key: keyboard::Key::Named(key::Named::Enter),
+            physical_key: key::Physical::Code(key::Code::Enter),
+            location: keyboard::Location::Standard,
+            modifiers,
+            repeat: false,
+            text: None,
+        })]);
+        let submitted = ui.into_messages().find_map(|m| {
+            if let Message::Commit(C::Submit(push)) = m {
+                Some(push)
+            } else {
+                None
+            }
+        });
+        assert_eq!(submitted, expected);
+    }
+}
+
+#[test]
+fn commit_controls_open_anchored_menus_without_moving_tree_or_message() {
+    use crate::app::commit::{INPUT, Panel};
+    use iced::widget::Id;
+    let (mut app, roots) = folder_test_app(false);
+    app.changes
+        .commit
+        .selected
+        .insert(roots[0].join("src/top0.rs"));
+    for panel in [
+        Panel::Group,
+        Panel::Settings,
+        Panel::Rollback,
+        Panel::History,
+    ] {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+        let tree = ui.find(Id::new("project-files-browser")).unwrap().bounds();
+        let editor = ui.find(Id::new(INPUT)).unwrap().bounds();
+        let bounds = ui.find(Id::new(panel.id())).unwrap().bounds();
+        ui.click(Id::new(panel.id())).unwrap();
+        for msg in ui.into_messages() {
+            let _ = app.update(msg);
+        }
+        let (active, point) = app.changes.commit.popup.unwrap();
+        assert_eq!(active, panel);
+        assert_eq!(point.x, bounds.x);
+        assert!(point.y >= bounds.y + bounds.height);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+        assert_eq!(
+            ui.find(Id::new("project-files-browser")).unwrap().bounds(),
+            tree
+        );
+        assert_eq!(ui.find(Id::new(INPUT)).unwrap().bounds(), editor);
+        if panel == Panel::Settings {
+            assert!(
+                ui.find(Id::new("commit-author"))
+                    .unwrap()
+                    .visible_bounds()
+                    .is_some()
+            );
+        }
+        ui.click(Id::new("working-changes-toolbar")).unwrap();
+        for msg in ui.into_messages() {
+            let _ = app.update(msg);
+        }
+        assert!(app.changes.commit.popup.is_none());
+    }
+}
+
+#[test]
+fn git_activity_opens_once_per_conflict_and_tracks_the_selected_file() {
+    use crate::domain::changes::{FileChange, FileStatus, InProgress, OperationKind};
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let (mut app, roots) = folder_test_app(false);
+        app.i18n = Rc::new(I18n::new(language));
+        app.loaded = true;
+        let root = &roots[0];
+        let file = root.join("src/clash.rs");
+        let mut status = Worktree::new(
+            root,
+            [(
+                file.clone(),
+                FileChange {
+                    status: FileStatus::Conflict,
+                    original: None,
+                },
+            )]
+            .into(),
+        );
+        status.operations.insert(
+            root.clone(),
+            InProgress {
+                kind: OperationKind::Rebase,
+                step: Some((2, 3)),
+                head: "a".repeat(40),
+                blocked: true,
+            },
+        );
+        let load = |app: &mut App, value: Worktree| {
+            let _ = app.update_changes(Event::Loaded(
+                app.generation,
+                app.changes.request,
+                Ok(Arc::new(value)),
+            ));
+        };
+        load(&mut app, status.clone());
+        assert!(app.operations_visible());
+        let size = (1152., 720.);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        assert!(
+            ui.find(iced::widget::Id::new("git-activity"))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        let name = std::path::Path::new("src")
+            .join("clash.rs")
+            .display()
+            .to_string();
+        assert!(ui.find(name.as_str()).unwrap().visible_bounds().is_some());
+        drop(ui);
+        let _ = app.update(Message::DismissDialog);
+        load(&mut app, status.clone());
+        assert!(!app.operations_visible());
+        let _ = app.update_changes(Event::Operations(true));
+        let _ = app.update_changes(Event::Resume(root.clone(), false));
+        assert!(app.operations_visible());
+        let _ = app.update_changes(Event::Review(file.clone()));
+        assert!(!app.operations_visible());
+        assert_eq!(app.preview().path.as_ref(), Some(&file));
+        assert!(app.preview().working_comparison());
+        status.operations.clear();
+        load(&mut app, Worktree::default());
+        load(&mut app, status);
+        assert!(app.operations_visible());
+        load(&mut app, Worktree::default());
+        assert!(!app.operations_visible());
+    }
+}

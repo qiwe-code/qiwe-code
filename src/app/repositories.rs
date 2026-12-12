@@ -88,7 +88,10 @@ impl App {
         Task::batch([repositories, self.refresh_changes()])
     }
 
-    fn load_repository_with_scroll_reset(&mut self, reset_scroll: bool) -> Task<Message> {
+    pub(super) fn load_repository_with_scroll_reset(
+        &mut self,
+        reset_scroll: bool,
+    ) -> Task<Message> {
         let Some(path) = self.workspace.directory().cloned() else {
             return Task::none();
         };
@@ -105,10 +108,11 @@ impl App {
         self.repo_request += 1;
         let (generation, request) = (self.generation, self.repo_request);
         let branch = self.modules.git.branch.clone();
+        let options = self.modules.git.filter.options;
         let load = Task::perform(
             async move {
                 if git_enabled {
-                    repository::load_project(path, branch).await
+                    repository::load_project_with_options(options, path, branch).await
                 } else {
                     repository::load_project_remotes(path).await
                 }
@@ -124,7 +128,10 @@ impl App {
 
     pub(super) fn reset_history_scroll(&mut self) -> Task<Message> {
         self.modules.git.history_scroll_y = 0.;
-        operation::scroll_to("commit-history", operation::AbsoluteOffset { x: 0., y: 0. })
+        operation::scroll_to(
+            self.modules.git.widget_id("commit-history"),
+            operation::AbsoluteOffset { x: 0., y: 0. },
+        )
     }
 
     pub(super) fn load_more_history(&mut self) -> Task<Message> {
@@ -186,9 +193,29 @@ impl App {
         self.modules.git.changes_loading = true;
         self.modules.git.commit_request += 1;
         let (generation, request) = (self.generation, self.modules.git.commit_request);
-        Task::perform(repository::changed_files(root, commit), move |result| {
-            Message::ChangesLoaded(generation, request, result)
-        })
+        let files = &mut self.modules.git.files;
+        files.commit = Some(commit.clone());
+        files.selected = None;
+        files.email.clear();
+        files.branches.clear();
+        files.patch.clear();
+        let id = self.modules.git.log_id;
+        Task::batch([
+            Task::perform(
+                repository::commit_metadata(root.clone(), commit.id.clone()),
+                move |(email, branches)| {
+                    Message::Log(crate::modules::git::log::Action::Panel(
+                        id,
+                        crate::modules::git::log::Panel::Metadata(
+                            generation, request, email, branches,
+                        ),
+                    ))
+                },
+            ),
+            Task::perform(repository::changed_files(root, commit), move |result| {
+                Message::ChangesLoaded(generation, request, result)
+            }),
+        ])
     }
 
     pub(crate) fn active_repository(&self) -> Option<&Repository> {

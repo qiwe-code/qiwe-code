@@ -3,6 +3,7 @@
 use crate::ui::theme::iced;
 mod actions;
 mod color;
+mod comparison;
 mod completion;
 mod debugger;
 mod definition;
@@ -50,7 +51,12 @@ pub(crate) fn view<'a>(
 }
 
 pub(crate) fn comparison_view<'a>(app: &'a App, buffer: &'a Buffer) -> Element<'a, Message> {
-    source_view(app, buffer, app.animations_enabled(), false)
+    source_view(
+        app,
+        buffer,
+        app.animations_enabled(),
+        app.preview().independent_after.is_some(),
+    )
 }
 
 fn source_view<'a>(
@@ -95,7 +101,7 @@ fn source_view<'a>(
         .as_ref()
         .is_some_and(|request| request.card.is_some() && request.follows_caret(id));
     let dismiss_on_scroll = app.scroll_needs_popup_dismissal(id);
-    let sync_comparison = app.is_editable_comparison();
+    let sync_comparison = app.is_editable_comparison() && app.preview().independent_after.is_none();
     let editor = text_editor(&buffer.content)
         .id(format!("text-editor-{id}"))
         .on_action(move |action| Message::Editor(Event::Action(id, action)))
@@ -110,7 +116,7 @@ fn source_view<'a>(
             theme::CODE_WHEEL_SCROLL_SCALE
         })
         .horizontal_scroll(
-            |editor| editor.horizontal_scroll().0,
+            iced::advanced::graphics::text::Editor::horizontal_scroll,
             iced::advanced::graphics::text::Editor::scroll_horizontally_by_pixels,
         )
         .pixel_scroll(
@@ -221,6 +227,25 @@ fn source_view<'a>(
                 return Some(Binding::Custom(Message::Editor(
                     Event::DismissLanguageRecommendation(id),
                 )));
+            }
+            if app.is_editable_comparison()
+                && let Some(action) = app.comparison_shortcut(&key.key, key.modifiers)
+            {
+                return Some(Binding::Custom(action));
+            }
+            if key.key == iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowUp)
+                && !key.modifiers.is_empty()
+                && let Some(command) = Command::ALL.into_iter().find(|c| {
+                    !bindings.conflict(*c)
+                        && crate::ui::shortcuts::matches(
+                            &bindings.binding(*c),
+                            &key.key,
+                            key.physical_key,
+                            key.modifiers,
+                        )
+                })
+            {
+                return crate::app::shortcuts::command_message(command).map(Binding::Custom);
             }
             if let iced::keyboard::Key::Named(named) = &key.key {
                 use iced::keyboard::key::Named;
@@ -343,6 +368,25 @@ fn source_view<'a>(
         .style(theme::code_editor);
     let mut overlays =
         iced::widget::Stack::new().push(space().width(Length::Fill).height(Length::Fill));
+    let diff = app
+        .preview()
+        .document
+        .as_ref()
+        .and_then(|doc| doc.comparison.as_ref())
+        .filter(|c| {
+            app.is_editable_comparison()
+                && c.options.highlight != crate::ui::code::comparison::Highlight::Off
+        });
+    if let Some(diff) = diff {
+        overlays = overlays.push(
+            iced::widget::canvas(comparison::Changes {
+                content: &buffer.content,
+                diff,
+            })
+            .width(Length::Fill)
+            .height(Length::Fill),
+        );
+    }
     let search = app.file_search();
     if let Some(search) = search {
         overlays = overlays.push(
@@ -388,7 +432,7 @@ fn source_view<'a>(
             .height(Length::Fill),
         );
     let projection = inlays::LayoutMap::new(app, buffer, report.and_then(|r| r.hints.as_deref()));
-    let has_overlays = search.is_some() || deprecated.is_some() || link.is_some();
+    let has_overlays = diff.is_some() || search.is_some() || deprecated.is_some() || link.is_some();
     let mut editor = iced::widget::stack![
         inlays::wrap(editor, projection.clone()),
         inlays::wrap_overlays(overlays, projection.clone(), move |bounds| {
@@ -456,6 +500,8 @@ fn source_view<'a>(
     let size = app.workspace.preferences.code_size as f32;
     let mut body = row![];
     let marks = if app.module_enabled(crate::modules::ModuleId::Git)
+        && (!app.is_editable_comparison()
+            || app.preview().diff_options.highlight != crate::ui::code::comparison::Highlight::Off)
         && buffer.marks.after == buffer.document.text
     {
         buffer.marks.hunks.as_slice()

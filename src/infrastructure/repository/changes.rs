@@ -105,9 +105,10 @@ pub(crate) async fn working_status(directory: PathBuf) -> Result<Worktree, Failu
     let mut files = BTreeMap::new();
     let mut ignored = std::collections::BTreeSet::new();
     let mut roots = Vec::new();
+    let mut operations = BTreeMap::new();
     let mut failures = discovery.failures;
     for root in &discovery.roots {
-        let bytes = match git(
+        let status_read = git(
             root,
             &[
                 "status",
@@ -116,9 +117,12 @@ pub(crate) async fn working_status(directory: PathBuf) -> Result<Worktree, Failu
                 "--untracked-files=all",
                 "--ignored=matching",
             ],
-        )
-        .await
-        {
+        );
+        let (status_read, operation) = tokio::join!(status_read, super::operation::current(root));
+        if let Ok(Some(operation)) = operation {
+            operations.insert(root.clone(), operation);
+        }
+        let bytes = match status_read {
             Ok(bytes) => bytes,
             Err(error) => {
                 failures.push((root.clone(), error));
@@ -129,7 +133,13 @@ pub(crate) async fn working_status(directory: PathBuf) -> Result<Worktree, Failu
             root.strip_prefix(&discovery.scope)
                 .map_or_else(|_| directory.clone(), |path| directory.join(path)),
         );
-        for (path, mut change) in parse_status(&bytes, root) {
+        let entries = parse_status(&bytes, root);
+        if let Some(operation) = operations.get_mut(root) {
+            operation.blocked = entries
+                .values()
+                .any(|change| change.status == FileStatus::Conflict);
+        }
+        for (path, mut change) in entries {
             if discovery::owner(&discovery.roots, &path) != Some(root) {
                 continue;
             }
@@ -155,6 +165,7 @@ pub(crate) async fn working_status(directory: PathBuf) -> Result<Worktree, Failu
         return Err(failures.first().map_or(Failure::Read, |(_, error)| *error));
     }
     let mut status = Worktree::new(&directory, files);
+    status.operations = operations;
     status.ignored = ignored;
     status.roots = roots;
     status.failures = failures;

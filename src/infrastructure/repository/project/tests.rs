@@ -279,3 +279,26 @@ async fn pipeline_discovery_does_not_load_git_history_or_branches() {
     assert_eq!(repo.remote.as_ref().unwrap().project, "example/test");
     assert_eq!(repo.remotes, ["origin"]);
 }
+
+#[tokio::test]
+async fn selected_history_keeps_sibling_metadata_and_pages_only_the_selected_root() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(parent.path()).unwrap();
+    for name in ["backend", "front"] {
+        repository(&root.join(name), HISTORY_PAGE_SIZE + 2, 1_700_000_000, 1);
+    }
+    let front = root.join("front");
+    let key = BranchKey {
+        root: front.clone(),
+        reference: "refs/heads/main".into(),
+    };
+    let loaded = load_project(root.clone(), Some(key)).await.unwrap();
+    assert_eq!(loaded.get(&root.join("backend")).unwrap().head, "main");
+    assert_eq!(loaded.commits.len(), HISTORY_PAGE_SIZE);
+    let cursor = loaded.next_history.unwrap();
+    assert_eq!(cursor.sources.len(), 1);
+    let last = load_project_history(cursor).await.unwrap();
+    assert_eq!(last.commits.len(), 2);
+    assert!(last.commits.iter().all(|entry| entry.root == front));
+    assert!(last.next.is_none());
+}

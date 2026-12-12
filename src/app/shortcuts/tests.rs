@@ -400,3 +400,38 @@ fn zoom_is_global_even_when_a_text_widget_captures_the_key() {
     let _ = app.update_shortcuts(press(id, "0", key::Code::Digit0, Modifiers::COMMAND));
     assert_eq!(app.workspace.preferences.window_zoom, 100);
 }
+
+#[test]
+fn recent_and_navigation_keys_dispatch_on_physical_keys() {
+    use search_everywhere::Scope;
+    for (code, shift, scope) in [
+        (key::Code::KeyE, false, Scope::Recent),
+        (key::Code::KeyE, true, Scope::Locations(false)),
+        (key::Code::ArrowUp, false, Scope::Navigation(None)),
+        (
+            if cfg!(target_os = "macos") {
+                key::Code::KeyO
+            } else {
+                key::Code::KeyN
+            },
+            true,
+            Scope::Files,
+        ),
+    ] {
+        let modifiers = Modifiers::COMMAND
+            | if shift {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            };
+        let message = key_message(
+            &KeyboardKey::Character("у".into()),
+            key::Physical::Code(code),
+            modifiers,
+            &Default::default(),
+        );
+        assert!(
+            matches!(message,Some(Message::SearchEverywhere(search_everywhere::Event::Open(value))) if scope==value)
+        );
+    }
+}

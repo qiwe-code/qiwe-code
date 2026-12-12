@@ -43,6 +43,7 @@ pub(crate) struct HistorySource {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ProjectHistoryCursor {
+    pub options: super::HistoryOptions,
     pub sources: Vec<HistorySource>,
     pub lanes: Vec<CommitKey>,
 }
@@ -96,6 +97,7 @@ impl From<Repository> for RepositorySet {
             })
             .collect();
         let next_history = repo.next_history.take().map(|cursor| ProjectHistoryCursor {
+            options: cursor.options,
             lanes: cursor
                 .lanes
                 .iter()
@@ -123,6 +125,7 @@ impl From<Repository> for RepositorySet {
 pub(crate) fn assign_graph(
     commits: &mut [ScopedCommit],
     mut lanes: Vec<CommitKey>,
+    first_parent: bool,
 ) -> Vec<CommitKey> {
     for entry in commits {
         let previous = lanes.clone();
@@ -140,6 +143,7 @@ pub(crate) fn assign_graph(
             .commit
             .parents
             .iter()
+            .take(if first_parent { 1 } else { usize::MAX })
             .map(|id| CommitKey {
                 root: entry.root.clone(),
                 id: id.clone(),

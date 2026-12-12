@@ -1,5 +1,6 @@
 //! Execute explicit Git operations using validated references and bounded processes.
 
+pub(crate) mod commit;
 pub(crate) mod history;
 
 use crate::domain::git::{Error, Operation};
@@ -81,9 +82,9 @@ async fn name(root: &Path, value: &str) -> Result<(), Error> {
 }
 
 async fn clean(root: &Path) -> Result<(), Error> {
-    if !run(
+    if !run_bytes(
         root,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        &["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
     )
     .await?
     .is_empty()
@@ -142,8 +143,9 @@ pub(crate) async fn execute_checked(
             run(&root, &["fetch", "--all"]).await?;
         }
         Operation::Checkout(source) => {
-            reference(&root, &source).await?;
-            clean(&root).await?;
+            let (valid, status) = tokio::join!(reference(&root, &source), clean(&root));
+            valid?;
+            status?;
             if let Some(local) = source.strip_prefix("refs/heads/") {
                 run(&root, &["switch", "--no-overwrite-ignore", "--", local]).await?;
             } else if source.starts_with("refs/remotes/") {
@@ -327,3 +329,86 @@ pub(crate) async fn execute_checked(
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) async fn mine(
+    roots: Vec<PathBuf>,
+) -> std::collections::BTreeSet<crate::domain::repository::project::BranchKey> {
+    use crate::domain::repository::project::BranchKey;
+    let mut keys = std::collections::BTreeSet::new();
+    for root in roots {
+        let Ok(email) = run(&root, &["config", "--get", "user.email"]).await else {
+            continue;
+        };
+        let Ok(refs) = run(
+            &root,
+            &[
+                "for-each-ref",
+                "--format=%(refname)%00%(authoremail:trim)",
+                "refs/heads",
+                "refs/remotes",
+            ],
+        )
+        .await
+        else {
+            continue;
+        };
+        for line in refs.lines() {
+            if let Some((reference, author)) = line.split_once('\0')
+                && !author.is_empty()
+                && author.eq_ignore_ascii_case(email.trim())
+            {
+                keys.insert(BranchKey {
+                    root: root.clone(),
+                    reference: reference.to_owned(),
+                });
+            }
+        }
+    }
+    keys
+}
+
+/// Apply only the inverse of the selected file patch, leaving the index untouched.
+pub(crate) async fn revert_file(
+    root: PathBuf,
+    commit: crate::domain::repository::Commit,
+    path: String,
+) -> Result<(), Error> {
+    use std::io::Write;
+    let _guard = WRITE_LOCK.lock().await;
+    if history::unfinished(&root).await?.is_some() {
+        return Err(Error::Unfinished);
+    }
+    let patch = crate::infrastructure::repository::patch_bytes(&root, &commit, &path, true)
+        .await
+        .map_err(|_| Error::Stale)?;
+    let mut file = tempfile::NamedTempFile::new().map_err(|_| Error::Stale)?;
+    file.write_all(&patch).map_err(|_| Error::Stale)?;
+    let status = run(
+        &root,
+        &[
+            "--literal-pathspecs",
+            "status",
+            "--porcelain",
+            "--ignored",
+            "--untracked-files=all",
+            "--",
+            &path,
+        ],
+    )
+    .await?;
+    if !status.is_empty() {
+        return Err(Error::Stale);
+    }
+    run(
+        &root,
+        &[
+            "apply",
+            "--reverse",
+            "--whitespace=nowarn",
+            "--",
+            file.path().to_str().ok_or(Error::Stale)?,
+        ],
+    )
+    .await?;
+    Ok(())
+}

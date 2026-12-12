@@ -391,3 +391,155 @@ async fn deleting_a_branch_reports_its_linked_worktree_and_succeeds_after_switch
             .any(|line| line == "refs/heads/feature/linked")
     );
 }
+
+#[tokio::test]
+async fn checkout_rejects_nested_untracked_files() {
+    let dir = repository();
+    let root = dir.path();
+    command(root, &["branch", "other"]);
+    std::fs::create_dir_all(root.join("drafts/nested")).unwrap();
+    std::fs::write(root.join("drafts/nested/file"), "local").unwrap();
+    assert_eq!(
+        execute(
+            root.to_owned(),
+            Operation::Checkout("refs/heads/other".into())
+        )
+        .await,
+        Err(Error::Dirty)
+    );
+    assert_eq!(command(root, &["branch", "--show-current"]), "main");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn non_utf8_index_path_reports_dirty_worktree() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = repository();
+    // The macOS filesystem rejects this name, but Git can store it in the index.
+    let blob = command(dir.path(), &["hash-object", "-w", "--stdin"]);
+    let result = std::process::Command::new("git")
+        .args(["update-index", "--add", "--cacheinfo", "100644", &blob])
+        .arg(std::ffi::OsStr::from_bytes(b"local-\xff"))
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(result.success());
+    assert_eq!(clean(dir.path()).await, Err(Error::Dirty));
+}
+
+#[tokio::test]
+async fn commit_selection_preserves_other_staged_edits_and_checks_amend_target() {
+    use commit::*;
+    let dir = repository();
+    let root = dir.path();
+    let file = root.join("a[1].txt");
+    std::fs::write(&file, "new\n").unwrap();
+    std::fs::write(root.join("other"), "other").unwrap();
+    command(root, &["add", "other"]);
+    let mut draft = Draft {
+        message: "first\n\nbody".into(),
+        author: "Ada <ada@example.org>".into(),
+        check: true,
+        sign: true,
+        amend: None,
+    };
+    apply(root, std::slice::from_ref(&file), Some(draft.clone()))
+        .await
+        .unwrap();
+    assert_eq!(command(root, &["diff", "--cached", "--name-only"]), "other");
+    assert_eq!(command(root, &["log", "-1", "--format=%an"]), "Ada");
+    let history = history(root).await.unwrap();
+    assert!(history[0].1.contains("body\n\nSigned-off-by: Test"));
+    draft.amend = Some(history[1].0.clone());
+    assert_eq!(
+        apply(root, &[], Some(draft.clone())).await,
+        Err(Problem::Changed)
+    );
+    draft.amend = Some(history[0].0.clone());
+    draft.message = "revised".into();
+    apply(root, &[], Some(draft)).await.unwrap();
+    assert_eq!(command(root, &["rev-list", "--count", "HEAD"]), "2");
+    assert_eq!(command(root, &["diff", "--cached", "--name-only"]), "other");
+    assert_eq!(command(root, &["log", "-1", "--format=%s"]), "revised");
+}
+
+#[tokio::test]
+async fn commit_rollback_and_failed_checks_preserve_unselected_and_untracked_files() {
+    use commit::*;
+    let dir = repository();
+    let root = dir.path();
+    let path = root.join("tracked");
+    let new = root.join("new");
+    std::fs::write(&path, "before").unwrap();
+    command(root, &["add", "tracked"]);
+    command(root, &["commit", "-m", "tracked"]);
+    std::fs::write(&path, "after").unwrap();
+    command(root, &["add", "tracked"]);
+    std::fs::write(&new, "bad  \n").unwrap();
+    let draft = Draft {
+        message: "check".into(),
+        author: String::new(),
+        check: true,
+        sign: false,
+        amend: None,
+    };
+    assert_eq!(
+        apply(root, std::slice::from_ref(&new), Some(draft)).await,
+        Err(Problem::Whitespace)
+    );
+    assert_eq!(
+        command(root, &["status", "--porcelain"]),
+        "M  tracked\n?? new"
+    );
+    assert_eq!(
+        apply(root, &[new.clone(), path.clone()], None).await,
+        Err(Problem::Unsafe)
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "after");
+    apply(root, std::slice::from_ref(&path), None)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "before");
+    assert_eq!(command(root, &["status", "--porcelain"]), "?? new");
+}
+
+#[tokio::test]
+async fn selected_file_revert_preserves_other_files_and_refuses_local_edits() {
+    let dir = repository();
+    let root = dir.path();
+    let path = "[one].txt";
+    for value in ["first", "second"] {
+        for name in [path, "o.txt"] {
+            std::fs::write(root.join(name), value).unwrap();
+        }
+        command(root, &["add", "."]);
+        command(root, &["commit", "-m", value]);
+    }
+    let id = command(root, &["rev-parse", "HEAD"]);
+    command(root, &["branch", "topic"]);
+    command(root, &["commit", "--allow-empty", "-m", "later"]);
+    let (email, branches) =
+        crate::infrastructure::repository::commit_metadata(root.into(), id.clone()).await;
+    assert_eq!(email, "test@example.invalid");
+    assert_eq!(branches, "HEAD, main, topic");
+    let rows = crate::infrastructure::repository::file_history(root.into(), path.into(), id, false)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    let commit = rows[0].commit.clone();
+    std::fs::write(root.join(path), "local").unwrap();
+    assert!(
+        revert_file(root.into(), commit.clone(), path.into())
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), "local");
+    std::fs::write(root.join(path), "second").unwrap();
+    revert_file(root.into(), commit, path.into()).await.unwrap();
+    assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), "first");
+    assert_eq!(
+        std::fs::read_to_string(root.join("o.txt")).unwrap(),
+        "second"
+    );
+    assert!(command(root, &["diff", "--cached"]).is_empty());
+}

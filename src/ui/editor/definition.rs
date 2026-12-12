@@ -152,7 +152,7 @@ pub(super) fn source_anchor(app: &App, position: text_editor::Position) -> Optio
                 })?;
                 let row = (0..preview.folding.side_len(comparison))
                     .find(|row| matches!(preview.folding.side_row(*row), SideRow::Line(index) if index == pair))?;
-                (row, preview.diff_scroll_y, 26.)
+                (row, preview.side_offset(side).1, 26.)
             } else {
                 let index = comparison.cell(side, line)?.index;
                 let row = (0..preview.folding.len(document))

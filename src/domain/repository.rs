@@ -109,6 +109,8 @@ pub(crate) struct Commit {
     pub parents: Vec<String>,
     pub subject: String,
     pub author: String,
+    pub signature: String,
+    pub committed: String,
     pub is_current_author: bool,
     pub date: String,
     pub timestamp: i64,
@@ -160,8 +162,17 @@ pub(crate) fn assign_graph(commits: &mut [Commit], mut lanes: Vec<String>) -> Ve
     lanes
 }
 
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct HistoryOptions {
+    pub topological: bool,
+    pub first_parent: bool,
+    pub no_merges: bool,
+    pub signature: bool,
+    pub all: bool,
+}
 #[derive(Debug, Clone)]
 pub(crate) struct HistoryCursor {
+    pub options: HistoryOptions,
     pub revisions: Vec<String>,
     pub offset: usize,
     pub lanes: Vec<String>,

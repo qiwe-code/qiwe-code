@@ -3848,20 +3848,34 @@ async fn declaration_jumps_align_at_the_top_and_history_restores_the_previous_vi
         .restore_top_line(19, |editor| editor.buffer().scroll().line);
     assert_eq!(layout_top(&app), 19);
     let start = app.current_location().unwrap().position;
-    for (path, row) in [(&source, 47), (&target, 96), (&source, 0)] {
+    let initial_cut = app
+        .editor_buffer()
+        .unwrap()
+        .content
+        .with_editor(|editor| editor.buffer().scroll().vertical);
+    for (path, row, expected_top) in [
+        (&source, 31, 19),
+        (&source, 90, 90),
+        (&target, 96, 96),
+        (&source, 0, 0),
+    ] {
         let position = Position {
             line: row,
             character: 13,
         };
         let task = app.jump_to_definition(declaration(path, position));
         finish_reads(&mut app, task).await;
-        assert_eq!(layout_top(&app), row as usize);
+        assert_eq!(layout_top(&app), expected_top);
         let cut = app
             .editor_buffer()
             .unwrap()
             .content
             .with_editor(|editor| editor.buffer().scroll().vertical);
-        assert!(cut.abs() < 1., "Declaration clipped by {cut} pixels");
+        if expected_top == 19 {
+            assert_eq!(cut, initial_cut);
+        } else {
+            assert!(cut.abs() < 1., "Declaration clipped by {cut} pixels");
+        }
         assert_eq!(app.current_location().unwrap().position, position);
         let back = app.navigate_history(false);
         finish_reads(&mut app, back).await;
@@ -3869,14 +3883,15 @@ async fn declaration_jumps_align_at_the_top_and_history_restores_the_previous_vi
         assert_eq!(app.current_location().unwrap().position, start);
         let forward = app.navigate_history(true);
         finish_reads(&mut app, forward).await;
-        assert_eq!(layout_top(&app), row as usize);
+        assert_eq!(layout_top(&app), expected_top);
         let back = app.navigate_history(false);
         finish_reads(&mut app, back).await;
         assert_eq!(layout_top(&app), 19);
     }
     let reopen = app.jump_to_definition(declaration(&source, start));
     finish_reads(&mut app, reopen).await;
-    assert_eq!(layout_top(&app), start.line as usize);
+    assert_eq!(layout_top(&app), 19);
+    assert_eq!(app.current_location().unwrap().position, start);
 
     let last = Position {
         line: 179,

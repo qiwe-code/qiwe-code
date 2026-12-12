@@ -1,13 +1,21 @@
 //! Merge bounded history streams while preserving each repository's topology.
 
-use super::{Failure, HISTORY_PAGE_SIZE, discovery, load, load_history, load_reference};
+use super::{Failure, HISTORY_PAGE_SIZE, discovery, load_history, load_metadata, populate_history};
 use crate::domain::repository::project::{
     BranchKey, HistorySource, ProjectHistoryCursor, ProjectHistoryPage, RepositorySet,
     ScopedCommit, assign_graph,
 };
 use std::path::PathBuf;
 
-pub(crate) async fn load_project(
+#[cfg(test)]
+async fn load_project(
+    directory: PathBuf,
+    selection: Option<BranchKey>,
+) -> Result<RepositorySet, Failure> {
+    load_project_with_options(Default::default(), directory, selection).await
+}
+pub(crate) async fn load_project_with_options(
+    options: super::HistoryOptions,
     directory: PathBuf,
     selection: Option<BranchKey>,
 ) -> Result<RepositorySet, Failure> {
@@ -16,52 +24,52 @@ pub(crate) async fn load_project(
     let multiple = discovery.roots.len() > 1;
     let mut repositories = Vec::new();
     for root in discovery.roots {
-        let reference = selection
-            .as_ref()
-            .filter(|key| key.root == root)
-            .map(|key| key.reference.clone());
-        let mut loaded = if multiple && reference.is_none() {
-            load_reference(root.clone(), None, true).await
-        } else {
-            load(root.clone(), reference.clone()).await
-        };
-        if reference.is_some() && loaded.as_ref().is_err_and(|error| *error == Failure::Read) {
-            loaded = load_reference(root.clone(), None, multiple).await;
-        }
-        match loaded {
+        match load_metadata(root.clone()).await {
             Ok(repo) => repositories.push(repo),
             Err(error) => failures.push((root, error)),
         }
+    }
+    // Resolve the filter first. A missing branch must restore the complete project history.
+    let mut selected = None;
+    if let Some(key) = selection
+        && let Some(repo) = repositories.iter_mut().find(|repo| repo.root == key.root)
+        && repo
+            .branches
+            .iter()
+            .any(|branch| branch.reference == key.reference)
+    {
+        populate_history(repo, Some(&key.reference), false, options).await?;
+        selected = Some(key);
+    }
+    if selected.is_none() {
+        let mut loaded = Vec::with_capacity(repositories.len());
+        for mut repo in repositories {
+            match populate_history(&mut repo, None, multiple, options).await {
+                Ok(()) => loaded.push(repo),
+                Err(error) => failures.push((repo.root, error)),
+            }
+        }
+        repositories = loaded;
     }
     let Some(first) = repositories.first() else {
         return Err(failures
             .first()
             .map_or(Failure::NotRepository, |(_, error)| *error));
     };
-    let selected = selection.as_ref().filter(|key| {
-        repositories.iter().any(|repo| {
-            repo.root == key.root
-                && repo
-                    .branches
-                    .iter()
-                    .any(|branch| branch.reference == key.reference)
-        })
-    });
-    let active_root = selected.map_or_else(|| first.root.clone(), |key| key.root.clone());
+    let active_root = selected
+        .as_ref()
+        .map_or_else(|| first.root.clone(), |key| key.root.clone());
     let sources = repositories
         .iter_mut()
-        .filter(|repo| selected.is_none_or(|key| repo.root == key.root))
+        .filter(|repo| selected.as_ref().is_none_or(|key| repo.root == key.root))
         .map(|repo| HistorySource {
             root: repo.root.clone(),
             buffered: std::mem::take(&mut repo.commits).into(),
             next: repo.next_history.take(),
         })
         .collect();
-    for repo in &mut repositories {
-        repo.commits.clear();
-        repo.next_history = None;
-    }
     let history = load_project_history(ProjectHistoryCursor {
+        options,
         sources,
         lanes: Vec::new(),
     })
@@ -108,7 +116,9 @@ pub(crate) async fn load_project_history(
             commit: source.buffered.pop_front().unwrap(),
         });
     }
-    cursor.lanes = assign_graph(&mut commits, cursor.lanes);
+    if !cursor.options.no_merges {
+        cursor.lanes = assign_graph(&mut commits, cursor.lanes, cursor.options.first_parent);
+    }
     let more = cursor
         .sources
         .iter()

@@ -1882,7 +1882,10 @@ fn horizontally_scrolls_a_long_json_line_with_a_trackpad_and_shift_wheel() {
             keyboard::Modifiers::empty(),
         )),
     ]);
-    assert!(position().0 > 37.5);
+    ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+        iced::time::Instant::now() + Duration::from_millis(110),
+    ))]);
+    assert!((position().0 - 37.5 - editor_wheel_step(&app)).abs() < 0.01);
     assert_eq!(editor_scroll_y(&app), 0.);
     assert_eq!(buffer.content.cursor(), cursor);
 
@@ -2114,6 +2117,74 @@ fn scroll_stops_at_the_bottom_while_showing_the_first_line_and_clamps_on_resize(
     resize(&mut editor, 60.);
     assert_eq!(editor.buffer().scroll().vertical, 0.);
     assert!(!editor.can_scroll_vertically(4.));
+}
+
+#[test]
+fn a_vertical_gesture_cannot_accumulate_horizontal_drift() {
+    use iced::mouse::ScrollDelta::Pixels;
+    let mut app = app();
+    let id = app.preview().id;
+    let source = format!("{}\n", "source ".repeat(70)).repeat(180);
+    let _ = app.finish_preview(id, Ok(Document::plain(source)));
+    let mut ui = scroll_at_editor(&app, app.view());
+    let content = &app.editor_buffer().unwrap().content;
+    let offset = || content.with_editor(|editor| editor.horizontal_scroll().0);
+    let cursor = content.cursor();
+    for _ in 0..20 {
+        ui.simulate([
+            wheel(Pixels { x: -2., y: -8. }),
+            wheel(Pixels { x: -1., y: 0. }),
+        ]);
+    }
+    assert_eq!(offset(), 0.);
+    assert!((editor_scroll_y(&app) - 160.).abs() < 0.01);
+    ui.simulate([
+        wheel(Pixels { x: 0., y: -1. }),
+        wheel(Pixels { x: -2., y: -0.5 }),
+    ]);
+    assert_eq!(offset(), 0.);
+    ui.simulate([
+        wheel(Pixels { x: -4., y: -1. }),
+        wheel(Pixels { x: -0.5, y: 0. }),
+    ]);
+    assert_eq!(offset(), 6.5);
+    assert!((editor_scroll_y(&app) - 161.).abs() < 0.01);
+    ui.simulate([wheel(Pixels { x: -1., y: -10. })]);
+    assert_eq!(offset(), 6.5);
+    assert!((editor_scroll_y(&app) - 171.).abs() < 0.01);
+    assert_eq!(content.cursor(), cursor);
+}
+
+#[test]
+fn horizontal_wheel_uses_vertical_distance_and_easing() {
+    use iced::{mouse::ScrollDelta::Lines, time::Instant, window};
+    for animated in [true, false] {
+        let mut app = app();
+        let id = app.preview().id;
+        let _ = app.finish_preview(id, Ok(Document::plain("word ".repeat(160))));
+        let content = &app.editor_buffer().unwrap().content;
+        let view = crate::ui::editor::view(&app, app.editor_buffer().unwrap(), animated);
+        let mut ui = scroll_at_editor(&app, view);
+        let offset = || content.with_editor(|editor| editor.horizontal_scroll().0);
+        let step = editor_wheel_step(&app);
+        ui.simulate([wheel(Lines { x: -1., y: 0. })]);
+        if animated {
+            assert_eq!(offset(), 0.);
+            let start = Instant::now();
+            let frame = |ms| {
+                iced::Event::Window(window::Event::RedrawRequested(
+                    start + Duration::from_millis(ms),
+                ))
+            };
+            ui.simulate([frame(20)]);
+            let early = offset();
+            ui.simulate([frame(40)]);
+            assert!(early > 0. && offset() > early && offset() - early < early);
+            ui.simulate([frame(110)]);
+        }
+        assert!((offset() - step).abs() < 0.01);
+        assert_eq!(editor_scroll_y(&app), 0.);
+    }
 }
 
 #[test]
@@ -4774,5 +4845,48 @@ async fn hinted_typescript_scroll_frames() {
                 values[values.len() * 95 / 100],
             );
         }
+    }
+}
+
+#[test]
+fn definition_shortcut_prioritizes_navigation_over_hover_and_diagnostics() {
+    let mut app = app();
+    let _ = app.open_file("project/input.ts".into());
+    let id = app.preview().id;
+    let _ = app.finish_preview(id, Ok(Document::plain("greet();".into())));
+    let _ = app.update(Message::Editor(Event::PointAtDefinition(
+        id,
+        Some(definition::Symbol {
+            line: 0,
+            bytes: 0..5,
+        }),
+    )));
+    assert!(app.editor.definition_hover.is_some());
+    let _ = app.update(Message::Editor(Event::Definition));
+    assert!(app.editor.definition_hover.is_none());
+    assert!(app.editor.location_search.is_some());
+    let _ = app.refresh_diagnostics();
+    assert!(!app.editor.diagnostics_busy);
+    let _ = app.update(Message::Editor(Event::DismissDefinitions));
+    let _ = app.refresh_diagnostics();
+    assert!(app.editor.diagnostics_busy);
+}
+
+#[test]
+fn typescript_startup_only_runs_for_supported_active_editors() {
+    let mut app = app();
+    let scheduled = |app: &App| {
+        iced_test::runtime::task::into_stream(app.prepare_typescript_navigation()).is_some()
+    };
+    assert!(!scheduled(&app));
+    for ext in ["ts", "tsx", "js", "jsx"] {
+        let _ = app.open_file(format!("project/code.{ext}").into());
+        let id = app.preview().id;
+        assert!(!scheduled(&app));
+        let _ = app.finish_preview(id, Ok(Document::plain("greet();".into())));
+        assert!(scheduled(&app));
+        app.editor.packs_loading = true;
+        assert!(!scheduled(&app));
+        app.editor.packs_loading = false;
     }
 }

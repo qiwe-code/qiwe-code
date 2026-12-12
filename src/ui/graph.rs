@@ -20,14 +20,18 @@ pub(crate) fn width(row: &GraphRow, trailing: f32) -> f32 {
     lane_x(rightmost) + trailing
 }
 
-pub(crate) fn view<'a, Message: 'a>(row: &'a GraphRow, width: f32) -> Element<'a, Message> {
-    canvas::Canvas::new(Graph(row))
+pub(crate) fn view<'a, Message: 'a>(
+    row: &'a GraphRow,
+    width: f32,
+    short: bool,
+) -> Element<'a, Message> {
+    canvas::Canvas::new(Graph(row, short))
         .width(width)
-        .height(30)
+        .height(theme::COMMIT_ROW_HEIGHT)
         .into()
 }
 
-struct Graph<'a>(&'a GraphRow);
+struct Graph<'a>(&'a GraphRow, bool);
 impl<Message> canvas::Program<Message, Theme> for Graph<'_> {
     type State = ();
     fn draw(
@@ -39,6 +43,7 @@ impl<Message> canvas::Program<Message, Theme> for Graph<'_> {
         _: mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
+        let middle = bounds.height / 2.;
         let colors = [
             theme::BLUE.resolve(theme),
             theme::GREEN.resolve(theme),
@@ -47,23 +52,32 @@ impl<Message> canvas::Program<Message, Theme> for Graph<'_> {
             theme::PINK.resolve(theme),
         ];
         for &(from, to) in &self.0.incoming {
+            if self.1 && to != self.0.lane {
+                continue;
+            }
             frame.stroke(
-                &Path::line(Point::new(lane_x(from), 0.), Point::new(lane_x(to), 15.)),
+                &Path::line(Point::new(lane_x(from), 0.), Point::new(lane_x(to), middle)),
                 Stroke::default()
                     .with_width(1.4)
                     .with_color(colors[from % colors.len()]),
             );
         }
         for &(from, to) in &self.0.outgoing {
+            if self.1 && from != self.0.lane {
+                continue;
+            }
             frame.stroke(
-                &Path::line(Point::new(lane_x(from), 15.), Point::new(lane_x(to), 30.)),
+                &Path::line(
+                    Point::new(lane_x(from), middle),
+                    Point::new(lane_x(to), bounds.height),
+                ),
                 Stroke::default()
                     .with_width(1.4)
                     .with_color(colors[to % colors.len()]),
             );
         }
         frame.fill(
-            &Path::circle(Point::new(lane_x(self.0.lane), 15.), 3.7),
+            &Path::circle(Point::new(lane_x(self.0.lane), middle), 3.7),
             colors[self.0.lane % colors.len()],
         );
         vec![frame.into_geometry()]

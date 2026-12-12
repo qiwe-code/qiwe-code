@@ -62,14 +62,19 @@ impl App {
             auth, editor, explain, git_actions, line_navigation, project_add, search_everywhere,
             shortcuts, spaces, text_search, updates,
         };
-        use modules::{deployment, docker, git};
+        use modules::{deployment, docker};
 
         match message {
             Message::Confirmation(crate::domain::confirmation::Choice::Accept(_, action)) => {
                 self.is_dialog_dismissal(action)
             }
+            Message::Log(crate::modules::git::log::Action::CancelRevert) => {
+                self.logs.revert.is_some()
+            }
             Message::DismissDialog => {
-                self.files.operations.draft.is_some()
+                self.operations_visible()
+                    || self.logs.revert.is_some()
+                    || self.files.operations.draft.is_some()
                     || self.files.nestjs.draft.is_some()
                     || self.editor.pending.is_some()
                     || self.text_search.project.is_some()
@@ -137,10 +142,8 @@ impl App {
             Message::Editor(editor::Event::Menu(editor::menu::Event::RenameCancel)) => {
                 self.editor.rename.is_some() || self.editor.renames.preview.is_some()
             }
-            Message::Git(git_actions::Message::Close)
-            | Message::Module(Event::Git(git::Event::Git(git_actions::Message::Close))) => {
-                self.modules.git.git_actions.has_dialog()
-            }
+            // The module forwards Git events through update. Animate only the inner message.
+            Message::Git(git_actions::Message::Close) => self.modules.git.git_actions.has_dialog(),
             Message::Module(Event::Docker(
                 docker::Event::Dismiss | docker::Event::Registry(docker::registry::Event::Cancel),
             )) => self.modules.docker.has_dialog(),

@@ -303,3 +303,84 @@ async fn object_reads_reject_arbitrary_revision_arguments() {
         Failure::Read
     );
 }
+
+#[tokio::test]
+async fn file_history_follows_renames_filters_paths_and_reads_committed_patches() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    command(root, &["init", "-b", "main"]);
+    command(root, &["config", "user.name", "Example"]);
+    command(root, &["config", "user.email", "example@example.org"]);
+    std::fs::write(root.join("old.txt"), "first\n").unwrap();
+    command(root, &["add", "."]);
+    command(root, &["commit", "-m", "Create"]);
+    command(root, &["mv", "old.txt", "[file].txt"]);
+    command(root, &["commit", "-m", "Rename"]);
+    command(root, &["branch", "before"]);
+    std::fs::write(root.join("[file].txt"), "second\n").unwrap();
+    command(root, &["commit", "-am", "Edit"]);
+    std::fs::write(root.join("f.txt"), "other\n").unwrap();
+    command(root, &["add", "."]);
+    command(root, &["commit", "-m", "Unrelated"]);
+    let rows = file_history(root.into(), "[file].txt".into(), "HEAD".into(), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.commit.subject.as_str())
+            .collect::<Vec<_>>(),
+        ["Edit", "Rename", "Create"]
+    );
+    assert_eq!(rows[2].path, "old.txt");
+    let patch = file_patch(root.into(), rows[0].clone()).await.unwrap();
+    assert!(patch.contains("-first\n+second"));
+    let earlier = file_history(
+        root.into(),
+        "[file].txt".into(),
+        "refs/heads/before".into(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(earlier.len(), 2);
+    assert_eq!(earlier[0].signature, "N");
+}
+
+#[tokio::test]
+async fn log_options_follow_first_parent_and_preserve_actual_merge_parents() {
+    let dir = long_repository(2);
+    let root = dir.path();
+    command(root, &["config", "user.name", "Other"]);
+    command(root, &["config", "user.email", "other@example.invalid"]);
+    command(root, &["switch", "-c", "topic"]);
+    std::fs::write(root.join("a"), "one").unwrap();
+    command(root, &["add", "a"]);
+    command(root, &["commit", "-m", "topic"]);
+    command(root, &["switch", "main"]);
+    let branch = crate::domain::repository::project::BranchKey {
+        root: root.into(),
+        reference: "refs/heads/topic".into(),
+    };
+    let ids = highlight_ids(vec![root.into()], Some(branch), true).await;
+    assert!(ids[root].contains(&command(root, &["rev-parse", "topic"])));
+    command(root, &["merge", "--no-ff", "topic", "-m", "merge"]);
+    let mut opts = HistoryOptions {
+        first_parent: true,
+        topological: true,
+        signature: true,
+        ..Default::default()
+    };
+    let repo = load_project_with_options(opts, root.into(), None)
+        .await
+        .unwrap();
+    assert_eq!(repo.commits.len(), 3);
+    assert_eq!(repo.commits[0].commit.parents.len(), 2);
+    assert_eq!(repo.commits[0].commit.signature, "N");
+    opts.no_merges = true;
+    let repo = load_project_with_options(opts, root.into(), None)
+        .await
+        .unwrap();
+    assert_eq!(repo.commits.len(), 2);
+    let authors = project_authors(vec![root.into()]).await;
+    assert!(authors.contains("Test Author") && authors.contains("Other"));
+}

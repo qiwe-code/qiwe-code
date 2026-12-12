@@ -10,6 +10,7 @@ pub(crate) mod dependencies;
 pub(crate) mod embedded;
 pub(crate) mod hover;
 pub(crate) mod inlays;
+pub(crate) mod outline;
 pub(crate) mod pack;
 pub(crate) mod semantic;
 pub(crate) mod symbols;

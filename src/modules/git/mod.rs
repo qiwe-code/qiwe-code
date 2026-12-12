@@ -12,6 +12,8 @@ use iced::widget::pane_grid;
 use selection as branch_selection;
 use std::collections::BTreeSet;
 pub(crate) mod actions;
+pub(crate) mod filter;
+pub(crate) mod log;
 pub(crate) mod selection;
 pub(crate) mod transport;
 
@@ -27,11 +29,13 @@ pub(crate) fn git_panes() -> pane_grid::State<GitPanel> {
     let (_, left) = panes
         .split(pane_grid::Axis::Vertical, branches, GitPanel::Commits)
         .unwrap();
-    panes.resize(left, 0.22);
+    panes.resize(left, 0.18);
     panes
 }
 
 pub(crate) struct State {
+    pub pane: selection::Pane,
+    pub log_id: u64,
     pub git_panes: pane_grid::State<GitPanel>,
     pub history_loading: bool,
     pub history_error: Option<Failure>,
@@ -41,8 +45,10 @@ pub(crate) struct State {
     pub branch_selection: branch_selection::State,
     pub branch_attention: Option<u64>,
     pub branch_attention_request: u64,
+    pub filter: filter::State,
     pub query: String,
     pub selected_commit: Option<CommitKey>,
+    pub files: log::Files,
     pub changed_files: Vec<ChangedFile>,
     pub collapsed_commit_folders: BTreeSet<String>,
     pub expanded_branch_folders: BTreeSet<String>,
@@ -55,6 +61,8 @@ pub(crate) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            pane: Default::default(),
+            log_id: 0,
             git_panes: git_panes(),
             history_loading: false,
             history_error: None,
@@ -64,8 +72,10 @@ impl Default for State {
             branch_selection: branch_selection::State::default(),
             branch_attention: None,
             branch_attention_request: 0,
+            filter: Default::default(),
             query: String::new(),
             selected_commit: None,
+            files: Default::default(),
             changed_files: Vec::new(),
             collapsed_commit_folders: BTreeSet::new(),
             expanded_branch_folders: BTreeSet::from(["false".to_owned()]),
@@ -79,4 +89,17 @@ impl Default for State {
 }
 
 mod view;
-pub(crate) use view::{Event, View, activity, overlay, view};
+impl State {
+    pub(crate) fn filtering(&self) -> bool {
+        !self.query.is_empty() || self.filter.user.is_some() || self.filter.date.is_some()
+    }
+    pub(crate) fn widget_id(&self, name: &'static str) -> iced::widget::Id {
+        if self.log_id == 0 {
+            iced::widget::Id::new(name)
+        } else {
+            iced::widget::Id::from(format!("{name}-{}", self.log_id))
+        }
+    }
+}
+
+pub(crate) use view::{Event, View, activity, log_tabs, overlay, patch_view, tools, view};

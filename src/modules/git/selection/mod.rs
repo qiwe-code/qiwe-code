@@ -30,6 +30,17 @@ pub(crate) enum Event {
     Toggle(Target),
     Menu(Target, Point),
     Clear,
+    Tip(BranchKey),
+    CollapsePane,
+    Search(String),
+    Expand(bool),
+    Group,
+    Favorite(BranchKey),
+    Settings(Option<Point>),
+    Navigate(bool),
+    Tags,
+    Mine,
+    Authors(u64, u64, BTreeSet<BranchKey>),
 }
 
 impl Target {
@@ -80,5 +91,98 @@ impl State {
                 })
             })
         });
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Pane {
+    pub hidden_ratio: Option<f32>,
+    pub search: String,
+    pub folded_results: BTreeSet<String>,
+    pub flat: bool,
+    pub hide_tags: bool,
+    pub navigate: bool,
+    pub settings: Option<Point>,
+    pub favorites: BTreeSet<BranchKey>,
+    pub focused: Option<BranchKey>,
+    pub mine: Option<BTreeSet<BranchKey>>,
+    pub request: u64,
+}
+
+impl Pane {
+    pub(crate) fn filtering(&self) -> bool {
+        !self.search.trim().is_empty() || self.mine.is_some()
+    }
+}
+
+impl super::State {
+    pub(crate) fn folder_toggles(&mut self) -> &mut BTreeSet<String> {
+        if self.pane.filtering() {
+            &mut self.pane.folded_results
+        } else {
+            &mut self.expanded_branch_folders
+        }
+    }
+    pub(crate) fn toggle_branches(&mut self) {
+        use super::GitPanel;
+        use iced::widget::pane_grid::{Axis, Edge, Node};
+        let grid = &mut self.git_panes;
+        if let Some(ratio) = self.pane.hidden_ratio {
+            let commits = grid
+                .iter()
+                .find_map(|(id, p)| matches!(p, GitPanel::Commits).then_some(*id));
+            if let Some((pane, _)) =
+                commits.and_then(|id| grid.split(Axis::Vertical, id, GitPanel::Branches))
+            {
+                grid.move_to_edge(pane, Edge::Left);
+                if let Node::Split { id, .. } = grid.layout() {
+                    grid.resize(*id, ratio);
+                }
+                self.pane.hidden_ratio = None;
+            }
+        } else {
+            let branch = grid
+                .iter()
+                .find_map(|(id, p)| matches!(p, GitPanel::Branches).then_some(*id));
+            if let (Some(id), Node::Split { ratio, .. }) = (branch, grid.layout()) {
+                self.pane.hidden_ratio = Some(*ratio);
+                grid.close(id);
+            }
+        }
+    }
+
+    pub(crate) fn expand_branches(&mut self, repos: &RepositorySet, expand: bool) {
+        let filtering = self.pane.filtering();
+        let groups = self.folder_toggles();
+        groups.clear();
+        if filtering == expand {
+            return;
+        }
+        for repo in &repos.repositories {
+            let multiple = repos.repositories.len() > 1;
+            if multiple {
+                groups.insert(format!("repo:{}", repo.root.display()));
+            }
+            for branch in &repo.branches {
+                let kind = match branch.kind {
+                    ReferenceKind::Local => "false",
+                    ReferenceKind::Remote => "true",
+                    ReferenceKind::Tag => "tags",
+                };
+                let mut group = if multiple {
+                    format!("{}:{kind}", repo.root.display())
+                } else {
+                    kind.to_owned()
+                };
+                groups.insert(group.clone());
+                if let Some((path, _)) = branch.name.rsplit_once('/') {
+                    for folder in path.split('/') {
+                        group.push('/');
+                        group.push_str(folder);
+                        groups.insert(group.clone());
+                    }
+                }
+            }
+        }
     }
 }

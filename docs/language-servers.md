@@ -526,12 +526,19 @@ current document and project templates. Supported templates are `.env.example`, 
 
 Code assistance applies to local editable files. Remote deployment previews and historical
 comparisons do not start language servers. Server capabilities determine available suggestions and
-definitions. The diagnostics timer runs for supported active documents and when closed documents
-need cleanup. QIWE retries failed diagnostics after 30 seconds. Successful program detection
-restores the normal 800-millisecond interval. Missing servers currently produce no suggestions. On
-Windows, QIWE resolves supported npm packages to their JavaScript entry points. It runs those entry
-points through `node.exe` without executing command wrappers. Node must exist beside the wrapper or
-in the discovery search paths.
+definitions.
+
+When you open a local TypeScript or JavaScript file, QIWE starts the available TypeScript server in
+the background. This includes TSX and JSX files. The server can index the project before you press
+Command+B or Ctrl+B. An immediate jump can still wait for indexing. The shortcut cancels pending
+pointer lookups. QIWE postpones new diagnostics during navigation.
+
+The diagnostics timer runs for supported active documents and when closed documents need cleanup.
+QIWE retries failed diagnostics after 30 seconds. Successful program detection restores the normal
+800-millisecond interval. Missing servers currently produce no suggestions. On Windows, QIWE
+resolves supported npm packages to their JavaScript entry points. It runs those entry points through
+`node.exe` without executing command wrappers. Node must exist beside the wrapper or in the
+discovery search paths.
 
 ## Cancel a location search
 
@@ -584,9 +591,9 @@ files. See the [frontend verification](frontend-editor-verification.md) for test
 
 ## Navigating large declaration files
 
-Go to Definition places the declaration on the first visible row. This works within a file and
-across tabs. Near the end of a file, the editor scrolls as far as the remaining lines allow. Back
-restores the previous cursor and viewport.
+Go to Definition moves the cursor without scrolling when the editor already shows the full
+declaration row in the current file. For other files or rows outside the view, the editor places the
+declaration at the top when space permits. Back restores the previous cursor and viewport.
 
 Click a name on a page of a local declaration file. Use Go to Definition or Quick Documentation.
 QIWE uses the clicked source position and reads the displayed file version for the language server.

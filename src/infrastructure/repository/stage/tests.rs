@@ -105,3 +105,42 @@ async fn stage_handles_untracked_files_and_deletion_without_rewriting_the_worktr
     );
     assert!(!path.exists());
 }
+
+#[tokio::test]
+async fn resolves_a_real_conflict_without_mutating_the_file_or_index() {
+    let (_temp, root) = repository();
+    let path = root.join("test file.ts");
+    for (branch, code) in [
+        ("base", "const x = 1;"),
+        ("left", "let x = 1;"),
+        ("right", "const x = 2;"),
+    ] {
+        if branch != "base" {
+            git_command(&root, &["checkout", "-qb", branch, "ancestor"]);
+        }
+        std::fs::write(&path, format!("{code}\n")).unwrap();
+        git_command(&root, &["add", "."]);
+        git_command(&root, &["commit", "-qm", branch]);
+        if branch == "base" {
+            git_command(&root, &["tag", "ancestor"]);
+        }
+    }
+    assert!(
+        !std::process::Command::new("git")
+            .current_dir(&root)
+            .args(["merge", "left"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let current = std::fs::read_to_string(&path).unwrap();
+    let entries = git_command(&root, &["ls-files", "-u"]);
+    let versions = conflict_versions(root.clone(), path.clone()).await.unwrap();
+    let merged = crate::domain::editor::conflicts::resolve(&current, &versions).unwrap();
+    assert_eq!(merged.trim_end(), "let x = 2;");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), current);
+    assert_eq!(git_command(&root, &["ls-files", "-u"]), entries);
+    git_command(&root, &["add", "."]);
+    assert!(conflict_versions(root, path).await.is_err());
+}

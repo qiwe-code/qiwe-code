@@ -12,8 +12,10 @@ use std::{collections::BTreeSet, path::PathBuf, sync::Arc, time::Duration};
 #[derive(Default)]
 pub(crate) struct State {
     pub status: Arc<Worktree>,
+    pub commit: super::commit::State,
     pub error: Option<Failure>,
     pub loaded: bool,
+    pub operations_open: bool,
     pending: bool,
     disabled: bool,
     request: u64,
@@ -23,6 +25,9 @@ pub(crate) struct State {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Operations(bool),
+    Review(PathBuf),
+    Resume(PathBuf, bool),
     Refresh,
     RefreshManually,
     Loaded(u64, u64, Result<Arc<Worktree>, Failure>),
@@ -46,6 +51,24 @@ fn idle_status(
 }
 
 impl App {
+    pub(crate) fn operations_visible(&self) -> bool {
+        self.changes.operations_open
+            && self.module_enabled(crate::modules::ModuleId::Git)
+            && self.navigation != super::Navigation::Settings
+            && self.editor.pending.is_none()
+            && self.files.operations.draft.is_none()
+            && self.auth_dialog.is_none()
+            && self.line_navigation.is_none()
+            && self.search_everywhere.dialog.is_none()
+            && self.text_search.project.is_none()
+            && self.space_draft.is_none()
+            && self.project_add.is_none()
+            && !self.modules.git.git_actions.has_dialog()
+            && !self.modules.docker.has_dialog()
+            && !self.modules.deployment.has_dialog()
+            && !self.update_prompt_visible()
+    }
+
     pub(super) fn toggle_worktree_folder(&mut self, repository: Option<PathBuf>, path: String) {
         let prefix = repository
             .as_ref()
@@ -60,7 +83,13 @@ impl App {
             return;
         };
         let descendant_prefix = format!("{path}/");
-        for file in self.changes.status.files.keys() {
+        for file in self
+            .changes
+            .status
+            .files
+            .keys()
+            .chain(self.changes.status.ignored.iter())
+        {
             if repository.is_some()
                 && self
                     .changes
@@ -149,6 +178,46 @@ impl App {
 
     pub(super) fn update_changes(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Operations(open) => {
+                self.changes.operations_open = open && self.changes.status.has_activity();
+                self.repository_menu = None;
+                if open {
+                    return self.refresh_changes();
+                }
+            }
+            Event::Review(path)
+                if self.operations_visible() && self.changes.status.conflicts.contains(&path) =>
+            {
+                self.changes.operations_open = false;
+                return self.update(Message::OpenWorkingChange(path));
+            }
+            Event::Resume(root, abort)
+                if self.operations_visible() && !self.modules.git.git_actions.pending =>
+            {
+                use crate::modules::git::actions::{
+                    Message as Git,
+                    history::{Action, Event as History, Target},
+                };
+                let Some(op) = self.changes.status.operations.get(&root) else {
+                    return Task::none();
+                };
+                if op.head.is_empty() || op.kind.command().is_none() || (!abort && op.blocked) {
+                    return Task::none();
+                }
+                let target = Target::Commit(crate::domain::repository::project::CommitKey {
+                    root,
+                    id: op.head.clone(),
+                });
+                self.changes.operations_open = false;
+                return self.update(Message::Git(Git::History(Box::new(History::Choose(
+                    target,
+                    if abort {
+                        Action::Abort
+                    } else {
+                        Action::Continue
+                    },
+                )))));
+            }
             Event::Refresh => return self.refresh_changes(),
             Event::RefreshManually => {
                 self.changes.disabled = false;
@@ -165,7 +234,27 @@ impl App {
                         if let Some(root) = self.workspace.directory().cloned() {
                             self.remember_project_changes(root, &status);
                         }
+                        if !self.changes.commit.pending {
+                            self.changes
+                                .commit
+                                .selected
+                                .retain(|path| status.files.contains_key(path));
+                        }
                         let previous = std::mem::replace(&mut self.changes.status, status);
+                        let current = &self.changes.status;
+                        let changed = previous.operations != current.operations;
+                        if !current.has_activity() {
+                            self.changes.operations_open = false;
+                        } else if !current.conflicts.is_empty()
+                            && (changed || !current.conflicts.is_subset(&previous.conflicts))
+                        {
+                            self.changes.operations_open = true;
+                        }
+                        let history = if changed && !self.loading {
+                            self.load_repository_with_scroll_reset(false)
+                        } else {
+                            Task::none()
+                        };
                         let mut folders = BTreeSet::new();
                         for path in previous
                             .files
@@ -193,6 +282,7 @@ impl App {
                         let refresh =
                             Task::batch(folders.into_iter().map(|path| self.refresh_folder(path)));
                         return Task::batch([
+                            history,
                             refresh,
                             self.refresh_preview(),
                             self.refresh_editor_marks(),
@@ -204,6 +294,7 @@ impl App {
                         {
                             self.remember_project_changes(root, &Worktree::default());
                         }
+                        self.changes.operations_open = false;
                         self.changes.status = Arc::default();
                         self.changes.disabled = true;
                     }

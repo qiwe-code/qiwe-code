@@ -1,0 +1,137 @@
+use super::*;
+use crate::{
+    domain::workspace::Workspace,
+    i18n::{I18n, Language},
+    ui::code::Document,
+};
+use std::rc::Rc;
+
+#[tokio::test]
+async fn bookmarks_and_outline_follow_project_and_active_line() {
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    let root = PathBuf::from("/tmp/outline");
+    app.workspace
+        .create_space("Work".into(), vec![root.clone(), "/tmp/other".into()]);
+    app.workspace.select_project(0, 0);
+    app.tree.insert(
+        root.clone(),
+        ["page.tsx", "layout.tsx", "README.md"]
+            .into_iter()
+            .map(|name| crate::domain::workspace::FileEntry {
+                path: root.join(name),
+                name: name.into(),
+                directory: false,
+            })
+            .collect(),
+    );
+    let path = root.join("page.tsx");
+    let _ = app.open_file(path.clone());
+    let source = "export const metadata = {\n  title: 'Home',\n  robots: true\n};\nexport function LoginPage(){\n  return <Login/>\n}";
+    let _ = app.finish_preview(app.preview().id, Ok(Document::new(source.into(), "tsx")));
+    let _ = app.update(Message::SelectFilePanel(FilePanel::Structure));
+    let request = app.outline.request;
+    let _ = app.update(Message::Outline(Event::Loaded(
+        request,
+        outline::parse(&path, source),
+    )));
+    let _ = app.update(Message::Outline(Event::Loaded(request + 1, Vec::new())));
+    assert_eq!(app.outline.items.len(), 5);
+    assert_eq!(app.lower_file_panel(), Some(FilePanel::Structure));
+    render(&app, "structure");
+    let _ = app.update(Message::Outline(Event::Go(3)));
+    assert_eq!(app.bookmark_target().unwrap().1, 4);
+    let _ = app.update(Message::Outline(Event::Toggle));
+    let _ = app.update(Message::SelectFilePanel(FilePanel::Bookmarks));
+    for event in [
+        Event::Rename(0),
+        Event::Label("Login page".into()),
+        Event::Apply,
+    ] {
+        let _ = app.update(Message::Outline(event));
+    }
+    assert_eq!(app.lower_file_panel(), Some(FilePanel::Bookmarks));
+    render(&app, "bookmarks");
+    let stored = serde_json::to_vec(&app.workspace).unwrap();
+    app.workspace = serde_json::from_slice::<Workspace>(&stored).unwrap();
+    assert_eq!(app.bookmarks()[0].label, "Login page");
+    assert_eq!(app.bookmarks()[0].line, 4);
+    let _ = app.jump_to_symbol(
+        path,
+        Position {
+            line: 0,
+            character: 0,
+        },
+    );
+    assert_eq!(app.bookmark_target().unwrap().1, 0);
+    let _ = app.update(Message::Outline(Event::Go(0)));
+    assert_eq!(app.bookmark_target().unwrap().1, 4);
+    app.workspace.select_project(0, 1);
+    assert!(app.bookmarks().is_empty());
+    app.workspace.select_project(0, 0);
+    let _ = app.update(Message::Outline(Event::Toggle));
+    assert!(app.bookmarks().is_empty());
+}
+
+fn render(app: &App, name: &str) {
+    let settings = iced::Settings {
+        default_font: crate::ui::theme::font(),
+        ..Default::default()
+    };
+    let mut ui = iced_test::Simulator::with_size(settings, (1140., 720.), app.view());
+    assert!(
+        ui.find(iced::widget::Id::new("file-panel-title"))
+            .unwrap()
+            .visible_bounds()
+            .is_some()
+    );
+    assert_eq!(app.file_panel, FilePanel::Project);
+    let mut bounds = |id| {
+        ui.find(iced::widget::Id::new(id))
+            .unwrap()
+            .visible_bounds()
+            .unwrap()
+    };
+    let tree = bounds("project-files-browser");
+    let header = bounds("outline-header");
+    let lower = bounds("outline-browser");
+    assert!(tree.height > 0. && lower.height > 0.);
+    assert!(tree.y + tree.height <= header.y && header.y < lower.y);
+    assert_eq!(tree.x, lower.x);
+    if let Some(output) = crate::infrastructure::paths::render_dir().map(PathBuf::from) {
+        ui.snapshot(&crate::ui::theme::iced::Theme::Dark)
+            .unwrap()
+            .matches_image(output.join(name))
+            .unwrap();
+    }
+}
+
+#[test]
+fn switching_and_closing_lower_tools_preserves_tree_and_divider() {
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    app.workspace
+        .create_space("Work".into(), vec![PathBuf::from("project")]);
+    app.file_panel_visible = false;
+    let _ = app.update(Message::ToggleFilePanel(FilePanel::Bookmarks));
+    assert!(app.file_panel_visible);
+    assert_eq!(app.file_panel, FilePanel::Project);
+    let pane_grid::Node::Split { id, .. } = app.outline.dock.panes.layout() else {
+        panic!("Missing divider")
+    };
+    let _ = app.update(Message::Outline(Event::Resize(pane_grid::ResizeEvent {
+        split: *id,
+        ratio: 0.68,
+    })));
+    let _ = app.update(Message::ToggleFilePanel(FilePanel::Structure));
+    assert_eq!(app.lower_file_panel(), Some(FilePanel::Structure));
+    let _ = app.update(Message::ToggleFilePanel(FilePanel::Structure));
+    assert!(app.file_panel_visible);
+    assert_eq!(app.file_panel, FilePanel::Project);
+    assert!(app.lower_file_panel().is_none());
+    assert_eq!(app.outline.dock.panes.len(), 1);
+    let _ = app.update(Message::ToggleFilePanel(FilePanel::Bookmarks));
+    assert!(
+        matches!(app.outline.dock.panes.layout(),pane_grid::Node::Split{ratio,..} if *ratio==0.68)
+    );
+}

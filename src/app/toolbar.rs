@@ -140,6 +140,10 @@ impl App {
                 }
                 hidden.insert(key.to_owned());
                 let close = match item {
+                    Item::File(panel) if self.outline.dock.selected() == Some(panel) => {
+                        self.outline.dock.close();
+                        Task::none()
+                    }
                     Item::File(panel) if self.file_panel == panel => {
                         self.file_panel_visible = false;
                         Task::none()

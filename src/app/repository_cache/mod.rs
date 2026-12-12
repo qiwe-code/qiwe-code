@@ -37,6 +37,13 @@ impl Cache {
         Some(snapshot)
     }
 
+    pub(super) fn branch(&self, root: &Path) -> Option<BranchKey> {
+        self.entries
+            .iter()
+            .find(|(path, _)| path == root)
+            .and_then(|(_, snapshot)| snapshot.branch.clone())
+    }
+
     pub(super) fn remember_folders(
         &mut self,
         root: &Path,

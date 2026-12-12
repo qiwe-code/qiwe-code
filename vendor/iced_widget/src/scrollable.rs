@@ -80,6 +80,7 @@ pub struct Scrollable<
     auto_scroll: bool,
     selection_dragging: bool,
     wheel_scroll_scale: f32,
+    lock_scroll_axis: bool,
     content: Element<'a, Message, Theme, Renderer>,
     on_scroll: Option<Box<dyn Fn(Viewport) -> Message + 'a>>,
     class: Theme::Class<'a>,
@@ -111,6 +112,7 @@ where
             auto_scroll: false,
             selection_dragging: false,
             wheel_scroll_scale: 1.0,
+            lock_scroll_axis: false,
             content: content.into(),
             on_scroll: None,
             class: Theme::default(),
@@ -147,6 +149,12 @@ where
     /// Scrolls and extends a text selection at the viewport edges while dragging.
     pub fn selection_dragging(mut self, dragging: bool) -> Self {
         self.selection_dragging = dragging;
+        self
+    }
+
+    /// Prioritize vertical wheel input until a deliberate sideways gesture.
+    pub fn lock_scroll_axis(mut self) -> Self {
+        self.lock_scroll_axis = true;
         self
     }
 
@@ -907,7 +915,15 @@ where
                         return;
                     }
 
-                    let delta = match *delta {
+                    let delta = if self.lock_scroll_axis {
+                        state.axis.filter(*delta, state.keyboard_modifiers.shift())
+                    } else {
+                        *delta
+                    };
+                    let delta = match delta {
+                        mouse::ScrollDelta::Lines { x, y } if self.lock_scroll_axis => {
+                            -Vector::new(x, y) * 60.0
+                        }
                         mouse::ScrollDelta::Lines { x, y } => {
                             let is_shift_pressed =
                                 state.keyboard_modifiers.shift();
@@ -1700,6 +1716,7 @@ struct State {
     keyboard_modifiers: keyboard::Modifiers,
     last_notified: Option<Viewport>,
     last_scrolled: Option<Instant>,
+    axis: crate::scroll_axis::ScrollAxis,
     selection_scroll: crate::selection_scroll::EdgeScroll,
     is_scrollbar_visible: bool,
 }
@@ -1726,6 +1743,7 @@ impl Default for State {
             keyboard_modifiers: keyboard::Modifiers::default(),
             last_notified: None,
             last_scrolled: None,
+            axis: Default::default(),
             selection_scroll: crate::selection_scroll::EdgeScroll::default(),
             is_scrollbar_visible: true,
         }

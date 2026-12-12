@@ -3,6 +3,39 @@
 use super::{ellipsis, theme};
 use std::path::Path;
 
+pub(crate) fn for_tab(app: &crate::app::App, tab: &crate::app::tabs::Preview) -> String {
+    let options = app.workspace.preferences.editor_tabs;
+    fn name(title: &str, hide: bool) -> Option<&std::ffi::OsStr> {
+        let path = Path::new(title);
+        if hide {
+            path.file_stem()
+        } else {
+            path.file_name()
+        }
+    }
+    let title = name(&tab.title, options.hide_extensions)
+        .and_then(|n| n.to_str())
+        .unwrap_or(&tab.title);
+    let mut result = label(title, tab.label_revision());
+    if options.show_directory
+        && app.tabs.files.iter().any(|other| {
+            other.id != tab.id
+                && name(&other.title, options.hide_extensions)
+                    == name(&tab.title, options.hide_extensions)
+                && other.path != tab.path
+        })
+        && let Some(parent) = tab
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+    {
+        result.push_str(" · ");
+        result.push_str(&label(&parent.to_string_lossy(), None));
+    }
+    result
+}
+
 pub(crate) fn label(title: &str, revision: Option<&str>) -> String {
     let filename = Path::new(title)
         .file_name()

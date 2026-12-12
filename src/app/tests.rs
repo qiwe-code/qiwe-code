@@ -276,6 +276,8 @@ fn commit_history_starts_with_author_and_time_on_the_first_row() {
             .visible_bounds()
             .unwrap();
         assert!((row.y - history.y).abs() < 1.);
+        assert_eq!(row.height, 22.);
+        assert!((row.center_y() - date.center_y()).abs() < 1.);
         assert!((author.center_y() - date.center_y()).abs() < 1.);
         assert!(author.x + author.width <= date.x);
         assert!(date.height <= theme::COMMIT_METADATA_SIZE * 1.3 + 0.1);
@@ -357,11 +359,18 @@ fn closing_commit_files_clears_selection_and_rejects_pending_changes() {
     let _ = app.update(Message::SelectCommit(id.clone()));
     let request = app.modules.git.commit_request;
     let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
-    ui.click(iced::widget::Id::new("close-commit-files"))
+    assert!(
+        ui.find(iced::widget::Id::new("close-commit-files"))
+            .is_err()
+    );
+    ui.click(iced::widget::Id::new("commit-view-options"))
         .unwrap();
-    for message in ui.into_messages().map(crate::app::modules::host_message) {
+    for message in ui.into_messages() {
         let _ = app.update(message);
     }
+    assert!(app.logs.options.is_some());
+    let _ = app.update(Message::Log(crate::modules::git::log::Action::Menu(None)));
+    app.close_commit_files();
     assert!(app.modules.git.selected_commit.is_none());
     assert_eq!(app.modules.git.git_panes.len(), 2);
     assert_eq!(app.preview().id, preview);
@@ -669,9 +678,21 @@ fn tab_shortcuts_support_keyboard_layouts_without_extra_shortcuts() {
         assert!(shortcut(event("w", key::Code::KeyW, modifiers, false)).is_none());
     }
     assert!(shortcut(event("w", key::Code::KeyW, Modifiers::COMMAND, true)).is_none());
-    for (name, code) in [("1", key::Code::Digit1), ("2", key::Code::Digit2)] {
-        assert!(shortcut(event(name, code, Modifiers::COMMAND, false)).is_none());
+    assert!(shortcut(event("1", key::Code::Digit1, Modifiers::COMMAND, false)).is_none());
+    for (name, code, panel) in [
+        ("2", key::Code::Digit2, FilePanel::Bookmarks),
+        ("7", key::Code::Digit7, FilePanel::Structure),
+    ] {
+        assert!(
+            matches!(shortcut(event(name,code,Modifiers::COMMAND,false)),Some(Message::ToggleFilePanel(actual)) if actual==panel)
+        );
+        assert!(shortcut(event(name, code, Modifiers::NONE, false)).is_none());
+        assert!(shortcut(event(name, code, Modifiers::COMMAND, true)).is_none());
     }
+    assert!(matches!(
+        shortcut(iced_test::simulator::press_key(key::Named::F11, None)),
+        Some(Message::Outline(outline::Event::Toggle))
+    ));
     assert!(matches!(
         shortcut(event(",", key::Code::Comma, Modifiers::COMMAND, false)),
         Some(Message::Navigate(Navigation::Settings))
@@ -1769,6 +1790,8 @@ fn history_state(count: usize, more: bool) -> App {
                 .collect(),
             subject: format!("Commit {number:04}"),
             author: "Test Author".to_owned(),
+            signature: String::new(),
+            committed: String::new(),
             is_current_author: false,
             date: "2026-11-08 14:37".to_owned(),
             timestamp: 0,
@@ -1797,6 +1820,7 @@ fn history_state(count: usize, more: bool) -> App {
             remote: None,
             head: "main".to_owned(),
             next_history: more.then_some(HistoryCursor {
+                options: Default::default(),
                 revisions: vec![id(count + 1)],
                 offset: count,
                 lanes,
@@ -2127,7 +2151,8 @@ fn commit_history_scroll_reaches_the_oldest_row_and_requests_more() {
                 .visible_bounds()
                 .unwrap()
         };
-        state.modules.git.history_scroll_y = (1000. * 30. - bounds.height).max(0.);
+        state.modules.git.history_scroll_y =
+            (1000. * theme::COMMIT_ROW_HEIGHT - bounds.height).max(0.);
         let mut ui = iced_test::Simulator::with_size(ui_settings(), size, state.view());
         ui.point_at(bounds.center());
         ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
@@ -2185,6 +2210,8 @@ fn commit_titles_follow_the_graph_in_each_row() {
             parents: parents.into_iter().map(id).collect(),
             subject,
             author: format!("Author {number}"),
+            signature: String::new(),
+            committed: String::new(),
             is_current_author: false,
             date: format!("2026-10-{number:02} 09:05"),
             timestamp: 0,
@@ -2208,6 +2235,12 @@ fn commit_titles_follow_the_graph_in_each_row() {
         }
         .into(),
     );
+    state
+        .modules
+        .git
+        .filter
+        .flags
+        .insert(crate::modules::git::filter::Flag::Hash);
     for (name, size) in [
         ("history", (1440., 920.)),
         ("history-compact", (1080., 720.)),
@@ -2224,6 +2257,9 @@ fn commit_titles_follow_the_graph_in_each_row() {
             .unwrap()
             .visible_bounds()
             .unwrap();
+        assert_eq!(graph.height, theme::COMMIT_ROW_HEIGHT);
+        assert!((graph.center_y() - recent.center_y()).abs() < 1.);
+        assert!(hash.height <= graph.height);
         let gap = hash.x - recent.x - recent.width;
         assert!(
             (0.0..=10.0).contains(&gap),
@@ -3062,12 +3098,21 @@ fn empty_preview_offers_project_files_only_when_that_panel_is_not_visible() {
             app.file_panel = panel;
             app.file_panel_visible = visible;
             let mut ui = iced_test::Simulator::with_size(ui_settings(), (1080., 720.), app.view());
-            assert!(
-                ui.find(app.i18n.text(Key::ChooseFile))
-                    .unwrap()
-                    .visible_bounds()
-                    .is_some()
-            );
+            for key in [
+                Key::SearchEverywhere,
+                Key::GoToFile,
+                Key::RecentFiles,
+                Key::RecentLocations,
+                Key::NavigationBar,
+                Key::DropToOpen,
+            ] {
+                assert!(
+                    ui.find(app.i18n.text(key))
+                        .unwrap()
+                        .visible_bounds()
+                        .is_some()
+                );
+            }
             assert_eq!(
                 ui.find(Id::new("preview-empty-action")).is_ok(),
                 show_action
@@ -3154,6 +3199,8 @@ async fn history_hash_click_copies_the_full_identifier_without_selecting_the_com
                     parents: Vec::new(),
                     subject: "A long commit title ".repeat(30),
                     author: "Author".into(),
+                    signature: String::new(),
+                    committed: String::new(),
                     is_current_author: false,
                     date: "2026-11-10 12:00".into(),
                     timestamp: 0,
@@ -3163,6 +3210,17 @@ async fn history_hash_click_copies_the_full_identifier_without_selecting_the_com
             }
             .into(),
         );
+        let mut hidden =
+            iced_test::Simulator::with_size(ui_settings(), (1080., 720.), state.view());
+        assert!(
+            hidden
+                .find(Id::from(format!("copy-commit-id--{hash}")))
+                .is_err()
+        );
+        drop(hidden);
+        let _ = state.update(Message::LogFilter(
+            crate::modules::git::filter::Event::Toggle(crate::modules::git::filter::Flag::Hash),
+        ));
         let mut ui = iced_test::Simulator::with_size(ui_settings(), (1080., 720.), state.view());
         assert!(ui.find("51ad192").unwrap().visible_bounds().is_some());
         assert!(ui.find("Author").unwrap().visible_bounds().is_some());
@@ -3335,7 +3393,7 @@ fn render_website_screenshots_when_requested() {
         }
         .into();
     }
-    crate::domain::repository::project::assign_graph(&mut repositories.commits, Vec::new());
+    crate::domain::repository::project::assign_graph(&mut repositories.commits, Vec::new(), false);
     let first = &mut repositories.repositories[0];
     first.root = frontend.clone();
     first.head = "feature/workspace".into();
@@ -3592,6 +3650,11 @@ export function App() {
 #[test]
 fn copied_commit_feedback_ignores_old_timers_and_resets_after_two_seconds() {
     let mut app = history_state(2, false);
+    app.modules
+        .git
+        .filter
+        .flags
+        .insert(crate::modules::git::filter::Flag::Hash);
     let first_id = format!("{:040x}", 2);
     let _ = app.update(Message::CopyCommitId(first_id.clone()));
     let first = app.modules.git.copy_request;
@@ -3686,4 +3749,148 @@ fn language_navigation_shortcuts_can_be_reached_by_scrolling_the_settings() {
         }
         assert!(pending.is_empty(), "{pending:?}");
     }
+}
+
+#[test]
+fn git_log_tabs_isolate_search_selection_and_editor_lifetime() {
+    use crate::modules::git::log::Action;
+    use iced::widget::Id;
+    let mut app = history_state(4, false);
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+    ui.click(Id::new("git-new-log")).unwrap();
+    for msg in ui.into_messages() {
+        let _ = app.update(msg);
+    }
+    let id = app.logs.active;
+    assert_ne!(id, 0);
+    let key = app.repository.as_ref().unwrap().commits[0].key();
+    let _ = app.update_log_event(id, Message::Search("0004".into()));
+    let _ = app.update_log_event(id, Message::SelectCommit(key.clone()));
+    assert!(app.modules.git.selected_commit.is_none());
+    assert!(app.modules.git.query.is_empty());
+    assert_eq!(app.logs.extra[&id].git.selected_commit, Some(key));
+    let _ = app.update_log(Action::Editor);
+    let editor = app.preview().id;
+    assert!(app.preview().git_log);
+    assert_ne!(editor, id);
+    assert!(app.logs.extra[&editor].git.query.is_empty());
+    let _ = app.close_tab(editor);
+    assert!(!app.logs.extra.contains_key(&editor));
+    assert_eq!(app.logs.extra[&id].git.query, "0004");
+    let _ = app.update_log(Action::Close(id));
+    let _ = app.update_log_event(id, Message::ChangesLoaded(app.generation, 1, Ok(vec![])));
+    assert!(app.logs.extra.is_empty());
+    assert_eq!(app.logs.active, 0);
+}
+
+#[test]
+fn git_log_menu_offers_history_only_with_a_selected_file() {
+    use crate::modules::git::log::Action;
+    use iced::widget::Id;
+    let mut app = history_state(2, false);
+    assert!(app.history_target().is_none());
+    app.files.selected_path = Some("project/src/page.tsx".into());
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+    ui.click(Id::new("git-log-menu")).unwrap();
+    for msg in ui.into_messages() {
+        let _ = app.update(msg);
+    }
+    assert!(app.logs.menu.is_some());
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+    assert!(ui.find(app.i18n.text(Key::GitEditorLog)).is_ok());
+    drop(ui);
+    let _ = app.update_log(Action::History);
+    let id = app.logs.active;
+    assert_eq!(
+        app.logs.extra[&id].file.as_ref().unwrap().path,
+        "src/page.tsx"
+    );
+    let _ = app.update_file_history(logs::Event::Refresh);
+    let _ = app.update_file_history(logs::Event::Loaded(id, 1, Err(Failure::Read)));
+    assert!(app.logs.extra[&id].file.as_ref().unwrap().busy);
+    let _ = app.update_log(Action::Close(id));
+    let _ = app.update_file_history(logs::Event::Loaded(id, 2, Ok(vec![])));
+    assert!(app.logs.extra.is_empty());
+}
+
+#[test]
+fn commit_file_tools_follow_the_selected_revision_and_ignore_late_previews() {
+    use crate::modules::git::log::{Action, Panel};
+    let mut app = history_state(3, false);
+    let key = app.repository.as_ref().unwrap().commits[0].key();
+    let _ = app.update(Message::SelectCommit(key.clone()));
+    let g = app.generation;
+    let r = app.modules.git.commit_request;
+    let _ = app.update(Message::ChangesLoaded(
+        g,
+        r,
+        Ok(["lib/a.rs", "lib/b.rs"]
+            .into_iter()
+            .map(|path| ChangedFile {
+                path: path.into(),
+                status: 'M',
+            })
+            .collect()),
+    ));
+    let panel = |event| Message::Log(Action::Panel(0, event));
+    let _ = app.update(panel(Panel::Expand(false)));
+    assert!(app.modules.git.collapsed_commit_folders.contains("lib"));
+    let _ = app.update(panel(Panel::Expand(true)));
+    assert!(app.modules.git.collapsed_commit_folders.is_empty());
+    let _ = app.update(panel(Panel::Preview));
+    let _ = app.update(panel(Panel::Select(1)));
+    let _ = app.update(panel(Panel::Patch(g, r, 0, Ok("wrong".into()))));
+    assert!(app.modules.git.files.patch.is_empty());
+    let _ = app.update(panel(Panel::Patch(g, r, 1, Ok("right".into()))));
+    assert_eq!(app.modules.git.files.patch, "right");
+    let _ = app.update(panel(Panel::Revert));
+    assert_eq!(app.logs.revert.as_ref().unwrap().2, "lib/b.rs");
+    let _ = app.update(Message::Log(Action::CancelRevert));
+    assert!(app.logs.revert.is_none());
+    let _ = app.update(panel(Panel::History));
+    let file = app.logs.extra[&app.logs.active].file.as_ref().unwrap();
+    assert_eq!(file.reference, key.id);
+    assert_eq!(file.path, "lib/b.rs");
+}
+
+#[test]
+fn log_filters_combine_author_dates_and_search_in_independent_tabs() {
+    use crate::modules::git::{
+        filter::{Event, Menu, Period},
+        log::Action,
+    };
+    let mut app = history_state(3, false);
+    let now = time::OffsetDateTime::now_utc();
+    let rows = &mut app.repository.as_mut().unwrap().commits;
+    rows[0].commit.timestamp = now.unix_timestamp();
+    rows[1].commit.timestamp = now.unix_timestamp();
+    rows[1].commit.author = "Other".into();
+    let _ = app.update(Message::Log(Action::New));
+    let id = app.logs.active;
+    for event in [
+        Event::User(Some("Test Author".into())),
+        Event::Date(Some(Period::Days(1))),
+    ] {
+        let _ = app.update_log_event(id, Message::LogFilter(event));
+    }
+    let _ = app.update_log_event(id, Message::Search("Commit".into()));
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+    assert!(ui.find("Commit 0003").is_ok());
+    assert!(ui.find("Commit 0002").is_err());
+    assert!(ui.find("Commit 0001").is_err());
+    drop(ui);
+    assert!(!app.modules.git.filtering());
+    let day = now.date();
+    for event in [
+        Event::Open(Menu::Calendar, iced::Point::ORIGIN),
+        Event::Day(day),
+        Event::Day(day.previous_day().unwrap()),
+        Event::Apply,
+    ] {
+        let _ = app.update_log_event(id, Message::LogFilter(event));
+    }
+    assert_eq!(
+        app.logs.extra[&id].git.filter.date,
+        Some(Period::Range(day.previous_day().unwrap(), day))
+    );
 }

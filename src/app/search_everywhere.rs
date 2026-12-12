@@ -11,6 +11,9 @@ use std::path::PathBuf;
 #[cfg(test)]
 mod tests;
 
+mod recent;
+pub(crate) use recent::Visit;
+
 pub(crate) const INPUT_ID: &str = "search-everywhere-input";
 pub(crate) const RESULTS_ID: &str = "search-everywhere-results";
 
@@ -22,6 +25,9 @@ pub(crate) enum Scope {
     Projects,
     FileSymbols,
     ProjectSymbols,
+    Recent,
+    Locations(bool),
+    Navigation(Option<usize>),
 }
 
 impl Scope {
@@ -32,12 +38,17 @@ impl Scope {
             Self::Projects => Self::FileSymbols,
             Self::FileSymbols => Self::ProjectSymbols,
             Self::ProjectSymbols => Self::All,
+            Self::Recent => Self::Locations(false),
+            Self::Locations(_) => Self::Recent,
+            Self::Navigation(_) => Self::Navigation(None),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Row {
+    Visit(Visit),
+    Space(usize),
     CodeActions,
     Problems,
     CallHierarchy,
@@ -69,6 +80,7 @@ pub(crate) struct Dialog {
 pub(crate) struct State {
     pub dialog: Option<Dialog>,
     files: Option<Vec<FileCandidate>>,
+    visits: std::collections::VecDeque<Visit>,
     pub(super) request: u64,
 }
 
@@ -86,6 +98,7 @@ pub(crate) enum Event {
     Changed(String),
     Moved(bool),
     CycleScope,
+    Parent,
     Activate(usize),
     Selected,
     Cancel,
@@ -99,12 +112,22 @@ pub(crate) enum Event {
 impl App {
     pub(super) fn update_search_everywhere(&mut self, event: Event) -> Task<Message> {
         match event {
-            Event::Open(_) if self.search_everywhere.dialog.is_some() => {
+            Event::Open(scope) if self.search_everywhere.dialog.is_some() => {
+                if self
+                    .search_everywhere
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|d| d.scope != scope)
+                {
+                    return self.update_search_everywhere(Event::ChangeScope(scope));
+                }
                 return operation::focus(INPUT_ID);
             }
             Event::Open(scope)
                 if self.navigation != Navigation::Settings
-                    && self.workspace.directory().is_some()
+                    && (self.workspace.directory().is_some()
+                        || (matches!(scope, Scope::Navigation(_))
+                            && !self.workspace.spaces.is_empty()))
                     && self.space_draft.is_none()
                     && self.project_add.is_none()
                     && self.auth_dialog.is_none()
@@ -112,6 +135,7 @@ impl App {
                     && self.editor.pending.is_none()
                     && !self.modules.git.git_actions.has_dialog() =>
             {
+                self.remember_visit();
                 self.files.menu = None;
                 self.project_menu = None;
                 self.repository_menu = None;
@@ -134,6 +158,19 @@ impl App {
                     dialog.scope = scope;
                     dialog.symbols = None;
                     return self.refresh_search_rows();
+                }
+            }
+            Event::Parent => {
+                if let Some(dialog) = self.search_everywhere.dialog.as_mut()
+                    && let Scope::Navigation(Some(space)) = dialog.scope
+                {
+                    dialog.scope = Scope::Navigation(None);
+                    dialog.query.clear();
+                    let task = self.refresh_search_rows();
+                    if let Some(dialog) = self.search_everywhere.dialog.as_mut() {
+                        dialog.selection = space.min(dialog.rows.len().saturating_sub(1));
+                    }
+                    return task;
                 }
             }
             Event::CycleScope => {
@@ -188,6 +225,13 @@ impl App {
         {
             return self.locate_project_symbol(symbol.clone());
         }
+        if let Some(dialog) = self.search_everywhere.dialog.as_mut()
+            && let Some(Row::Space(space)) = dialog.rows.get(dialog.selection)
+        {
+            dialog.scope = Scope::Navigation(Some(*space));
+            dialog.query.clear();
+            return self.refresh_search_rows();
+        }
         let Some(dialog) = self.search_everywhere.dialog.take() else {
             return Task::none();
         };
@@ -218,7 +262,18 @@ impl App {
             {
                 self.jump_to_symbol(symbol.path, symbol.range.start)
             }
-            Some(Row::File { path, .. }) => self.open_file(path),
+            Some(Row::Visit(visit)) => self.jump_to_symbol(visit.path, visit.position),
+            Some(Row::Space(_)) => Task::none(),
+            Some(Row::File { path, .. }) => {
+                if let Some(line) = file_query(&dialog.query).1 {
+                    self.jump_to_symbol(
+                        path,
+                        crate::domain::language::Position { line, character: 0 },
+                    )
+                } else {
+                    self.open_file(path)
+                }
+            }
             Some(Row::Project { space, project }) => {
                 self.update(Message::SelectProject(space, project))
             }
@@ -227,6 +282,15 @@ impl App {
     }
 
     fn refresh_search_rows(&mut self) -> Task<Message> {
+        if let Some(dialog) = self.search_everywhere.dialog.as_mut()
+            && matches!(
+                dialog.scope,
+                Scope::Recent | Scope::Locations(_) | Scope::Navigation(_)
+            )
+        {
+            recent::populate(dialog, &self.workspace, &self.search_everywhere.visits);
+            return Task::none();
+        }
         if self
             .search_everywhere
             .dialog
@@ -348,6 +412,16 @@ pub(crate) fn visible_window(length: usize, selection: usize) -> std::ops::Range
     start..end
 }
 
+fn file_query(query: &str) -> (&str, Option<u32>) {
+    if let Some((name, number)) = query.rsplit_once(':')
+        && !name.is_empty()
+        && let Some(line) = number.parse::<u32>().ok().and_then(|n| n.checked_sub(1))
+    {
+        return (name, Some(line));
+    }
+    (query, None)
+}
+
 fn collect_rows(
     scope: Scope,
     query: &str,
@@ -359,14 +433,18 @@ fn collect_rows(
         return rows;
     }
     if scope != Scope::Projects {
-        rows.extend(search::rank(query, files).into_iter().map(|index| {
-            let file = &files[index];
-            Row::File {
-                name: file.name.clone(),
-                directory: file.directory.clone(),
-                path: file.path.clone(),
-            }
-        }));
+        rows.extend(
+            search::rank(file_query(query).0, files)
+                .into_iter()
+                .map(|index| {
+                    let file = &files[index];
+                    Row::File {
+                        name: file.name.clone(),
+                        directory: file.directory.clone(),
+                        path: file.path.clone(),
+                    }
+                }),
+        );
     }
     if scope != Scope::Files {
         let mut projects = Vec::new();

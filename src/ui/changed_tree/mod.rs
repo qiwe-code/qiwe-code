@@ -21,6 +21,8 @@ pub(crate) struct Entry<Message> {
     pub status: FileStatus,
     pub selected: bool,
     pub open: Message,
+    pub inclusion: Option<(bool, Message)>,
+    pub flat: bool,
 }
 
 struct Node<Message> {
@@ -55,7 +57,11 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     for entry in entries {
         let mut node = &mut root;
         let folders: Vec<_> = entry.path.split('/').collect();
-        for folder in folders.iter().take(folders.len().saturating_sub(1).min(32)) {
+        for folder in folders.iter().take(if entry.flat {
+            0
+        } else {
+            folders.len().saturating_sub(1).min(32)
+        }) {
             node = node.folders.entry((*folder).to_owned()).or_default();
         }
         node.files.push(entry);
@@ -141,17 +147,25 @@ fn rows<'a, Message: Clone + 'a>(
     let mut files = node.files;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     for entry in files {
-        let filename = entry
-            .path
-            .rsplit('/')
-            .next()
-            .unwrap_or(&entry.path)
-            .to_owned();
+        let filename = if entry.flat {
+            entry.path.clone()
+        } else {
+            entry
+                .path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&entry.path)
+                .to_owned()
+        };
         let key = status_key(entry.status);
         width = width.max(
             depth as f32 * theme::FILE_TREE_INDENT
                 + ellipsis::measured_width(&filename, theme::FILE_TREE_TEXT_SIZE).ceil()
-                + 42.,
+                + if entry.inclusion.is_some() {
+                    51. + theme::COMMIT_CHECKBOX_SIZE
+                } else {
+                    42.
+                },
         );
         let label = row![
             space().width(depth as f32 * theme::FILE_TREE_INDENT + 10.),
@@ -164,7 +178,7 @@ fn rows<'a, Message: Clone + 'a>(
         .spacing(4)
         .align_y(Alignment::Center)
         .height(theme::FILE_TREE_ROW_HEIGHT);
-        result = result.push(tooltip::view(
+        let file = tooltip::view(
             button(label)
                 .on_press(entry.open)
                 .padding([0, 4])
@@ -172,7 +186,21 @@ fn rows<'a, Message: Clone + 'a>(
                 .width(Length::Fill),
             text(format!("{}\n{}", entry.path, i18n.text(key))).size(12),
             tooltip::Position::FollowCursor,
-        ));
+        );
+        result = if let Some((included, toggle)) = entry.inclusion {
+            result.push(
+                row![
+                    theme::checkbox(included)
+                        .size(theme::COMMIT_CHECKBOX_SIZE)
+                        .on_toggle(move |_| toggle.clone()),
+                    file
+                ]
+                .align_y(Alignment::Center)
+                .spacing(2),
+            )
+        } else {
+            result.push(file)
+        };
     }
     (result, width)
 }

@@ -390,6 +390,8 @@ impl App {
         {
             return Task::none();
         }
+        // Release the language session if the modifier key also started a pointer lookup.
+        self.clear_definition_hover();
         let cancel = CancellationToken::new();
         let tab = self.preview().id;
         let revision = self.editor.definition_revision;

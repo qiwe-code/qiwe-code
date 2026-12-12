@@ -108,7 +108,7 @@ fn normal_clicks_and_outside_clicks_clear_selection_but_command_clicks_preserve_
     let mut ui =
         iced_test::Simulator::with_size(iced::Settings::default(), (1440., 1000.), app.view());
     assert!(ui.find(Id::new("branch-selection-count")).is_ok());
-    ui.click(app.i18n.text(Key::Branches)).unwrap();
+    ui.click(Id::new("git-branches-heading")).unwrap();
     for message in ui.into_messages().map(crate::app::modules::host_message) {
         let _ = app.update(message);
     }
@@ -172,4 +172,74 @@ fn refresh_prunes_deleted_branch_identities() {
         app.modules.git.branch_selection.selected,
         BTreeSet::from([key("feature/nested/b")])
     );
+}
+
+#[test]
+fn branch_pane_preserves_filter_and_layout() {
+    use iced::widget::{Id, pane_grid::Node};
+    let mut app = app();
+    app.modules.git.branch = Some(key("main"));
+    let _ = app.update_branch_selection(Event::Expand(true));
+    assert!(
+        app.modules
+            .git
+            .expanded_branch_folders
+            .contains("false/feature/nested")
+    );
+    let _ = app.update_branch_selection(Event::Expand(false));
+    assert!(app.modules.git.expanded_branch_folders.is_empty());
+    let _ = app.update_branch_selection(Event::Search("NESTED".into()));
+    {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1280., 800.), app.view());
+        assert!(
+            ui.find(Id::new("branch-refs/heads/feature/nested/b"))
+                .is_ok()
+        );
+        assert!(ui.find(Id::new("branch-refs/heads/main")).is_err());
+    }
+    let _ = app.update_branch_selection(Event::Expand(false));
+    assert!(
+        app.modules
+            .git
+            .pane
+            .folded_results
+            .contains("false/feature")
+    );
+    let _ = app.update_branch_selection(Event::Search(String::new()));
+    assert!(app.modules.git.expanded_branch_folders.is_empty());
+    let _ = app.update_branch_selection(Event::Favorite(key("feature/a")));
+    let _ = app.update_branch_selection(Event::CollapsePane);
+    assert_eq!(app.modules.git.git_panes.iter().count(), 1);
+    let _ = app.update_branch_selection(Event::CollapsePane);
+    assert!(matches!(app.modules.git.git_panes.layout(),Node::Split{ratio,..} if *ratio==0.18));
+    assert_eq!(app.modules.git.branch, Some(key("main")));
+    assert!(app.modules.git.pane.favorites.contains(&key("feature/a")));
+}
+
+#[test]
+fn branch_pane_settings_change_click_behavior_without_changing_filter() {
+    let mut app = app();
+    app.modules.git.branch = Some(key("main"));
+    {
+        let target = iced::widget::Id::new("git-pane-settings");
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1440., 1000.), app.view());
+        ui.click(target).unwrap();
+        for msg in ui.into_messages().map(crate::app::modules::host_message) {
+            let _ = app.update(msg);
+        }
+    }
+    assert!(app.modules.git.pane.settings.is_some());
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1440., 1000.), app.view());
+    ui.click(app.i18n.text(Key::GitHistoryTip)).unwrap();
+    for msg in ui.into_messages().map(crate::app::modules::host_message) {
+        let _ = app.update(msg);
+    }
+    assert!(app.modules.git.pane.settings.is_none());
+    assert!(app.modules.git.pane.navigate);
+    let _ = app.update_branch_selection(Event::Tip(key("feature/a")));
+    assert_eq!(app.modules.git.pane.focused, Some(key("feature/a")));
+    assert_eq!(app.modules.git.branch, Some(key("main")));
 }

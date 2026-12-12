@@ -5686,6 +5686,174 @@
           "src/ui/screens/diff.rs",
           "src/ui/theme/mod.rs"
         ]
+      },
+      {
+        "id": "project-bookmarks-outline",
+        "category": "added",
+        "text": {
+          "en": "Use line bookmarks and browse symbols or Markdown headings below the project tree.",
+          "ru": "Добавляйте закладки на строки и просматривайте структуру кода или заголовки Markdown под деревом проекта.",
+          "es": "Marca líneas y consulta los símbolos o encabezados de Markdown debajo del árbol del proyecto."
+        },
+        "sources": [
+          "src/ui/screens/workspace/outline.rs"
+        ]
+      },
+      {
+        "id": "quick-project-navigation",
+        "category": "added",
+        "text": {
+          "en": "Use shortcuts in the empty editor to find files, revisit recent files and navigate project folders.",
+          "ru": "Используйте подсказки в пустом редакторе для поиска файлов, открытия недавних файлов и перехода между папками.",
+          "es": "Usa los atajos del editor vacío para buscar archivos, abrir archivos recientes y recorrer las carpetas del proyecto."
+        },
+        "sources": [
+          "src/app/search_everywhere/recent.rs"
+        ]
+      },
+      {
+        "id": "editor-tab-controls",
+        "category": "added",
+        "text": {
+          "en": "Reopen closed tabs and customize tab appearance from the tab menu.",
+          "ru": "Открывайте заново закрытые вкладки и настраивайте их внешний вид через меню вкладок.",
+          "es": "Vuelve a abrir pestañas cerradas y personaliza su aspecto desde el menú de pestañas."
+        },
+        "sources": [
+          "src/app/tabs.rs"
+        ]
+      },
+      {
+        "id": "branch-header-actions",
+        "category": "added",
+        "text": {
+          "en": "Find branches and run Git actions directly from the workspace header.",
+          "ru": "Ищите ветки и выполняйте команды Git прямо из шапки проекта.",
+          "es": "Busca ramas y ejecuta acciones de Git desde la cabecera del espacio de trabajo."
+        },
+        "sources": [
+          "src/ui/screens/header_repositories/popup.rs"
+        ]
+      },
+      {
+        "id": "git-log-independent-tabs",
+        "category": "added",
+        "text": {
+          "en": "Open multiple Git logs, review file history and filter commits by branch, author or date.",
+          "ru": "Открывайте несколько вкладок журнала Git, просматривайте историю файла и фильтруйте коммиты по ветке, автору или дате.",
+          "es": "Abre varios registros de Git, consulta el historial de archivos y filtra las confirmaciones por rama, autor o fecha."
+        },
+        "sources": [
+          "src/app/logs.rs"
+        ]
+      },
+      {
+        "id": "working-changes-commit-form",
+        "category": "added",
+        "text": {
+          "en": "Reuse commit messages, amend the last commit or commit and push from the changes panel.",
+          "ru": "Выбирайте сообщения из истории, исправляйте последний коммит или создавайте и отправляйте коммит из панели изменений.",
+          "es": "Reutiliza mensajes, modifica la última confirmación o confirma y envía desde el panel de cambios."
+        },
+        "sources": [
+          "src/ui/screens/working_changes/form.rs"
+        ]
+      },
+      {
+        "id": "git-interrupted-operation",
+        "category": "added",
+        "text": {
+          "en": "Track rebase progress and open the list of conflicted files from the workspace header.",
+          "ru": "Следите за ходом перебазирования и открывайте список файлов с конфликтами из шапки проекта.",
+          "es": "Consulta el progreso del rebase y abre la lista de archivos con conflictos desde la cabecera del proyecto."
+        },
+        "sources": [
+          "src/ui/screens/header_repositories/operations.rs"
+        ]
+      },
+      {
+        "id": "git-simple-conflict-wand",
+        "category": "added",
+        "text": {
+          "en": "Use the wand to resolve simple text conflicts and review the result before saving.",
+          "ru": "Используйте волшебную палочку для разрешения простых текстовых конфликтов и проверяйте результат перед сохранением.",
+          "es": "Usa la varita para resolver conflictos de texto sencillos y revisa el resultado antes de guardar."
+        },
+        "sources": [
+          "src/domain/editor/conflicts/mod.rs"
+        ]
+      },
+      {
+        "id": "git-comparison-display-options",
+        "category": "added",
+        "text": {
+          "en": "Choose how comparisons handle whitespace, highlight changes and synchronize scrolling.",
+          "ru": "Настраивайте учёт пробелов, подсветку изменений и синхронную прокрутку при сравнении файлов.",
+          "es": "Configura el tratamiento de espacios, el resaltado de cambios y el desplazamiento sincronizado al comparar archivos."
+        },
+        "sources": [
+          "src/ui/screens/diff/toolbar.rs"
+        ]
+      },
+      {
+        "id": "compact-git-branches",
+        "category": "changed",
+        "text": {
+          "en": "Search the compact branch tree, mark favorites and access extra tools from the overflow menu.",
+          "ru": "Ищите ветки в компактном дереве, отмечайте избранные ветки и открывайте дополнительные инструменты через меню.",
+          "es": "Busca ramas en el árbol compacto, marca favoritas y abre herramientas adicionales desde el menú."
+        },
+        "sources": [
+          "src/modules/git/view/rail.rs"
+        ]
+      },
+      {
+        "id": "markdown-pane-width",
+        "category": "changed",
+        "text": {
+          "en": "Markdown previews now fill the available width of the editor pane.",
+          "ru": "Предпросмотр Markdown теперь занимает всю доступную ширину панели редактора.",
+          "es": "La vista previa de Markdown ahora ocupa todo el ancho disponible del panel del editor."
+        },
+        "sources": [
+          "src/ui/markdown/mod.rs"
+        ]
+      },
+      {
+        "id": "declaration-visible-target",
+        "category": "changed",
+        "text": {
+          "en": "Jump to declarations faster in JavaScript and TypeScript. Visible declarations stay in place.",
+          "ru": "Переход к объявлениям в JavaScript и TypeScript стал быстрее. Видимые объявления остаются на месте.",
+          "es": "Accede antes a las declaraciones en JavaScript y TypeScript. Las declaraciones visibles permanecen en su sitio."
+        },
+        "sources": [
+          "src/app/editor/definition.rs"
+        ]
+      },
+      {
+        "id": "vertical-scroll-drift",
+        "category": "fixed",
+        "text": {
+          "en": "Vertical scrolling in code and comparisons ignores small sideways movements.",
+          "ru": "При вертикальной прокрутке кода и сравнений редактор игнорирует небольшие движения вбок.",
+          "es": "El desplazamiento vertical en el código y las comparaciones ignora pequeños movimientos laterales."
+        },
+        "sources": [
+          "vendor/iced_widget/src/scroll_axis.rs"
+        ]
+      },
+      {
+        "id": "close-comparison-flash",
+        "category": "fixed",
+        "text": {
+          "en": "Closing a Git comparison no longer flashes the working file.",
+          "ru": "При закрытии сравнения Git рабочий файл больше не появляется на мгновение.",
+          "es": "Al cerrar una comparación de Git, el archivo de trabajo ya no aparece un instante."
+        },
+        "sources": [
+          "src/app/tabs/comparison.rs"
+        ]
       }
     ]
   }

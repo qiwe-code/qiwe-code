@@ -40,13 +40,11 @@ it. QIWE Code remembers the side, width, and visibility across restarts.
 Open Settings from the button to the right of **Refresh Git repositories**. Hover over the footer
 path to see its full value. Click it to copy the path.
 
-The header shows up to two repository badges with their current branches. Projects with more
-repositories show an arrow listing the remaining repository names and current branches. Click a
-repository badge or list entry to open Git history and reveal that repository's current branch. This
-selects its history filter without checking out a branch or changing project files. For a single
-repository, the badge preserves the selected history filter. If Git history is already open, the
-branches block shows a blue outline for 700 milliseconds. Clicking again restarts that interval.
-Escape or clicking outside closes the repository list.
+The header shows the current branches beside the project name. An arrow lists additional
+repositories when the project contains more than two. Select a branch label or repository entry to
+open a popup. Search branch names and actions without changing the history filter. Select a branch
+to open its [Git actions](git-actions.md). Choose **Show Git history** to reveal the repository in
+the bottom panel. Escape or a click outside closes the popup.
 
 Choose **Select Opened File** beside **Project Files** to expand its parent folders and reveal the
 selected local file. The control becomes available for local file tabs inside the project. Open **…
@@ -57,10 +55,11 @@ permanent tab preserves it. Disabling previews makes existing temporary tabs per
 remembers this setting after restart. New installations and existing workspaces start with previews
 disabled.
 
-Git colors ignored files and directories orange. Tab labels use the same Git status colors as file
-rows. Click a colored mark beside the editor's line numbers to see the previous and current lines.
-Green marks show additions. Blue marks show replacements. Red marks anchor deletions to the nearest
-remaining line.
+Project Files shows white names in dark themes and dark names in light themes. A warm background
+marks files and directories that Git ignores. Selection takes priority over this background. Changed
+files keep their Git colors. Tabs still show ignored names in orange. Click a colored mark beside
+the editor's line numbers to see the previous and current lines. Green marks show additions. Blue
+marks show replacements. Red marks anchor deletions to the nearest remaining line.
 
 Right-click a file or folder in the project tree to open its context menu. Right-click empty space
 to work in the project root. Menus grow slightly as they open. Submenus overlap the parent menu. On
@@ -236,11 +235,11 @@ One click selects a project and immediately displays its files beside the projec
 panel sits between its vertical toolbar and the source preview. The files view lists project
 contents directly, without a collapsible project row. Nested folders keep their expansion arrows.
 The sidebar always retains its projects. Use the file toolbar to select **Project files** directly.
-The empty preview hides its **Project files** button while that panel is already visible. The button
-remains available when the panel is hidden or **Uncommitted files** is selected. The panel heading
-aligns with the first toolbar button. Panel content and status messages share the heading's left
-inset. The scroll area fills the file panel. Scrollbars stay at its edges, regardless of filename
-length.
+The empty project preview uses the same background as an open file. The empty preview hides its
+**Project files** button while that panel is already visible. The button remains available when the
+panel is hidden or **Uncommitted files** is selected. The panel heading aligns with the first
+toolbar button. Panel content and status messages share the heading's left inset. The scroll area
+fills the file panel. Scrollbars stay at its edges, regardless of filename length.
 
 Click the active file toolbar icon again to hide its panel. The source preview fills the available
 width while the toolbar remains visible. Click either icon to reopen its panel. Open files, source
@@ -313,6 +312,28 @@ Saved settings carry an explicit format version. Documents from a newer applicat
 without changes and stay untouched; QIWE Code explains that the application needs an update and
 pauses saving instead of overwriting them.
 
+## Bookmarks and structure
+
+**Bookmarks** and **Structure** share a pane below the project tree. Drag the divider to adjust
+their height. Select the active tool again to close only the lower pane. Each pane scrolls
+independently.
+
+Press Command+2 to open **Bookmarks**. Press F11 to add or remove a bookmark at the caret. Select a
+bookmark to return to its line. The pencil changes its name. The trash button removes it. The eye
+menu toggles grouping by file. Bookmarks store project-relative paths, line numbers and optional
+names. Moving files or inserting lines can change where a bookmark points.
+
+Press Command+7 to open **Structure**. Both panel shortcuts use Ctrl on Windows and Linux. Change
+the shortcuts under **Settings**. Filter either tree by name and use the arrows to fold branches.
+Click a declaration or heading to open its source. The eye menu controls alphabetical sorting and
+field visibility.
+
+Structure reads the current local draft in the background. It lists up to 3,000 entries. Bundled
+grammars cover Rust, Go, PHP, JavaScript, TypeScript, JSX, TSX, HTML, JSON and JSON with comments.
+Line patterns cover Markdown headings, Python declarations, shell functions, CSS selectors, YAML,
+TOML and environment keys. Other text formats use common declaration patterns. Line patterns may
+miss multiline declarations or misinterpret comments.
+
 ## Source preview
 
 The code area uses a separate neutral background from surrounding panels. Dark appearance uses a
@@ -347,7 +368,8 @@ bound syntax work.
 
 The preview cannot edit files. Only visible lines and nearby lines become widgets. The visible range
 follows the panel height. Stable line identities preserve text layout while scrolling. Long lines
-stay unwrapped and use horizontal scrolling.
+stay unwrapped and use horizontal scrolling. The viewer finds search matches for each visible row by
+line number. It applies all matches in one pass through the row.
 
 The viewer prepares new rows in small groups while scrolling. Source text uses Menlo on macOS and
 Consolas on Windows. Linux uses the renderer's monospace family. Text selection uses the same font
@@ -362,9 +384,16 @@ open with an explanation. Escape or **Cancel** closes the dialog. Settings lists
 
 Press Shift twice within 300 milliseconds to open **Search everywhere** over the workspace. The
 popup lists files of the selected project and projects from every space. Press Shift+Command+O on
-macOS or Ctrl+Shift+N on Windows and Linux to open it with files only. Both shortcuts can change in
-settings. The Go to File shortcut matches JetBrains defaults. The double-Shift opening cannot change
-because shortcut storage holds single combinations only.
+macOS or Ctrl+Shift+N on Windows and Linux to open it with files only. Append a line number to the
+file name, as in `main.rs:42`. The empty editor shows clickable shortcuts. You can also drop files
+there. Settings let you change key combinations. Double Shift stays fixed.
+
+Press Command+E for **Recent Files** or Shift+Command+E for **Recent Locations**. The current
+session keeps up to 80 locations across projects. Each project shows only its own entries. Locations
+show up to five lines of code. Select **Show edited only** to filter the list. Press Command+Up for
+the **Navigation Bar**. Use Up and Down to select a space or project. Press Enter to open it. With
+an empty query, Right opens the selection and Left returns to spaces. Use Ctrl instead of Command on
+Windows and Linux for these three shortcuts.
 
 Type to filter the list. Matching ignores letter case while the query holds no uppercase letter.
 Characters may skip other characters in between. File matches rank by file name first, then by the
@@ -425,15 +454,28 @@ Scrollbar handles stay at least 28 pixels long in normal panels, even with very 
 small panels use a shorter handle that fits their rail. Dragging reaches both ends without changing
 the scroll range.
 
-Opened files appear in a compact tab strip with file icons and close buttons. Opening or selecting
-an editable file focuses its editor. Returning to an open file keeps its cursor, selection, and
-scroll position. Commit versions use separate tabs with revision identifiers. Hovering a tab shows
-its complete path and revision. Tab widths grow with their labels and reserve space for the close
-button. File names use at most 35 characters, including the trailing ellipsis for longer names.
-Commit tabs retain a separate seven-character revision identifier after the file name.
+Open **…** at the end of the tab strip to search for files or reopen recently closed tabs. The menu
+also closes all tabs or only unmodified tabs. The latter keeps unsaved files, pending saves, working
+comparisons, and files with known Git changes open. Closing all tabs uses the normal save checks.
+Reopening restores the active file first when it was a permanent tab.
+
+Choose **Configure editor tabs** or open **Settings → Editor tabs**. Move the strip to the bottom,
+hide icons or extensions, or show parent folders for matching names. You can move close buttons to
+the left and choose which neighbor becomes active after closing a tab. This page also controls
+single-click previews and session restoration.
+
+By default, opened files appear in a compact tab strip with file icons and close buttons. Opening or
+selecting an editable file focuses its editor. Returning to an open file keeps its cursor,
+selection, and scroll position. Commit versions use separate tabs with revision identifiers.
+Hovering a tab shows its complete path and revision. Tab widths grow with their labels and reserve
+space for the close button. File names use at most 35 characters, including the trailing ellipsis
+for longer names. Commit tabs retain a separate seven-character revision identifier after the file
+name.
 
 The tab strip scrolls horizontally when needed and reveals the selected tab. Closing the active tab
-selects its neighbor. When tabs exceed the available width, an arrow appears before the source-view
+selects its neighbor directly. Closing a background tab leaves the active file in place. A pending
+or failed refresh keeps the last two-column Git comparison visible until the tab closes or a new
+comparison arrives. When tabs exceed the available width, an arrow appears before the source-view
 controls. The arrow opens a scrollable list of all open files, including their commit identifiers
 when applicable. Choosing a file activates and reveals its existing tab. Escape or clicking outside
 closes the list. Command+W closes the active tab on macOS. Ctrl+W closes the active tab on Windows
@@ -489,9 +531,26 @@ files and uncommitted files share the same tree style. Their folders compact con
 directories and show file counts. File tooltips describe each status. Ignored files keep their
 normal appearance. Status and the open working file refresh in the background every three seconds.
 
-The uncommitted files panel has a toolbar below its heading separator. Its refresh button manually
-reloads working-file status and the open working file. Existing rows remain visible during refresh.
-Manual refresh also retries repositories after automatic status polling stops.
+The uncommitted files panel has a 30-pixel toolbar below its heading separator. It uses 18-pixel
+icons and checkboxes. Its refresh button manually reloads working-file status and the open working
+file. Existing rows remain visible during refresh. Manual refresh also retries repositories after
+automatic status polling stops.
+
+Grouping, commit options, message history, and rollback open beside their buttons. These menus keep
+the file list and message editor in place. Press Escape or click outside to close a menu.
+
+Use **Group by** to toggle directories, repositories, and ignored entries. Expand or collapse all
+folders from the toolbar. Select files with their checkboxes. The check button selects all eligible
+files in the current repository or clears the selection. Rollback requires confirmation. It restores
+modified or deleted tracked files from HEAD and discards staged and unstaged edits.
+
+Open the commit editor with Cmd+K on macOS or Ctrl+K on other platforms. The editor uses saved file
+contents, including unstaged changes in selected files. Other staged files stay in the index. Use
+Ctrl+Alt+G for grouping, Ctrl+Alt+Z for rollback, and Ctrl+Alt+Y for the last 20 commit messages.
+Ctrl+Alt+M toggles Amend. Amend replaces the latest commit and can change only its message. The
+settings button offers an author override, a Signed-off-by trailer, and a whitespace check. Press
+Cmd+Enter or Ctrl+Enter in the message field to commit. Add Shift to open the push dialog after Git
+creates the commit. Review the destination before sending changes.
 
 Working-file comparisons use the current branch's `HEAD`, including both staged and unstaged
 changes. Two-column comparisons use green for additions, blue for replacements, and red for
@@ -502,17 +561,32 @@ Comparisons open in two columns by default. The previous version appears on the 
 version appears on the right. Each column shows its own line numbers and syntax colors. Colored
 connectors join changed blocks. Changed words receive stronger highlights. Empty rows align
 insertions and deletions with the other version. Both columns scroll together horizontally and
-vertically.
+vertically. Turn off **Synchronize scrolling** to move each column independently. Turn it on again
+to align the columns. The editor hides connectors during independent scrolling.
+
+Use the comparison toolbar to switch between **Side by side** and **Unified**. By default, **Do not
+ignore** compares all whitespace. **Trim whitespaces** ignores whitespace at line edges. **Ignore
+whitespaces** also ignores spaces within lines. The last option also ignores empty lines. Choose
+**Do not ignore** before staging or restoring a change.
+
+**Highlight words** is the default. Select line or character highlighting to change the detail
+level. **Highlight split changes** separates adjacent changed rows for navigation. **Do not
+highlight** keeps the navigation controls available. Each tab keeps its own whitespace and
+highlighting choices.
+
+Use the file list in a commit comparison to browse the folders and files of that commit. The left
+and right arrows open adjacent files. Use Option+Left or Option+Right on macOS. Use Alt+Left or
+Alt+Right on Windows and Linux.
 
 Drag the divider grip beside the center scrollbar to change the column widths. QIWE Code saves the
 width ratio for all two-column comparisons across restarts. Both columns stay visible as you resize
 them.
 
-Two-column comparisons use one vertical scrollbar between the columns. The scrollbar shows changes
-throughout the file, including changes outside the visible area. Green marks identify additions,
-blue marks identify replacements, and red marks identify deletions. Both comparison views include
-these marks. Folding or expanding unchanged ranges updates their positions. The marks leave the
-scrollbar handle visible and preserve wheel scrolling and dragging.
+Two-column comparisons use one vertical scrollbar between the columns. The unified view shows change
+marks beside its scrollbar, including changes outside the visible area. Green marks identify
+additions, blue marks identify replacements, and red marks identify deletions. Folding or expanding
+unchanged ranges updates their positions. The marks leave the scrollbar handle visible and preserve
+wheel scrolling and dragging.
 
 Use the view button beside the file tabs to switch between two columns and the unified single
 column. QIWE Code saves this choice for all files and across restarts. Both views retain their
@@ -532,34 +606,70 @@ views. Vertical scrolling moves numbers with their corresponding source rows. Sp
 line keeps the horizontal scrollbar clear. In two-column comparisons, the line number background
 continues through empty rows and below the last line.
 
-Use the button beside the file tabs to collapse unchanged lines. Changed lines keep their original
-line numbers and colors. Click a collapsed range to expand that range. The button restores all lines
-and the previous scroll position. This mode applies to all files, including commit versions. QIWE
-Code saves the mode across restarts and applies it to new and restored tabs. Each tab retains its
+Use the comparison toolbar to collapse unchanged lines. Changed lines keep their original line
+numbers and colors. Click a collapsed range to expand that range. The button restores all lines and
+the previous scroll position. This mode applies to all files, including commit versions. QIWE Code
+saves the mode across restarts and applies it to new and restored tabs. Each tab retains its
 individually expanded ranges while its contents remain unchanged. Files without unchanged ranges or
 valid comparisons do not show this button.
 
 ## Git
+
+The header shows active Git operations and conflicts. Click the indicator to review affected files,
+continue an operation, or abort it. See
+[interrupted Git operations](git-actions.md#follow-an-interrupted-git-operation).
+
+Click **+** beside **Log** to open another log in the Git panel. Each log tracks its own search,
+branch filter, selected commit, and pane layout. Open the arrow menu and choose **Open New Git Log
+Editor Tab** to place a log alongside source files. Close additional logs with their close buttons.
+Switching projects clears these logs. Both locations use compact, single-line commit rows.
+
+Select a project file and open **Show History** from the same menu. The history starts at HEAD and
+follows renames. Choose another branch to inspect its revisions. Select a revision to preview its
+patch. **Show diff** opens the full comparison in the editor. **Show all affected files** lists
+every file in the commit. Select a file to open its comparison. Use **View options** to change
+columns, show commit details, or move the preview below the list. Enable **GPG signature** to
+request verification from Git. The column uses Git’s signature status codes. For example, G
+indicates a good signature, B indicates a bad signature, and N indicates an unsigned commit.
 
 Drag either vertical separator to resize the branches, history, and changed-files columns. Column
 widths remain available during the current application session. Commit titles and branch names keep
 their truncation marker on one line. Branch names fit the available width, including folder names.
 Hover over a branch to see its full name.
 
-History opens without a selected commit. Selecting a commit opens its changed-files column. Close
-that column with its cross to clear the selection. Open file tabs remain available. Selecting
-another branch also closes the changed-files column.
+Selecting a commit opens its changed files. Changing the branch filter clears the selection. Hover
+over the author below the file tree to see their email. The details list branches containing the
+commit. Use **View options** to group files by directory, hide details, or preview changes below the
+tree. Choose **Show diff** for the full comparison. **History up to here** follows the file back
+from the selected commit. **Revert selected changes** reverses that file’s patch in the working copy
+after confirmation. Save or resolve local edits before reverting. The action leaves the index and
+commit history unchanged.
+
+The arrow at the bottom of the branch toolbar opens actions that do not fit the panel.
 
 Install Git and make it available on `PATH`. The Git panel displays local branches, remote branches,
 commit ancestry, and files changed by a selected commit. Selecting a branch filters history without
 checking it out. Search matches commit messages, authors, hashes, references, and dates. The search
-field sits above the commits column. Its position and width follow the column when separators move.
+field follows the commits column. Use **Cc** for case-sensitive search or `.*` for regular
+expressions. Open **Branch** to search favorites, local branches, remote branches, and tags. Choose
+**All** to include all references. **User** lists project authors. **Date** filters commit times by
+the last 24 hours, seven days, or calendar dates. Select one day or both ends of a range in UTC.
+Choose **Apply**. Choose **All** to clear a filter.
 
-The branch toolbar offers **Fetch all remotes**, **New branch**, **Update selected**, and **Push**.
-Right-click a branch for **Checkout**, **New branch from…**, **Update**, **Push**, **Rename**, and
-**Delete**. Each operation targets that branch. Unavailable actions remain disabled. Creation,
-renaming, pushing, and deletion use dialogs. See [Git actions](git-actions.md) for operation
-behavior.
+The sort menu offers commit date order and topological order. It also supports first-parent history
+and hiding merges. Collapse linear branches to keep the endpoints and named references. Searching
+shows matching commits regardless of folding. Use **View options** to adjust references, graph
+lines, timestamps, and highlights. **Not cherry-picked into HEAD** compares the selected branch with
+the working branch using Git patch equivalence. Under **Columns**, enable **Hash** to copy a commit
+identifier. Enabling GPG signatures requests verification from Git. Select a commit before using
+**Cherry-pick commit**. Each log maintains its own filters and column choices.
+
+Use the left toolbar to create, update, delete, compare, fetch, or push branches. The folder button
+groups names by prefix. The two buttons below expand and collapse the tree. Open branch settings to
+choose whether a click filters history or jumps to the branch tip. Right-click a branch for
+**Checkout**, **New branch from…**, **Update**, **Push**, **Rename**, and **Delete**. Each operation
+targets that branch. Unavailable actions remain disabled. Creation, renaming, pushing, and deletion
+use dialogs. See [Git actions](git-actions.md) for operation behavior.
 
 Hold Command on macOS or Ctrl on Windows and Linux to select several branches or branch folders.
 Folders select their nested branches. The counter below the branch list shows the selected branch
@@ -591,9 +701,10 @@ Repository labels in history fit their text and sit close to the graph. Long lab
 
 For multiple repositories, history initially includes references from every repository. Colored
 labels identify each commit's repository. Branches appear under separate repository headings.
-Selecting a branch shows that repository's branch history. **All repositories** restores the
-combined history. Search also matches repository names. Pipeline data follows the selected
-repository.
+Selecting a branch loads history only for its repository. Other repositories retain their branch
+lists. If the read fails, the filter returns to the last visible history. **All repositories**
+restores the combined history. Search also matches repository names. Pipeline data follows the
+selected repository.
 
 Local branches, remote branches, and tags have separate groups. Click a group heading to collapse or
 expand it. Each heading shows a small expansion arrow. Groups collapse independently and preserve
@@ -633,10 +744,11 @@ first parent. Root commits compare against an empty tree. Commit previews highli
 that same parent. Deleted files show their previous contents in red. The file tab identifies the
 selected commit. Other files open their selected commit revision.
 
-Press **F4** from a Git comparison or revision tab to open the current file on disk. The Git tab
-stays open. If the working file is already open, QIWE selects its existing tab. QIWE maps the cursor
-and selection to the working file when it can. Change the shortcut under **Settings → Shortcuts →
-Open Working File**.
+Press **F4** from a Git comparison or revision tab to open the current file on disk. On macOS,
+**Command+Down** also opens the working file from a comparison. The Git tab stays open. If the
+working file is already open, QIWE selects its existing tab. QIWE maps the cursor and selection to
+the working file when it can. Change the shortcut under **Settings → Shortcuts → Open Working
+File**.
 
 Edit the working file directly in the right pane of a side-by-side comparison. The previous version
 stays selectable. Use the vertical scrollbar between the panes to scroll both versions. The
@@ -920,14 +1032,14 @@ a button to see its name.
   type, before autosave.
 - **Preview** uses the full pane for the formatted document.
 
-The formatted document centers a reading column in both views. Text wraps as the pane narrows.
-Headings, quotes, and code use distinct styles from the current theme. Long code lines scroll
-horizontally inside their blocks. Drag across the formatted text to select it. Use the Copy shortcut
-to copy the selection. Use Select All to select the formatted document after clicking its text. Web
-links open in the browser. Relative file links in local documents open their targets in QIWE.
-Switching views keeps each tab's draft, cursor, selection, and undo history. The source view stays
-read-only for revisions and large files. Large files display one page at a time. Comparison tabs
-keep their comparison controls.
+The formatted document fills its pane in both views, leaving 24 pixels on each side. Text wraps as
+the pane narrows. Headings, quotes, and code use distinct styles from the current theme. Long code
+lines scroll horizontally inside their blocks. Drag across the formatted text to select it. Use the
+Copy shortcut to copy the selection. Use Select All to select the formatted document after clicking
+its text. Web links open in the browser. Relative file links in local documents open their targets
+in QIWE. Switching views keeps each tab's draft, cursor, selection, and undo history. The source
+view stays read-only for revisions and large files. Large files display one page at a time.
+Comparison tabs keep their comparison controls.
 
 ### File tab limits and saving
 
@@ -952,13 +1064,16 @@ The file panel, file tabs, and deployment panel have borders against the code ar
 follow the cursor. File lists scroll horizontally when a visible row exceeds their width. The status
 bar aligns background operations to the right.
 
-The editor follows trackpad movement in pixels. Mouse wheel scrolling slows smoothly to a stop. When
-every line fits vertically, the editor keeps the vertical position fixed. Disable **Interface
-animations** to apply mouse wheel movement immediately. Reduce Motion on macOS also makes mouse
-wheel movement immediate. The editor keeps its vertical scrollbar handle visible in large files.
-Drag the handle or click its track to scroll without moving the text cursor. Long source lines also
-show a horizontal scrollbar. Use a sideways trackpad gesture, Shift with the mouse wheel, or drag
-the horizontal handle to see the rest of a line.
+The editor follows trackpad movement in pixels. Code views and diffs ignore sideways drift during
+vertical scrolling. To start horizontal scrolling, move at least five pixels sideways with more than
+1.5 times the vertical movement. Small consecutive sideways movements count together. Shift with the
+wheel bypasses this threshold. In the editor, both axes use the same mouse wheel distance and slow
+smoothly to a stop. When every line fits vertically, the editor keeps the vertical position fixed.
+Disable **Interface animations** to apply mouse wheel movement immediately. Reduce Motion on macOS
+also makes mouse wheel movement immediate. The editor keeps its vertical scrollbar handle visible in
+large files. Drag the handle or click its track to scroll without moving the text cursor. Long
+source lines also show a horizontal scrollbar. Use a sideways trackpad gesture, Shift with the mouse
+wheel, or drag the horizontal handle to see the rest of a line.
 
 ## Explain with Codex
 

@@ -312,3 +312,77 @@ async fn edit_message_preserves_commit_contents_and_staged_changes() {
         "example.txt"
     );
 }
+
+#[tokio::test]
+async fn branch_pane_compares_committed_tips_and_filters_authors() {
+    use super::super::tests::{command, repository};
+    let dir = repository();
+    let root = dir.path();
+    commit(root, "Before", "base\n");
+    command(root, &["branch", "other"]);
+    command(root, &["config", "user.email", "other@example.org"]);
+    commit(root, "After", "current\n");
+    std::fs::write(root.join("example.txt"), "working\n").unwrap();
+    let target = branch(root, "other");
+    let context = inspect(&target).await.unwrap();
+    let output = execute(&target, Action::Compare, &context, &Input::default())
+        .await
+        .unwrap();
+    assert!(
+        matches!(output,Output::Patch(p) if p.contains("-current\n+base") && !p.contains("working"))
+    );
+    let mine = super::super::mine(vec![root.to_owned()]).await;
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine.first().unwrap().reference, "refs/heads/main");
+}
+
+#[tokio::test]
+async fn rebase_activity_survives_resolution_until_continue() {
+    use super::super::tests::{command, repository};
+    use crate::{
+        domain::changes::OperationKind,
+        infrastructure::repository::{mark_resolved, working_status},
+    };
+    let dir = repository();
+    let root = dir.path();
+    commit(root, "Base", "base\n");
+    command(root, &["switch", "-c", "topic"]);
+    commit(root, "Topic", "topic\n");
+    command(root, &["switch", "main"]);
+    commit(root, "Main", "main\n");
+    command(root, &["switch", "topic"]);
+    assert!(run(root, &["rebase", "--merge", "main"]).await.is_err());
+    let status = working_status(root.into()).await.unwrap();
+    let path = root.join("example.txt");
+    assert!(status.conflicts.contains(&path));
+    let op = status.operations.values().next().unwrap();
+    assert_eq!(op.kind, OperationKind::Rebase);
+    assert!(op.blocked);
+    assert_eq!(op.step, Some((1, 1)));
+    let original = std::sync::Arc::new(std::fs::read_to_string(&path).unwrap());
+    assert!(
+        mark_resolved(root.into(), path.clone(), original.clone())
+            .await
+            .is_err()
+    );
+    std::fs::write(&path, "reviewed\n").unwrap();
+    assert!(
+        mark_resolved(root.into(), path.clone(), original)
+            .await
+            .is_err()
+    );
+    mark_resolved(root.into(), path, "reviewed\n".to_owned().into())
+        .await
+        .unwrap();
+    let status = working_status(root.into()).await.unwrap();
+    assert!(status.conflicts.is_empty());
+    let op = status.operations.values().next().unwrap();
+    assert!(!op.blocked);
+    let target = key(root, op.head.clone());
+    let context = inspect(&target).await.unwrap();
+    execute(&target, Action::Continue, &context, &Input::default())
+        .await
+        .unwrap();
+    assert!(!working_status(root.into()).await.unwrap().has_activity());
+    assert_eq!(command(root, &["show", "HEAD:example.txt"]), "reviewed");
+}

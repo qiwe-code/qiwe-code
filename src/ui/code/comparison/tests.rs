@@ -127,9 +127,14 @@ fn very_long_changed_lines_use_line_highlighting_without_word_work() {
     let before = "x".repeat(9000);
     let after = "y".repeat(9000);
     assert!(
-        emphasis(&before, &after, Instant::now() + Duration::from_secs(1))
-            .iter()
-            .all(Vec::is_empty)
+        emphasis(
+            &before,
+            &after,
+            Instant::now() + Duration::from_secs(1),
+            Highlight::Words
+        )
+        .iter()
+        .all(Vec::is_empty)
     );
 }
 
@@ -180,4 +185,76 @@ fn unified_rows_keep_both_line_numbers_and_share_word_highlights() {
         assert_eq!(highlighted, expected);
     }
     assert!(comparison.unified_line(document.lines.len()).is_none());
+}
+
+fn configured(before: &str, after: &str, spaces: SpacePolicy, highlight: Highlight) -> Document {
+    Document::new(after.into(), "txt").compare_with(
+        Source {
+            text: after.into(),
+            previous: Some(before.into()),
+            ..Default::default()
+        },
+        "txt",
+        true,
+        Options { spaces, highlight },
+    )
+}
+
+#[test]
+fn diff_toolbar_filters_preserve_original_lines_and_numbers() {
+    let before = "  let x = 1;  \nhello world\nend\n";
+    let after = "let x = 1;\nhelloworld\n\nend\n";
+    let counts = [
+        SpacePolicy::Exact,
+        SpacePolicy::Trim,
+        SpacePolicy::Ignore,
+        SpacePolicy::IgnoreBlank,
+    ]
+    .map(|spaces| {
+        let doc = configured(before, after, spaces, Highlight::Words);
+        let c = doc.comparison.as_ref().unwrap();
+        assert_eq!(c.before_text.as_str(), before);
+        assert_eq!(doc.text, after);
+        if spaces != SpacePolicy::Exact {
+            assert_eq!(c.originals[&0].source.as_ref(), "  let x = 1;  ");
+        }
+        assert_eq!(c.after_line_at(c.rows.len() - 1), 3);
+        c.rows.iter().filter(|row| row.change.is_some()).count()
+    });
+    assert_eq!(counts, [3, 2, 1, 0]);
+    let doc = configured(
+        "keep\nend\n",
+        "keep\n\nadded\nend\n",
+        SpacePolicy::IgnoreBlank,
+        Highlight::Words,
+    );
+    let c = doc.comparison.unwrap();
+    assert_eq!(c.hunks.len(), 1);
+    assert_eq!(c.hunks[0].source_lines(Side::After), 2..3);
+}
+#[test]
+fn diff_toolbar_emphasis_and_split_navigation_follow_the_selected_mode() {
+    for mode in [
+        Highlight::Words,
+        Highlight::Characters,
+        Highlight::Lines,
+        Highlight::Split,
+        Highlight::Off,
+    ] {
+        let doc = configured("alpha\nhello\n", "alpHa\nworld\n", SpacePolicy::Exact, mode);
+        let c = doc.comparison.unwrap();
+        let first = c.rows[0].cells[1].as_ref().unwrap();
+        assert_eq!(c.hunks.len(), if mode == Highlight::Split { 2 } else { 1 });
+        assert_eq!(
+            c.unified_line(first.index).unwrap().change.is_none(),
+            mode == Highlight::Off
+        );
+        match mode {
+            Highlight::Words | Highlight::Split => {
+                assert_eq!(first.emphasis.first(), Some(&(0..5)))
+            }
+            Highlight::Characters => assert_eq!(first.emphasis.first(), Some(&(3..4))),
+            _ => assert!(first.emphasis.is_empty()),
+        }
+    }
 }

@@ -57,6 +57,7 @@ fn all_catalogs_have_the_complete_key_set_and_resolve_without_errors() {
             let mut args = FluentArgs::new();
             match key {
                 Key::WindowZoomPercentage => args.set("zoom", 110),
+                Key::GitFileHistory | Key::GitHistoryTitle => args.set("file", "page.tsx"),
                 Key::NestSchematic | Key::NestSchematicDescription => {
                     args.set("kind", "controller")
                 }

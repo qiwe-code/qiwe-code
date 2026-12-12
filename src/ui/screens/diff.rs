@@ -1,6 +1,6 @@
 //! Render synchronized comparison panes with shared folding and change connectors.
 
-use crate::ui::presentation::{IconButton, divider, vertical_divider};
+use crate::ui::presentation::{divider, vertical_divider};
 use crate::ui::theme::iced;
 use crate::{
     app::{App, Message},
@@ -12,9 +12,7 @@ use crate::{
             comparison::{CENTER_SCROLL_ID, Cell, Comparison, Hunk, Side},
             folding::SideRow,
         },
-        file_icons,
-        icons::Icon,
-        resize, theme,
+        file_icons, resize, theme,
     },
 };
 use iced::{
@@ -47,75 +45,8 @@ fn visible_offset(offset: f32, content_height: f32, viewport_height: f32) -> f32
         .round()
 }
 
-pub(super) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
-    use crate::app::tabs::comparison::Event;
-    let tab = app.preview();
-    let document = tab.document.as_ref()?;
-    let comparison = document.comparison.as_ref()?;
-    let count = comparison.hunks.len();
-    let selected = tab.selected_hunk.filter(|index| *index < count);
-    let nav = |next, label, icon, id| {
-        container(IconButton::Compact.view(
-            &app.i18n,
-            icon,
-            label,
-            (count > 0).then_some(Message::Comparison(Event::Step(next))),
-        ))
-        .id(id)
-    };
-    let mut args = FluentArgs::new();
-    args.set("current", selected.map_or(0, |index| index + 1) as i64);
-    args.set("count", count as i64);
-    let mut bar = row![
-        nav(
-            false,
-            Key::DiffPreviousChange,
-            Icon::Up,
-            "diff-previous-change"
-        ),
-        text(app.i18n.format(Key::DiffChangeCount, &args))
-            .size(12)
-            .style(theme::MUTED.text()),
-        nav(true, Key::DiffNextChange, Icon::Down, "diff-next-change"),
-        space::horizontal(),
-    ]
-    .align_y(Alignment::Center)
-    .spacing(6);
-    if tab.working_comparison() {
-        let message = |event: fn(u64, [u8; 32], usize) -> Event| {
-            selected.map(|index| Message::Comparison(event(tab.id, document.fingerprint, index)))
-        };
-        let restore = theme::compact_button(app.i18n.text(Key::DiffRestore))
-            .on_press_maybe(message(Event::Restore).filter(|_| tab.can_restore_hunk()));
-        let stage = theme::compact_button(app.i18n.text(Key::DiffStage))
-            .on_press_maybe(message(Event::Stage).filter(|_| tab.can_stage_hunk()));
-        let stage = container(stage).id("diff-stage-selected");
-        let stage: Element<'_, Message> =
-            if tab.editor.as_ref().is_some_and(|buffer| buffer.protected()) {
-                crate::ui::tooltip::view(
-                    stage,
-                    text(app.i18n.text(Key::DiffStageSaveFirst)).size(12),
-                    crate::ui::tooltip::Position::Bottom,
-                )
-                .into()
-            } else {
-                stage.into()
-            };
-        bar = bar
-            .push(container(restore).id("diff-restore-selected"))
-            .push(stage);
-    }
-    Some(
-        column![
-            container(bar)
-                .width(Length::Fill)
-                .padding([2, 8])
-                .style(theme::surface),
-            divider()
-        ]
-        .into(),
-    )
-}
+mod toolbar;
+pub(super) use toolbar::{file_overlay, toolbar};
 
 pub(super) fn view<'a>(
     app: &'a App,
@@ -167,26 +98,28 @@ pub(super) fn view<'a>(
         let row_height = app.workspace.preferences.code_size as f32
             * (f32::from(app.workspace.preferences.code_line_height) / 100.);
         let top_inset = editor.map_or(0., |_| crate::ui::editor::TEXT_PADDING);
+        let scroll_height =
+            content_height(preview.folding.side_len(comparison), row_height, top_inset);
         let bridges = stack![
             canvas::Canvas::new(Connectors {
-                hunks: preview.folding.side_hunks(comparison),
+                hunks: if preview.independent_after.is_some()
+                    || comparison.options.highlight == code::comparison::Highlight::Off
+                {
+                    &[]
+                } else {
+                    preview.folding.side_hunks(comparison)
+                },
                 row_height,
                 offset: preview.diff_scroll_y,
                 top_inset,
-                content_height: content_height(
-                    preview.folding.side_len(comparison),
-                    row_height,
-                    top_inset,
-                ),
+                content_height: scroll_height,
                 editor: editor.map(|buffer| &buffer.content),
             })
             .width(bridge_width)
             .height(Length::Fill),
-            container(center_scroll(
-                app, document, comparison, row_height, rail_width, top_inset
-            ))
-            .center_x(bridge_width)
-            .height(Length::Fill)
+            container(center_scroll(app, scroll_height, rail_width))
+                .center_x(bridge_width)
+                .height(Length::Fill)
         ];
         let after_pane = editor.map_or_else(
             || pane(app, document, comparison, Side::After, narrower_width, 0.),
@@ -229,47 +162,22 @@ pub(super) fn view<'a>(
     .into()
 }
 
-fn center_scroll<'a>(
-    app: &'a App,
-    document: &'a Document,
-    comparison: &'a Comparison,
-    row_height: f32,
-    rail_width: f32,
-    top_inset: f32,
-) -> Element<'a, Message> {
-    responsive(move |viewport| {
-        let preview = app.preview();
-        let rows = preview.folding.side_len(comparison);
-        let rail = scrollable(space().height(content_height(rows, row_height, top_inset)))
-            .id(CENTER_SCROLL_ID)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .direction(scrollable::Direction::Vertical(code::overview::scrollbar()))
-            .wheel_scroll_scale(theme::CODE_WHEEL_SCROLL_SCALE)
-            .style(theme::scroll)
-            .on_scroll(move |viewport| Message::DiffScrolled {
-                id: preview.id,
-                side: Side::Before,
-                x: preview.diff_scroll_x,
-                y: viewport.absolute_offset().y,
-            });
-        code::overview::view(
-            rail,
-            document,
-            &preview.folding,
-            code::overview::Rows::Split,
-            code::overview::Layout {
-                rows,
-                row_height,
-                top_inset,
-                viewport,
-                content_width: viewport.width,
-            },
-        )
-    })
-    .width(rail_width)
-    .height(Length::Fill)
-    .into()
+fn center_scroll(app: &App, content_height: f32, rail_width: f32) -> Element<'_, Message> {
+    let preview = app.preview();
+    scrollable(space().height(content_height))
+        .id(CENTER_SCROLL_ID)
+        .width(rail_width)
+        .height(Length::Fill)
+        .direction(scrollable::Direction::Vertical(theme::code_scrollbar()))
+        .wheel_scroll_scale(theme::CODE_WHEEL_SCROLL_SCALE)
+        .style(theme::scroll)
+        .on_scroll(move |viewport| Message::DiffScrolled {
+            id: preview.id,
+            side: Side::Before,
+            x: preview.diff_scroll_x,
+            y: viewport.absolute_offset().y,
+        })
+        .into()
 }
 
 fn pane<'a>(
@@ -295,7 +203,7 @@ fn pane<'a>(
         let width = viewport.width + (source_width - narrower_width).max(0.);
         let count = preview.folding.side_len(comparison);
         let offset = visible_offset(
-            preview.diff_scroll_y,
+            preview.side_offset(side).1,
             content_height(count, height, top_inset),
             viewport.height,
         );
@@ -343,7 +251,17 @@ fn pane<'a>(
             SideRow::Line(index) => {
                 let pair = &comparison.rows[index];
                 match pair.cells[side.index()].as_ref() {
-                    Some(cell) => line(app, document, cell, pair.change, side, height, numbers),
+                    Some(cell) => line(
+                        app,
+                        document,
+                        cell,
+                        pair.change.filter(|_| {
+                            comparison.options.highlight != code::comparison::Highlight::Off
+                        }),
+                        side,
+                        height,
+                        numbers,
+                    ),
                     None => code::frozen_gutter::view(
                         row![
                             space().width(gutter_width),
@@ -389,9 +307,14 @@ fn pane<'a>(
         )
         .id(side.scroll_id())
         .selection_dragging(preview.selection.dragging(side.into()))
+        .lock_scroll_axis()
         .wheel_scroll_scale(theme::CODE_WHEEL_SCROLL_SCALE)
         .direction(scrollable::Direction::Both {
-            vertical: scrollable::Scrollbar::hidden(),
+            vertical: if side == Side::After && preview.independent_after.is_some() {
+                theme::code_scrollbar()
+            } else {
+                scrollable::Scrollbar::hidden()
+            },
             horizontal: scrollable::Scrollbar::default(),
         })
         .on_scroll(move |viewport| {
@@ -428,7 +351,7 @@ fn pane<'a>(
 }
 
 fn line<'a>(
-    app: &App,
+    app: &'a App,
     document: &'a Document,
     cell: &Cell,
     change: Option<LineChange>,
@@ -446,7 +369,16 @@ fn line<'a>(
         .map(|change| theme::line_change(change).resolve(&app.theme()))
         .unwrap_or(Color::TRANSPARENT);
     let spans = code::emphasized_spans(
-        &document.lines[cell.index],
+        if side == Side::Before
+            && let Some(line) = document
+                .comparison
+                .as_ref()
+                .and_then(|c| c.originals.get(&cell.index))
+        {
+            &line.spans
+        } else {
+            &document.lines[cell.index]
+        },
         &cell.emphasis,
         change
             .map(|change| theme::change_fill(theme::line_change(change), &app.theme(), 0.28))

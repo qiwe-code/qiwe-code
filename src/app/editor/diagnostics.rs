@@ -149,8 +149,57 @@ impl App {
         })
     }
 
+    pub(in crate::app) fn prepare_typescript_navigation(&self) -> Task<Message> {
+        use crate::infrastructure::language_server::service::Query;
+        let Some((path, text)) = self.diagnostic_document() else {
+            return Task::none();
+        };
+        if !matches!(
+            Language::for_path(path),
+            Some(
+                Language::TypeScript
+                    | Language::JavaScript
+                    | Language::TypeScriptReact
+                    | Language::JavaScriptReact
+            )
+        ) || self.editor.diagnostics_busy
+            || self.editor.location_search.is_some()
+        {
+            return Task::none();
+        }
+        let Some(root) = self.workspace.directory().cloned() else {
+            return Task::none();
+        };
+        let path = path.to_owned();
+        let text = Arc::clone(text);
+        let service = Arc::clone(&self.editor.languages);
+        let configured = self.workspace.preferences.language_servers.clone();
+        Task::future(async move {
+            let Ok(mut service) = service.try_lock() else {
+                return;
+            };
+            service.configure(&configured);
+            let _ = service
+                .request(
+                    &root,
+                    &path,
+                    &text,
+                    Position {
+                        line: 0,
+                        character: 0,
+                    },
+                    Query::OpenTypeScript,
+                )
+                .await;
+        })
+        .discard()
+    }
+
     pub(super) fn refresh_diagnostics(&mut self) -> Task<Message> {
-        if self.editor.diagnostics_busy || self.editor.pending.is_some() {
+        if self.editor.diagnostics_busy
+            || self.editor.pending.is_some()
+            || self.editor.location_search.is_some()
+        {
             return Task::none();
         }
         let root = self.workspace.directory().cloned().unwrap_or_default();

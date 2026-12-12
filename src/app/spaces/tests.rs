@@ -155,6 +155,8 @@ fn dragging_tools_inserts_them_without_switching_panels_and_restores_order() {
             FilePanel::Changes,
             FilePanel::Problems,
             FilePanel::Project,
+            FilePanel::Structure,
+            FilePanel::Bookmarks,
         ]
     );
     app.workspace = restored;

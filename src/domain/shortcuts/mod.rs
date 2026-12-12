@@ -17,6 +17,12 @@ pub(crate) enum Command {
     NavigateBack,
     NavigateForward,
     GoToFile,
+    RecentFiles,
+    RecentLocations,
+    NavigationBar,
+    Bookmarks,
+    Structure,
+    ToggleBookmark,
     OpenWorkingSource,
     PreviousChange,
     NextChange,
@@ -40,7 +46,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 32] = [
+    pub(crate) const ALL: [Self; 38] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -53,6 +59,12 @@ impl Command {
         Self::NavigateBack,
         Self::NavigateForward,
         Self::GoToFile,
+        Self::RecentFiles,
+        Self::RecentLocations,
+        Self::NavigationBar,
+        Self::Bookmarks,
+        Self::Structure,
+        Self::ToggleBookmark,
         Self::OpenWorkingSource,
         Self::PreviousChange,
         Self::NextChange,
@@ -89,6 +101,11 @@ impl Command {
                 Self::GoToLine => "G",
                 Self::NavigateBack => "BracketLeft",
                 Self::NavigateForward => "BracketRight",
+                Self::RecentFiles | Self::RecentLocations => "E",
+                Self::NavigationBar => "ArrowUp",
+                Self::Bookmarks => "2",
+                Self::Structure => "7",
+                Self::ToggleBookmark => "F11",
                 Self::GoToFile if cfg!(target_os = "macos") => "O",
                 Self::GoToFile => "N",
                 Self::OpenWorkingSource => "F4",
@@ -112,6 +129,7 @@ impl Command {
                     && !matches!(
                         self,
                         Self::CodeActions
+                            | Self::ToggleBookmark
                             | Self::OpenWorkingSource
                             | Self::PreviousChange
                             | Self::NextChange
@@ -122,6 +140,7 @@ impl Command {
                     | Self::CallHierarchy
                     | Self::CodeActions
                     | Self::OpenWorkingSource
+                    | Self::ToggleBookmark
                     | Self::PreviousChange
                     | Self::NextChange
             ) && cfg!(target_os = "macos"),
@@ -142,6 +161,7 @@ impl Command {
                     | Self::Problems
                     | Self::Dependencies
                     | Self::FindInFiles
+                    | Self::RecentLocations
                     | Self::GoToFile
                     | Self::ReopenTab
                     | Self::DeploymentCompare
@@ -164,8 +184,11 @@ pub(crate) struct Binding {
 impl Binding {
     pub(crate) fn valid(&self) -> bool {
         let key = self.key.as_bytes();
-        let supported = matches!(self.key.as_str(), "BracketLeft" | "BracketRight" | "Enter")
-            || (key.len() == 1 && (key[0].is_ascii_uppercase() || key[0].is_ascii_digit()))
+        let supported = matches!(
+            self.key.as_str(),
+            "BracketLeft" | "BracketRight" | "Enter" | "ArrowUp"
+        ) || (key.len() == 1
+            && (key[0].is_ascii_uppercase() || key[0].is_ascii_digit()))
             || self.function_key();
         supported && (self.control || self.super_key || self.alt || self.function_key())
     }
@@ -205,6 +228,31 @@ impl Binding {
             && (self.key == "H" || (!self.alt && self.key == "Q"))
     }
 
+    pub(crate) fn compact_label(&self) -> String {
+        if !cfg!(target_os = "macos") {
+            return self.label();
+        }
+        let mut label = String::new();
+        for (enabled, key) in [
+            (self.control, '⌃'),
+            (self.alt, '⌥'),
+            (self.shift, '⇧'),
+            (self.super_key, '⌘'),
+        ] {
+            if enabled {
+                label.push(key);
+            }
+        }
+        label.push_str(match self.key.as_str() {
+            "ArrowUp" => "↑",
+            "BracketLeft" => "[",
+            "BracketRight" => "]",
+            "Enter" => "↩",
+            key => key,
+        });
+        label
+    }
+
     pub(crate) fn label(&self) -> String {
         let mut parts = Vec::new();
         if self.control {
@@ -224,6 +272,7 @@ impl Binding {
             parts.push("Shift");
         }
         parts.push(match self.key.as_str() {
+            "ArrowUp" => "↑",
             "BracketLeft" => "[",
             "BracketRight" => "]",
             key => key,
@@ -246,6 +295,12 @@ impl Shortcuts {
         matches!(
             command,
             Command::FindInFiles
+                | Command::RecentFiles
+                | Command::RecentLocations
+                | Command::NavigationBar
+                | Command::Bookmarks
+                | Command::Structure
+                | Command::ToggleBookmark
                 | Command::PreviousChange
                 | Command::NextChange
                 | Command::DebugAtCaret

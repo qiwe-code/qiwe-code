@@ -67,6 +67,8 @@ fn fixture() -> App {
                 parents: vec![],
                 subject: format!("{name} change"),
                 author: "Author".into(),
+                signature: String::new(),
+                committed: String::new(),
                 is_current_author: false,
                 date: "2026-11-09 16:30".into(),
                 timestamp: 1_700_000_000,
@@ -466,6 +468,21 @@ fn header_shows_two_repositories_and_lists_the_rest_with_their_current_branches(
         for message in ui.into_messages().map(crate::app::modules::host_message) {
             let _ = app.update(message);
         }
+        assert_eq!(app.branch_popup.root, Some(root("jobs")));
+        assert!(app.repository_menu.is_some());
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings {
+                default_font: theme::font(),
+                ..Default::default()
+            },
+            (1080., 720.),
+            app.view(),
+        );
+        ui.click(app.i18n.text(crate::i18n::Key::BranchHistory))
+            .unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
         assert!(app.repository_menu.is_none());
         assert_eq!(
             app.modules.git.branch,
@@ -528,4 +545,119 @@ fn workspace_focus_refreshes_git_without_reloading_the_project() {
     app.loading = false;
     let _ = app.update(Message::RefreshGitRepositories);
     assert_eq!(app.repo_request, repo_request + 2);
+}
+
+#[test]
+fn failed_branch_switch_restores_the_filter_for_the_visible_history() {
+    let mut app = fixture();
+    let _ = app.update(Message::SelectBranch(branch("front")));
+    let mut repos = app.repository.clone().unwrap();
+    repos.active_root = root("front");
+    repos.commits.retain(|entry| entry.root == root("front"));
+    let _ = app.update(Message::RepositoryLoaded(
+        app.generation,
+        app.repo_request,
+        Ok(repos),
+    ));
+    let _ = app.update(Message::SelectBranch(branch("backend")));
+    let request = app.repo_request;
+    let _ = app.update(Message::SelectBranch(branch("backend")));
+    assert_eq!(app.repo_request, request);
+    let _ = app.update(Message::RepositoryLoaded(
+        app.generation,
+        request,
+        Err(crate::domain::Failure::Read),
+    ));
+    assert_eq!(app.modules.git.branch, Some(branch("front")));
+    assert_eq!(app.repository.unwrap().commits[0].root, root("front"));
+}
+
+#[test]
+fn header_popup_search_is_independent_and_routes_actions_to_the_clicked_repository() {
+    use crate::{app::branch_popup::Event, i18n::Key};
+    let mut app = fixture();
+    app.workspace.preferences.show_git = false;
+    let repo = &mut app.repository.as_mut().unwrap().repositories[1];
+    for (name, kind, reference) in [
+        (
+            "origin/Feature",
+            ReferenceKind::Remote,
+            "refs/remotes/origin/Feature",
+        ),
+        ("v1", ReferenceKind::Tag, "refs/tags/v1"),
+    ] {
+        repo.branches.push(Branch {
+            name: name.into(),
+            reference: reference.into(),
+            kind,
+            current: false,
+        });
+    }
+    macro_rules! view {
+        ($app:expr) => {
+            iced_test::Simulator::with_size(
+                iced::Settings {
+                    default_font: theme::font(),
+                    ..Default::default()
+                },
+                (1440., 800.),
+                $app.view(),
+            )
+        };
+    }
+    let mut ui = view!(app);
+    let project = ui
+        .find(Id::new("workspace-heading-project"))
+        .unwrap()
+        .bounds();
+    let first = ui.find(Id::new("window-branch-button")).unwrap().bounds();
+    assert!((first.x - project.x - project.width).abs() < 16.);
+    ui.click(Id::new("window-branch-button-1")).unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    let refreshed = app.repository.clone().unwrap();
+    let _ = app.update(Message::RepositoryLoaded(0, 0, Ok(refreshed)));
+    assert!(app.repository_menu.is_some());
+    assert_eq!(app.branch_popup.root, Some(root("front")));
+    assert!(!app.workspace.preferences.show_git);
+    assert!(app.modules.git.branch.is_none());
+    let _ = app.update(Message::BranchPopup(Event::Query("FEATURE".into())));
+    let mut ui = view!(app);
+    ui.click(Id::new("header-remote-refs/remotes/origin/Feature"))
+        .unwrap();
+    assert!(ui.into_messages().any(|m|matches!(m,Message::BranchPopup(Event::Actions(key,_)) if key.root==root("front") && key.reference=="refs/remotes/origin/Feature")));
+    let _ = app.update(Message::BranchPopup(Event::Query("v1".into())));
+    assert!(view!(app).find(app.i18n.text(Key::BranchNoMatches)).is_ok());
+    let mut ui = view!(app);
+    let before = ui.find(Id::new("branch-options")).unwrap().bounds();
+    ui.click(Id::new("branch-options")).unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.branch_popup.settings.is_some());
+    assert_eq!(
+        view!(app).find(Id::new("branch-options")).unwrap().bounds(),
+        before
+    );
+    assert!(view!(app).find(app.i18n.text(Key::BranchNoMatches)).is_ok());
+    let mut ui = view!(app);
+    ui.click(app.i18n.text(Key::BranchShowTags)).unwrap();
+    for m in ui.into_messages() {
+        let _ = app.update(m);
+    }
+    let _ = app.update(Message::BranchPopup(Event::Settings(None)));
+    assert!(view!(app).find(Id::new("header-tags-refs/tags/v1")).is_ok());
+    let _ = app.update(Message::BranchPopup(Event::Query("new br".into())));
+    let mut ui = view!(app);
+    ui.click(app.i18n.text(Key::GitNewBranch)).unwrap();
+    for m in ui.into_messages() {
+        let _ = app.update(m);
+    }
+    assert!(app.repository_menu.is_none());
+    assert_eq!(
+        app.modules.git.git_actions.dialog.as_ref().unwrap().root,
+        root("front")
+    );
+    assert!(!app.workspace.preferences.show_git);
 }

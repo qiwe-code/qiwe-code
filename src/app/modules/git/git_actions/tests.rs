@@ -261,6 +261,8 @@ fn long_branch_and_folder_names_remain_on_one_line() {
                 parents: vec![],
                 subject: "Preview".into(),
                 author: "Test".into(),
+                signature: String::new(),
+                committed: String::new(),
                 is_current_author: false,
                 date: "2026-11-09".into(),
                 timestamp: 0,
@@ -298,7 +300,7 @@ fn long_branch_and_folder_names_remain_on_one_line() {
                 .unwrap()
                 .visible_bounds()
                 .unwrap();
-            assert!((bounds.height - 30.).abs() < 0.001);
+            assert!((bounds.height - 22.).abs() < 0.001);
             assert!(bounds.x + bounds.width <= panel.x + panel.width);
             assert!(ui.find(name.as_str()).is_err());
         }
@@ -309,7 +311,21 @@ fn long_branch_and_folder_names_remain_on_one_line() {
             .unwrap();
         assert!((list.x + list.width - panel.x - panel.width).abs() < 1.);
         let mut previous = None::<iced::Rectangle>;
-        for id in ["git-fetch", "git-new-branch", "git-update", "git-push"] {
+        for id in [
+            "git-new-branch",
+            "git-update",
+            "git-delete",
+            "git-compare",
+            "git-mine",
+            "git-fetch",
+            "git-favorite",
+            "git-tip",
+            "git-pane-settings",
+            "git-group",
+            "git-expand",
+            "git-collapse",
+            "git-push",
+        ] {
             let bounds = ui.find(Id::new(id)).unwrap().visible_bounds().unwrap();
             assert!(bounds.x + bounds.width < panel.x);
             let toolbar = ui
@@ -317,8 +333,8 @@ fn long_branch_and_folder_names_remain_on_one_line() {
                 .unwrap()
                 .visible_bounds()
                 .unwrap();
-            assert_eq!(toolbar.width, 42.);
-            assert_eq!((bounds.width, bounds.height), (36., 30.));
+            assert_eq!(toolbar.width, 43.);
+            assert_eq!((bounds.width, bounds.height), (37., 26.));
             assert!(bounds.x >= toolbar.x && bounds.x + bounds.width <= toolbar.x + toolbar.width);
             if let Some(previous) = previous {
                 assert_eq!(bounds.x, previous.x);
@@ -359,6 +375,8 @@ fn branch_toolbar_and_scrollbar_fit_the_minimum_pane_width() {
                 parents: vec![],
                 subject: "Preview".into(),
                 author: "Test".into(),
+                signature: String::new(),
+                committed: String::new(),
                 is_current_author: false,
                 date: "2026-11-09".into(),
                 timestamp: 0,
@@ -406,11 +424,25 @@ fn branch_toolbar_and_scrollbar_fit_the_minimum_pane_width() {
             .unwrap();
         assert!((list.x + list.width - panel.x - panel.width).abs() < 1.);
         let mut previous = ui
-            .find(Id::new("git-refresh"))
+            .find(Id::new("git-toggle-branches"))
             .unwrap()
             .visible_bounds()
             .unwrap();
-        for id in ["git-fetch", "git-new-branch", "git-update", "git-push"] {
+        for id in [
+            "git-new-branch",
+            "git-update",
+            "git-delete",
+            "git-compare",
+            "git-mine",
+            "git-fetch",
+            "git-favorite",
+            "git-tip",
+            "git-pane-settings",
+            "git-group",
+            "git-expand",
+            "git-collapse",
+            "git-push",
+        ] {
             let bounds = ui.find(Id::new(id)).unwrap().visible_bounds().unwrap();
             assert!(bounds.width >= 20.);
             assert!(bounds.x + bounds.width < panel.x);
@@ -478,6 +510,8 @@ fn branch_context_actions_and_translated_dialogs_fit_and_block_background_clicks
                     parents: vec![],
                     subject: "Add branch tools".into(),
                     author: "Test".into(),
+                    signature: String::new(),
+                    committed: String::new(),
                     is_current_author: false,
                     date: "2026-11-09".into(),
                     timestamp: 0,
@@ -672,6 +706,8 @@ fn commit_menu_preserves_selection_and_opens_reset_dialog_in_all_languages() {
                 parents: vec![parent.clone()],
                 subject: "Test commit".into(),
                 author: "Test".into(),
+                signature: String::new(),
+                committed: String::new(),
                 is_current_author: false,
                 date: "2026-11-16".into(),
                 timestamp: 0,
@@ -745,4 +781,64 @@ fn commit_menu_preserves_selection_and_opens_reset_dialog_in_all_languages() {
         assert_eq!(dialog.input.reset, Reset::Mixed);
         assert!(app.modules.git.selected_commit.is_none());
     }
+}
+
+#[test]
+fn branch_pane_tools_fit_the_default_log_height() {
+    use iced::widget::Id;
+    let mut app = app();
+    app.workspace
+        .create_space("Work".into(), vec!["/test".into()]);
+    app.workspace.preferences.show_git = true;
+    app.sync_panels();
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+    let rail = ui
+        .find(Id::new("git-toolbar"))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
+    assert!(ui.find(Id::new("git-push")).is_err());
+    let last = ui
+        .find(Id::new("git-more-tools"))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
+    assert_eq!(last.height, 26.);
+    ui.click(Id::new("git-more-tools")).unwrap();
+    for msg in ui.into_messages() {
+        let _ = app.update(msg);
+    }
+    let mut menu =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+    assert!(menu.find(app.i18n.text(crate::i18n::Key::GitPush)).is_ok());
+    assert!(last.y + last.height <= rail.y + rail.height);
+}
+
+#[test]
+fn branch_delete_dismissal_finishes_after_one_transition() {
+    let mut app = app();
+    app.window_id = Some(iced::window::Id::unique());
+    app.modules.git.git_actions.dialog = Some(Dialog {
+        root: "/test".into(),
+        action: Action::Delete,
+        name: "topic".into(),
+        remote: String::new(),
+        checkout: false,
+        error: None,
+        expected: None,
+        branch: Branch {
+            name: "topic".into(),
+            reference: "refs/heads/topic".into(),
+            current: false,
+            kind: ReferenceKind::Local,
+        },
+    });
+    let _ = app.update(crate::app::modules::git_message(
+        crate::modules::git::Event::Git(Message::Close),
+    ));
+    assert_eq!(app.dialog_dismissing(), app.animations_enabled());
+    let _ = app.update(AppMessage::FinishDialogDismissal(1));
+    assert!(!app.dialog_dismissing());
+    assert!(!app.modules.git.git_actions.has_dialog());
 }

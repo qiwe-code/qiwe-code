@@ -421,7 +421,26 @@ impl App {
             selection: None,
         };
         if matches!(pending.target.view, Some(Viewport::Declaration)) {
-            buffer.content.reveal_cursor_at_top(cursor);
+            let visible_here = pending.origin.as_ref().is_some_and(|origin| {
+                origin.path == pending.target.path
+                    && matches!(origin.view, Some(Viewport::Editor(_)))
+                    && buffer.content.with_editor(|editor| {
+                        let text = editor.buffer();
+                        text.layout_runs().any(|run| {
+                            run.line_i == cursor.position.line
+                                && run.line_top >= 0.
+                                && text
+                                    .size()
+                                    .1
+                                    .is_none_or(|height| run.line_top + run.line_height <= height)
+                        })
+                    })
+            });
+            if visible_here {
+                buffer.content.move_to(cursor);
+            } else {
+                buffer.content.reveal_cursor_at_top(cursor);
+            }
         } else {
             buffer.content.move_to(cursor);
             if let Some(Viewport::Editor(top)) = pending.target.view {

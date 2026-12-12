@@ -194,6 +194,13 @@ impl Source {
     }
 
     async fn compare(self, document: Arc<Document>) -> Result<Document, Failure> {
+        self.compare_with(document, Default::default()).await
+    }
+    async fn compare_with(
+        self,
+        document: Arc<Document>,
+        options: crate::ui::code::comparison::Options,
+    ) -> Result<Document, Failure> {
         let extension = self.extension();
         let text = document.text.clone();
         let explicit = matches!(
@@ -219,7 +226,9 @@ impl Source {
         };
         tokio::task::spawn_blocking(move || {
             let document = Arc::unwrap_or_clone(document);
-            if explicit {
+            if options != Default::default() {
+                document.compare_with(source, &extension, explicit, options)
+            } else if explicit {
                 document.with_explicit_comparison(source, &extension)
             } else {
                 document.with_comparison(source, &extension)
@@ -247,6 +256,8 @@ pub(crate) enum PageDirection {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Preview {
+    pub last_edit_line: Option<usize>,
+    pub git_log: bool,
     pub file_facts: crate::domain::changes::FileFacts,
     pub language_suggestions_dismissed: bool,
     pub temporary: bool,
@@ -270,6 +281,11 @@ pub(crate) struct Preview {
     pub preparation: Preparation,
     pub scroll_x: f32,
     pub scroll_y: f32,
+    pub diff_options: crate::ui::code::comparison::Options,
+    pub independent_after: Option<(f32, f32)>,
+    pub commit_files: Arc<[ChangedFile]>,
+    pub commit_menu: Option<iced::Point>,
+    pub commit_folders: std::collections::BTreeSet<String>,
     pub diff_scroll_x: f32,
     pub diff_scroll_y: f32,
     pub folding: Folding,
@@ -377,7 +393,7 @@ impl Preview {
     }
 
     pub(super) fn is_open(&self) -> bool {
-        self.source.is_some() || self.pending_comparison.is_some()
+        self.git_log || self.source.is_some() || self.pending_comparison.is_some()
     }
 
     pub(super) fn working_paths(&self) -> Option<(&Path, &Path)> {
@@ -417,9 +433,17 @@ struct Stashed {
     active: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TabMenu {
+    Open,
+    Actions,
+    Closed,
+}
+
 pub(crate) struct State {
     pub files: Vec<Preview>,
     pub menu: Option<iced::Point>,
+    pub menu_kind: TabMenu,
     closed: Vec<Preview>,
     active: usize,
     root: Option<PathBuf>,
@@ -432,6 +456,7 @@ impl Default for State {
             // Keep an empty preview when no file is open.
             files: vec![Preview::default()],
             menu: None,
+            menu_kind: TabMenu::Open,
             closed: Vec::new(),
             active: 0,
             root: None,
@@ -572,7 +597,9 @@ impl App {
     pub(crate) fn is_editable_comparison(&self) -> bool {
         let tab = self.preview();
         self.workspace.preferences.diff_view == DiffView::SideBySide
-            && tab.can_edit_comparison()
+            // A pending or failed refresh blocks hunk actions but keeps the existing split view.
+            && tab.working_comparison()
+            && tab.editor.is_some()
             && tab
                 .document
                 .as_ref()
@@ -736,6 +763,10 @@ impl App {
         preview.scroll_y = 0.;
         self.continue_preview(id, Preparation::Text, Ok(document))
     }
+    pub(super) fn active_preview(&self) -> Option<&Preview> {
+        self.tabs.files.get(self.tabs.active)
+    }
+
     pub(crate) fn preview(&self) -> &Preview {
         &self.tabs.files[self.tabs.active]
     }
@@ -842,11 +873,11 @@ impl App {
             return Task::none();
         };
         self.navigation = super::Navigation::Files;
-        self.open_source(Source::Commit {
-            root: key.root.clone(),
-            commit: Box::new(commit.clone()),
-            file: file.clone(),
-        })
+        let files = self.tabs.files.iter().find(|tab| {
+            matches!(&tab.source, Some(Source::Commit{root,commit,..}) if root==&key.root && commit.id==key.id)
+                && !tab.commit_files.is_empty()
+        }).map(|tab| tab.commit_files.clone()).unwrap_or_else(|| self.modules.git.changed_files.clone().into());
+        self.open_commit_sibling(key.root.clone(), commit.clone(), file.clone(), files)
     }
 
     pub(super) fn open_git_revision(
@@ -902,6 +933,7 @@ impl App {
     }
 
     fn open_source_mode(&mut self, source: Source, temporary: bool) -> Task<Message> {
+        self.remember_visit();
         let (path, title, revision) = match &source {
             Source::Remote {
                 path,
@@ -974,7 +1006,7 @@ impl App {
             {
                 return Some(slot);
             }
-            (self.tabs.files.len() == 1 && self.tabs.files[0].source.is_none()).then_some(0)
+            (self.tabs.files.len() == 1 && !self.tabs.files[0].is_open()).then_some(0)
         });
         if index.is_none() && !self.make_room_for_tab() {
             return Task::none();
@@ -1263,9 +1295,10 @@ impl App {
                     return self.finish_preview(id, Ok(Arc::unwrap_or_clone(document)));
                 }
                 preview.preparation = Preparation::Changes;
-                Task::perform(source.compare(document), move |result| {
-                    Message::FileLoaded(generation, id, result)
-                })
+                Task::perform(
+                    source.compare_with(document, preview.diff_options),
+                    move |result| Message::FileLoaded(generation, id, result),
+                )
             }
             Preparation::Changes => Task::none(),
         }
@@ -1332,6 +1365,11 @@ impl App {
                 } else {
                     preview.editor = None;
                 }
+                preview.diff_options = document
+                    .comparison
+                    .as_ref()
+                    .map(|c| c.options)
+                    .unwrap_or_default();
                 preview.document = Some(Arc::new(document));
                 preview.error = None;
             }
@@ -1350,6 +1388,11 @@ impl App {
                     Task::none()
                 },
                 sync,
+                if focus {
+                    self.prepare_typescript_navigation()
+                } else {
+                    Task::none()
+                },
                 self.restore_preview_scroll(),
                 self.refresh_editor_marks(),
                 self.reveal_working_position(),
@@ -1446,13 +1489,19 @@ impl App {
         ])
     }
 
-    pub(super) fn scroll_diff(&mut self, id: u64, _side: Side, x: f32, y: f32) -> Task<Message> {
+    pub(super) fn scroll_diff(&mut self, id: u64, side: Side, x: f32, y: f32) -> Task<Message> {
         if self.preview().id != id || self.workspace.preferences.diff_view != DiffView::SideBySide {
             return Task::none();
         }
         let editable = self.is_editable_comparison();
         let row_height = self.diff_row_height();
         let preview = self.preview_mut();
+        if side == Side::After
+            && let Some(after) = &mut preview.independent_after
+        {
+            *after = (x, y);
+            return Task::none();
+        }
         let moved_x = preview.diff_scroll_x != x;
         let moved_y = preview.diff_scroll_y != y;
         if !moved_x && !moved_y {
@@ -1461,6 +1510,7 @@ impl App {
         preview.diff_scroll_x = x;
         preview.diff_scroll_y = y;
         if editable
+            && preview.independent_after.is_none()
             && let Some(comparison) = preview
                 .document
                 .as_ref()
@@ -1490,7 +1540,10 @@ impl App {
     }
 
     pub(super) fn scroll_working_comparison(&mut self, id: u64) -> Task<Message> {
-        if self.preview().id != id || !self.is_editable_comparison() {
+        if self.preview().id != id
+            || !self.is_editable_comparison()
+            || self.preview().independent_after.is_some()
+        {
             return Task::none();
         }
         let row_height = self.diff_row_height();
@@ -1565,11 +1618,24 @@ impl App {
             return Task::none();
         };
         if self.preview().id != id {
+            self.remember_visit();
             self.editor.menu = None;
             self.editor.rename = None;
             self.editor.renames.preview = None;
         }
         self.tabs.active = index;
+        if self.preview().git_log
+            && let Some(log) = self.logs.extra.get(&id)
+        {
+            let scroll = operation::scroll_to(
+                log.git.widget_id("commit-history"),
+                operation::AbsoluteOffset {
+                    x: 0.,
+                    y: log.git.history_scroll_y,
+                },
+            );
+            return Task::batch([scroll, self.reveal_tab()]);
+        }
         if self.preview().revision.is_none() {
             self.files.selected_path = self.preview().path.clone();
         }
@@ -1697,8 +1763,14 @@ impl App {
     }
 
     fn remove_tab(&mut self, index: usize) {
+        if index == self.tabs.active {
+            self.remember_visit();
+        }
         let closed = self.tabs.files.remove(index);
         let id = closed.id;
+        if closed.git_log {
+            self.logs.extra.remove(&id);
+        }
         if closed.source.is_some() && !closed.temporary {
             // Bound cached documents while retaining recent closures in order.
             if self.tabs.closed.len() == 20 {
@@ -1710,6 +1782,50 @@ impl App {
         if self.changes.preview_pending == Some(id) {
             self.changes.preview_pending = None;
         }
+    }
+
+    pub(crate) fn recently_closed(&self) -> impl Iterator<Item = &Preview> {
+        self.tabs.closed.iter().rev().filter(|closed| {
+            !self.tabs.files.iter().any(|open| {
+                open.path == closed.path
+                    && open.revision == closed.revision
+                    && open.working_comparison() == closed.working_comparison()
+            })
+        })
+    }
+
+    pub(crate) fn unchanged_tab(&self, tab: &Preview) -> bool {
+        !tab.working_comparison()
+            && tab
+                .editor
+                .as_ref()
+                .is_none_or(|buffer| !buffer.protected() && buffer.error.is_none())
+            && (tab.remote
+                || tab.revision.is_some()
+                || tab.path.as_deref().is_none_or(|path| {
+                    matches!(
+                        self.changes.status.status(path, false),
+                        None | Some(crate::domain::changes::FileStatus::Ignored)
+                    )
+                }))
+    }
+
+    pub(super) fn close_tabs(&mut self, unchanged_only: bool) -> Task<Message> {
+        let active = self.preview().id;
+        let mut targets = self
+            .tabs
+            .files
+            .iter()
+            .filter(|tab| !unchanged_only || self.unchanged_tab(tab))
+            .map(|tab| tab.id)
+            .collect::<Vec<_>>();
+        // Close the active tab last so Reopen restores it first.
+        targets.sort_by_key(|id| *id == active);
+        let mut reveal = Task::none();
+        for id in targets {
+            reveal = self.close_tab(id);
+        }
+        reveal
     }
 
     pub(super) fn close_tab(&mut self, id: u64) -> Task<Message> {
@@ -1742,8 +1858,30 @@ impl App {
             .files
             .iter()
             .position(|preview| preview.id == active)
-            .unwrap_or(index.min(self.tabs.files.len() - 1));
+            .unwrap_or_else(|| {
+                if self.workspace.preferences.editor_tabs.activate_left {
+                    index.saturating_sub(1)
+                } else {
+                    index.min(self.tabs.files.len() - 1)
+                }
+            });
+        if active != id {
+            return self.reveal_tab();
+        }
         self.select_tab(self.preview().id)
+    }
+
+    pub(super) fn reopen_selected(&mut self, id: u64) -> Task<Message> {
+        self.tabs.menu = None;
+        if !self.recently_closed().any(|tab| tab.id == id) {
+            return Task::none();
+        }
+        if let Some(index) = self.tabs.closed.iter().position(|tab| tab.id == id) {
+            let selected = self.tabs.closed.remove(index);
+            self.tabs.closed.push(selected);
+            return self.reopen_closed_tab();
+        }
+        Task::none()
     }
 
     pub(super) fn reopen_closed_tab(&mut self) -> Task<Message> {
@@ -1793,7 +1931,7 @@ impl App {
             } else {
                 Task::none()
             };
-            if self.tabs.files.len() == 1 && self.tabs.files[0].source.is_none() {
+            if self.tabs.files.len() == 1 && !self.tabs.files[0].is_open() {
                 self.tabs.files[0] = preview;
             } else {
                 self.tabs.files.push(preview);
@@ -1995,6 +2133,7 @@ impl App {
                 if self.is_editable_comparison() {
                     Task::none()
                 } else {
+                    let (x, y) = self.preview().independent_after.unwrap_or((x, y));
                     operation::scroll_to(
                         Side::After.scroll_id(),
                         operation::AbsoluteOffset { x, y },
@@ -2015,12 +2154,12 @@ impl App {
         )
     }
 
-    fn reveal_tab(&self) -> Task<Message> {
+    pub(super) fn reveal_tab(&self) -> Task<Message> {
         let offset = self.tabs.files[..self.tabs.active]
             .iter()
             .filter(|preview| !preview.title.is_empty())
             .map(|preview| {
-                let label = crate::ui::tab_label::label(&preview.title, preview.label_revision());
+                let label = crate::ui::tab_label::for_tab(self, preview);
                 crate::ui::tab_label::width(&label)
             })
             .sum();
@@ -2030,3 +2169,36 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+impl App {
+    pub(super) fn add_log_preview(&mut self, id: u64) -> bool {
+        if !self.make_room_for_tab() {
+            return false;
+        }
+        if self.tabs.files.len() == 1 && !self.tabs.files[0].is_open() {
+            self.tabs.files.clear();
+        }
+        self.tabs.root = self.workspace.directory().cloned();
+        self.tabs.files.push(Preview {
+            id,
+            git_log: true,
+            title: self.i18n.text(crate::i18n::Key::Log),
+            ..Default::default()
+        });
+        true
+    }
+    pub(super) fn clear_logs(&mut self) {
+        self.logs = Default::default();
+        let active = self.preview().id;
+        self.tabs.files.retain(|tab| !tab.git_log);
+        if self.tabs.files.is_empty() {
+            self.tabs.files.push(Preview::default());
+        }
+        self.tabs.active = self
+            .tabs
+            .files
+            .iter()
+            .position(|tab| tab.id == active)
+            .unwrap_or_default();
+    }
+}

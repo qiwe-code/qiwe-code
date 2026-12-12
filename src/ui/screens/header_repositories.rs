@@ -1,5 +1,8 @@
 //! Show project repository heads without hiding additional repositories.
 
+pub(super) mod operations;
+mod popup;
+use crate::app::branch_popup::Event;
 use crate::ui::theme::iced;
 use crate::{
     app::{App, Message},
@@ -7,7 +10,7 @@ use crate::{
     i18n::Key,
     ui::{
         context_menu, ellipsis,
-        icons::{Icon, icon},
+        icons::{Icon, icon, sized_icon},
         theme, tooltip,
     },
 };
@@ -49,29 +52,28 @@ pub(super) fn controls(app: &App) -> Element<'_, Message> {
         };
         let root = repo.root.clone();
         badges = badges.push(tooltip::view(
-            container(
-                button(
-                    row![
-                        icon(Icon::Branch, theme::MUTED),
-                        ellipsis::compact_text(label, 12.)
-                    ]
-                    .spacing(6)
-                    .align_y(Alignment::Center),
+            context_menu::anchored(
+                container(
+                    button(
+                        row![
+                            sized_icon(Icon::Branch, theme::MUTED, 11.),
+                            ellipsis::compact_text(label, 12.),
+                            sized_icon(Icon::Down, theme::MUTED, 12.)
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                    )
+                    .padding([4, 3])
+                    .style(theme::branch_badge),
                 )
-                .on_press(if multiple {
-                    Message::RevealRepositoryBranches(root)
+                .max_width(theme::HEADER_REPOSITORY_WIDTH)
+                .id(if index == 0 {
+                    "window-branch-button".to_owned()
                 } else {
-                    Message::RevealGitBranches
-                })
-                .padding([4, 10])
-                .style(theme::branch_badge),
-            )
-            .max_width(theme::HEADER_REPOSITORY_WIDTH)
-            .id(if index == 0 {
-                "window-branch-button".to_owned()
-            } else {
-                format!("window-branch-button-{index}")
-            }),
+                    format!("window-branch-button-{index}")
+                }),
+                move |point| Message::BranchPopup(Event::Open(root.clone(), point)),
+            ),
             column![
                 text(repo.root.display().to_string()).size(12),
                 text(branch).size(12),
@@ -99,10 +101,42 @@ pub(super) fn controls(app: &App) -> Element<'_, Message> {
     badges.into()
 }
 
+pub(super) fn options_overlay<'a>(
+    app: &'a App,
+    base: Element<'a, Message>,
+) -> Element<'a, Message> {
+    if app.repository_menu.is_some()
+        && app.branch_popup.root.is_some()
+        && let Some(point) = app.branch_popup.settings
+    {
+        context_menu::overlay(
+            base,
+            point,
+            Size::new(302., 160.),
+            move || popup::settings(app),
+            Message::BranchPopup(Event::Settings(None)),
+        )
+    } else {
+        context_menu::idle(base)
+    }
+}
+
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let (Some(point), Some(repos)) = (app.repository_menu, app.repository.as_ref()) else {
         return crate::ui::context_menu::idle(base);
     };
+    if let Some(root) = &app.branch_popup.root {
+        let Some(repo) = repos.get(root) else {
+            return context_menu::idle(base);
+        };
+        return context_menu::overlay(
+            base,
+            point,
+            Size::new(378., 420.),
+            move || popup::view(app, repo),
+            Message::CloseRepositoryMenu,
+        );
+    }
     let count = repos.repositories.len().saturating_sub(2);
     if count == 0 {
         return crate::ui::context_menu::idle(base);
@@ -133,7 +167,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                             .spacing(8)
                             .align_y(Alignment::Center),
                         )
-                        .on_press(Message::RevealRepositoryBranches(repo.root.clone()))
+                        .on_press(Message::BranchPopup(Event::Open(repo.root.clone(), point)))
                         .padding(context_menu::ROW_PADDING)
                         .width(Length::Fill)
                         .height(theme::HEADER_REPOSITORY_ROW_HEIGHT)

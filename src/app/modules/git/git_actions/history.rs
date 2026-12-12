@@ -35,6 +35,9 @@ impl App {
         {
             return Task::none();
         }
+        if matches!(event, Event::Choose(..)) {
+            self.repository_menu = None;
+        }
         let actions = &mut self.modules.git.git_actions;
         match event {
             Event::MenuInspected(request, result) if request == actions.request => {
@@ -115,8 +118,13 @@ impl App {
                         } else if let Some(context) =
                             context.filter(|context| context.unfinished.is_some())
                         {
-                            dialog.context = context;
-                            dialog.error = Some(Error::Unfinished);
+                            if matches!(dialog.action, Action::Abort) {
+                                dialog.context = context;
+                                dialog.error = Some(Error::Unfinished);
+                            } else {
+                                actions.history.dialog = None;
+                                self.notifications.error(Key::GitHistoryUnfinished, None);
+                            }
                         } else {
                             dialog.error = Some(error);
                         }
@@ -298,21 +306,36 @@ impl App {
                     .is_some()
                 {
                     self.modules.git.query.clear();
+                    self.modules.git.filter.user = None;
+                    self.modules.git.filter.date = None;
+                    self.modules
+                        .git
+                        .filter
+                        .flags
+                        .remove(&crate::modules::git::filter::Flag::Collapse);
                     self.modules.git.git_actions.history.revealed = None;
                     let position = self
                         .repository
                         .as_ref()
                         .and_then(|repo| repo.commits.iter().position(|entry| entry.key() == key))
                         .unwrap_or_default();
-                    let top = position.saturating_sub(2) as f32 * 30.;
+                    let top =
+                        position.saturating_sub(2) as f32 * crate::ui::theme::COMMIT_ROW_HEIGHT;
                     self.modules.git.history_scroll_y = top;
                     let scroll = iced::widget::operation::scroll_to(
-                        "commit-history",
+                        self.modules.git.widget_id("commit-history"),
                         iced::widget::operation::AbsoluteOffset { x: 0., y: top },
                     );
                     return Task::batch([scroll, self.select_commit(key)]);
                 }
                 self.modules.git.query.clear();
+                self.modules.git.filter.user = None;
+                self.modules.git.filter.date = None;
+                self.modules
+                    .git
+                    .filter
+                    .flags
+                    .remove(&crate::modules::git::filter::Flag::Collapse);
                 actions.pending = true;
                 actions.request += 1;
                 let request = actions.request;

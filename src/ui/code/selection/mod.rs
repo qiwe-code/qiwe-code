@@ -100,7 +100,7 @@ impl Selection {
                 (side, cell.number, cell.index)
             }
         };
-        let source = document.source_lines.get(index)?;
+        let source = lane_source(document, self.lane?, index)?;
         Some((
             side,
             iced::widget::text_editor::Position {
@@ -190,7 +190,11 @@ impl Selection {
         index: usize,
         source_byte: usize,
     ) {
-        let prefix = &document.source_lines[index][..source_byte];
+        let Some(prefix) =
+            lane_source(document, lane, index).and_then(|line| line.get(..source_byte))
+        else {
+            return;
+        };
         let byte = prefix.len() + 3 * prefix.bytes().filter(|byte| *byte == b'\t').count();
         let position = Position { row, byte };
         self.update(Action::Start(lane, position), document);
@@ -243,7 +247,7 @@ impl Selection {
                     self.anchor = Some(Position { row: 0, byte: 0 });
                     self.focus = Some(Position {
                         row: rows.len() - 1,
-                        byte: line_text(document, *index).len(),
+                        byte: line_text(document, lane, *index).len(),
                     });
                     self.dragging = false;
                 }
@@ -295,9 +299,9 @@ impl Selection {
         let lane = self.lane?;
         let mut result = Vec::new();
         for (row, index) in indices(document, lane).into_iter().enumerate() {
-            let text = line_text(document, index);
+            let text = line_text(document, lane, index);
             if let Some(range) = self.range(lane, row, text.len()) {
-                let original = document.source_lines.get(index)?;
+                let original = lane_source(document, lane, index)?;
                 let start = source_offset(original, range.start, false);
                 let end = source_offset(original, range.end, true);
                 result.push(original.get(start..end)?.to_owned());
@@ -348,12 +352,29 @@ fn indices(document: &Document, lane: Lane) -> Vec<usize> {
     }
 }
 
-fn line_text(document: &Document, index: usize) -> Cow<'_, str> {
+pub(crate) fn lane_source(document: &Document, lane: Lane, index: usize) -> Option<&str> {
+    if lane == Lane::Before
+        && let Some(line) = document.comparison.as_ref()?.originals.get(&index)
+    {
+        return Some(&line.source);
+    }
+    document.source_lines.get(index).map(AsRef::as_ref)
+}
+
+fn line_text(document: &Document, lane: Lane, index: usize) -> Cow<'_, str> {
+    if lane == Lane::Before
+        && let Some(line) = document
+            .comparison
+            .as_ref()
+            .and_then(|c| c.originals.get(&index))
+    {
+        return Cow::Owned(line.source.replace('\t', "    "));
+    }
     Cow::Borrowed(document.display_line(index))
 }
 
 pub(crate) fn line<'a>(
-    app: &App,
+    app: &'a App,
     document: &'a Document,
     index: usize,
     lane: Lane,
@@ -365,26 +386,23 @@ pub(crate) fn line<'a>(
     if selection.fingerprint != Some(document.fingerprint) {
         selection = Selection::default();
     }
-    let value = line_text(document, index);
+    let value = line_text(document, lane, index);
     let range = selection.range(lane, row, value.len());
+    let selection_color = theme::CODE_SELECTION.resolve(&app.theme());
     let mut spans = spans;
     if let Some(search) = app.file_search() {
-        for hit in search
-            .results
-            .hits
+        let number = document.line_info[index].number;
+        let hits = &search.results.hits;
+        let first = hits.partition_point(|hit| hit.found.line < number);
+        let ranges = hits[first..]
             .iter()
-            .filter(|hit| hit.found.line == document.line_info[index].number)
-        {
-            let mut color = theme::CODE_SELECTION.resolve(&app.theme());
-            color.a = 0.3;
-            spans = highlight_spans(
-                spans,
-                Some(hit.found.byte_column..hit.found.end_byte_column),
-                color,
-            );
-        }
+            .take_while(|hit| hit.found.line == number)
+            .map(|hit| hit.found.byte_column..hit.found.end_byte_column);
+        let mut color = selection_color;
+        color.a = 0.3;
+        spans = highlight_spans(spans, ranges, color);
     }
-    let highlighted = highlight_spans(spans, range, theme::CODE_SELECTION.resolve(&app.theme()));
+    let highlighted = highlight_spans(spans, range, selection_color);
     let content = rich_text::<(), Message, _, _>(highlighted)
         .font(theme::selected_code_font(
             app.workspace.preferences.code_font,
@@ -404,51 +422,74 @@ pub(crate) fn line<'a>(
         size,
         font: theme::selected_code_font(app.workspace.preferences.code_font),
         line_height: f32::from(app.workspace.preferences.code_line_height) / 100.,
-        shortcuts: app.workspace.preferences.shortcuts.clone(),
+        shortcuts: &app.workspace.preferences.shortcuts,
     })
 }
 
+/// Search returns non-overlapping ranges in source order. A match can cross syntax spans.
 fn highlight_spans(
     spans: Vec<iced::widget::text::Span<'_>>,
-    range: Option<Range<usize>>,
+    ranges: impl IntoIterator<Item = Range<usize>>,
     background: iced::Color,
 ) -> Vec<iced::widget::text::Span<'_>> {
-    let Some(range) = range.filter(|range| !range.is_empty()) else {
+    let mut ranges = ranges
+        .into_iter()
+        .filter(|range| !range.is_empty())
+        .peekable();
+    if ranges.peek().is_none() {
         return spans;
-    };
+    }
     let mut highlighted = Vec::with_capacity(spans.len() + 2);
     let mut offset = 0;
     for span in spans {
-        let length = span.text.len();
-        if range.end <= offset || range.start >= offset + length {
+        let end = offset + span.text.len();
+        let mut cursor = offset;
+        while let Some(range) = ranges.peek() {
+            if range.start >= end {
+                break;
+            }
+            if range.end <= cursor {
+                ranges.next();
+                continue;
+            }
+            let start = range.start.max(cursor);
+            let stop = range.end.min(end);
+            // A stale search result can point inside a new UTF-8 character.
+            if !span.text.is_char_boundary(start - offset)
+                || !span.text.is_char_boundary(stop - offset)
+            {
+                ranges.next();
+                continue;
+            }
+            if cursor < start {
+                highlighted.push(fragment(&span, cursor - offset..start - offset));
+            }
+            highlighted.push(fragment(&span, start - offset..stop - offset).background(background));
+            cursor = stop;
+            if cursor == end {
+                break;
+            }
+        }
+        if cursor == offset {
             highlighted.push(span);
-            offset += length;
-            continue;
+        } else if cursor < end {
+            highlighted.push(fragment(&span, cursor - offset..end - offset));
         }
-        if range.start <= offset && range.end >= offset + length {
-            highlighted.push(span.background(background));
-            offset += length;
-            continue;
-        }
-        let mut cuts = vec![0, length];
-        for boundary in [range.start, range.end] {
-            if boundary > offset && boundary < offset + length {
-                cuts.push(boundary - offset);
-            }
-        }
-        cuts.sort_unstable();
-        cuts.dedup();
-        for pair in cuts.windows(2) {
-            let mut fragment = span.clone();
-            fragment.text = span.text[pair[0]..pair[1]].to_owned().into();
-            if range.contains(&(offset + pair[0])) {
-                fragment = fragment.background(background);
-            }
-            highlighted.push(fragment);
-        }
-        offset += length;
+        offset = end;
     }
     highlighted
+}
+
+fn fragment<'a>(
+    span: &iced::widget::text::Span<'a>,
+    range: Range<usize>,
+) -> iced::widget::text::Span<'a> {
+    let mut part = span.clone();
+    part.text = match &span.text {
+        Cow::Borrowed(text) => Cow::Borrowed(&text[range]),
+        Cow::Owned(text) => Cow::Owned(text[range].to_owned()),
+    };
+    part
 }
 
 type TextParagraph = <Renderer as text::Renderer>::Paragraph;
@@ -464,7 +505,7 @@ struct Selectable<'a> {
     size: f32,
     font: iced::Font,
     line_height: f32,
-    shortcuts: crate::domain::shortcuts::Shortcuts,
+    shortcuts: &'a crate::domain::shortcuts::Shortcuts,
 }
 
 impl Widget<Message, Theme, Renderer> for Selectable<'_> {

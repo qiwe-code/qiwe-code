@@ -8,6 +8,31 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SpacePolicy {
+    #[default]
+    Exact,
+    Trim,
+    Ignore,
+    IgnoreBlank,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Highlight {
+    #[default]
+    Words,
+    Lines,
+    Split,
+    Characters,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Options {
+    pub spaces: SpacePolicy,
+    pub highlight: Highlight,
+}
+
 pub(crate) const CENTER_SCROLL_ID: &str = "diff-center-scroll";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -85,8 +110,16 @@ impl Hunk {
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct OriginalLine {
+    pub source: std::sync::Arc<str>,
+    pub spans: std::sync::Arc<Vec<(String, super::Tone)>>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Comparison {
+    pub options: Options,
+    pub originals: std::collections::HashMap<usize, OriginalLine>,
     pub rows: Vec<Pair>,
     pub hunks: Vec<Hunk>,
     pub columns: [usize; 2],
@@ -104,6 +137,20 @@ pub(crate) struct UnifiedLine<'a> {
 
 impl Comparison {
     pub(super) fn after_line_at(&self, row: usize) -> usize {
+        if self.options.spaces == SpacePolicy::IgnoreBlank {
+            return self
+                .rows
+                .get(row..)
+                .and_then(|rows| rows.iter().find_map(|pair| pair.cells[1].as_ref()))
+                .map(|cell| cell.number - 1)
+                .unwrap_or_else(|| {
+                    self.rows
+                        .iter()
+                        .rev()
+                        .find_map(|pair| pair.cells[1].as_ref())
+                        .map_or(0, |cell| cell.number)
+                });
+        }
         let next = self.hunks.partition_point(|hunk| hunk.start <= row);
         if let Some(hunk) = next.checked_sub(1).map(|index| &self.hunks[index]) {
             let length = hunk.lengths[Side::After.index()];
@@ -116,7 +163,20 @@ impl Comparison {
     }
 
     pub(super) fn memory_bytes(&self) -> usize {
-        self.before_text.capacity()
+        self.originals
+            .values()
+            .map(|line| {
+                line.source.len()
+                    + line
+                        .spans
+                        .iter()
+                        .map(|(text, _)| {
+                            text.capacity() + std::mem::size_of::<(String, super::Tone)>()
+                        })
+                        .sum::<usize>()
+            })
+            .sum::<usize>()
+            + self.before_text.capacity()
             + self.rows.capacity() * std::mem::size_of::<Pair>()
             + self
                 .rows
@@ -174,13 +234,16 @@ impl Comparison {
                     .filter(|cell| cell.index == index)
                     .map(|cell| cell.number)
             }),
-            change: pair.change.map(|change| {
-                if side == Side::After {
-                    LineChange::Added
-                } else {
-                    change
-                }
-            }),
+            change: pair
+                .change
+                .filter(|_| self.options.highlight != Highlight::Off)
+                .map(|change| {
+                    if side == Side::After {
+                        LineChange::Added
+                    } else {
+                        change
+                    }
+                }),
             emphasis: &cell.emphasis,
         })
     }
@@ -204,10 +267,26 @@ impl Comparison {
 }
 
 pub(super) fn apply(
+    document: Document,
+    source: Source,
+    extension: &str,
+    include_equal: bool,
+) -> Document {
+    apply_options(
+        document,
+        source,
+        extension,
+        include_equal,
+        Options::default(),
+    )
+}
+
+pub(super) fn apply_options(
     mut document: Document,
     source: Source,
     extension: &str,
     include_equal: bool,
+    options: Options,
 ) -> Document {
     document.fingerprint = Document::fingerprint(&source);
     document.comparison_failed = source.comparison_failed;
@@ -221,6 +300,7 @@ pub(super) fn apply(
         document.change_counts[2] = document.lines.len();
         document.comparison = Some(
             Comparison {
+                options,
                 rows: (0..document.lines.len())
                     .map(|index| Pair {
                         cells: [Some(cell(index, index + 1)), None],
@@ -248,18 +328,41 @@ pub(super) fn apply(
     else {
         return document;
     };
-    let ops = TextDiff::configure()
-        .timeout(Duration::from_millis(300))
-        .diff_lines(previous.as_str(), document.text.as_str())
-        .ops()
-        .to_vec();
+    let mut config = TextDiff::configure();
+    config.timeout(Duration::from_millis(300));
+    let ops = match options.spaces {
+        SpacePolicy::Trim => {
+            let left = previous.lines().map(str::trim).collect::<Vec<_>>();
+            let right = document.text.lines().map(str::trim).collect::<Vec<_>>();
+            config.diff_slices(&left, &right).ops().to_vec()
+        }
+        policy => {
+            if policy != SpacePolicy::Exact {
+                config.whitespace_mode(similar::WhitespaceMode::IgnoreAll);
+            }
+            config
+                .diff_lines(previous.as_str(), document.text.as_str())
+                .ops()
+                .to_vec()
+        }
+    };
     let equal = ops
         .iter()
         .filter(|op| op.tag() == DiffTag::Equal)
         .map(|op| (op.new_range(), op.old_range()))
         .collect();
-    let mut before = Document::new_reusing(previous, extension, &document, Some(equal));
+    let mut before = if options.spaces == SpacePolicy::Exact {
+        Document::new_reusing(previous, extension, &document, Some(equal))
+    } else {
+        Document::new(previous, extension)
+    };
+    let ops = if options.spaces == SpacePolicy::IgnoreBlank {
+        separate_blank_lines(ops, &before, &document)
+    } else {
+        ops
+    };
     let mut comparison = Comparison {
+        options,
         columns: [before.columns, document.columns],
         before_text: std::sync::Arc::new(std::mem::take(&mut before.text)),
         ..Default::default()
@@ -289,6 +392,14 @@ pub(super) fn apply(
     for op in &ops {
         let old = op.old_range();
         let new = op.new_range();
+        let ignore_blank = options.spaces == SpacePolicy::IgnoreBlank
+            && op.tag() != DiffTag::Equal
+            && old
+                .clone()
+                .all(|i| before.source_lines[i].trim().is_empty())
+            && new
+                .clone()
+                .all(|i| document.source_lines[i].trim().is_empty());
         let old_start = lines.len();
         if matches!(op.tag(), DiffTag::Delete | DiffTag::Replace) {
             for index in old.clone() {
@@ -299,13 +410,27 @@ pub(super) fn apply(
                 source_lines.push(before.source_lines[index].clone());
                 line_info.push(LineInfo {
                     number: index + 1,
-                    change: Some(LineChange::Removed),
+                    change: (!ignore_blank).then_some(LineChange::Removed),
                 });
             }
         }
         let new_start = lines.len();
+        if options.spaces != SpacePolicy::Exact && op.tag() == DiffTag::Equal {
+            for (offset, (a, b)) in old.clone().zip(new.clone()).enumerate() {
+                if before.source_lines[a] != document.source_lines[b] {
+                    comparison.originals.insert(
+                        new_start + offset,
+                        OriginalLine {
+                            source: before.source_lines[a].clone(),
+                            spans: before.lines[a].clone(),
+                        },
+                    );
+                }
+            }
+        }
         for index in new.clone() {
             let change = match op.tag() {
+                _ if ignore_blank => None,
                 DiffTag::Insert => Some(LineChange::Added),
                 DiffTag::Replace if index - new.start < old.len() => Some(LineChange::Modified),
                 DiffTag::Replace => Some(LineChange::Added),
@@ -322,23 +447,47 @@ pub(super) fn apply(
             });
         }
         let change = match op.tag() {
+            _ if ignore_blank => None,
             DiffTag::Equal => None,
             DiffTag::Insert => Some(LineChange::Added),
             DiffTag::Delete => Some(LineChange::Removed),
             DiffTag::Replace => Some(LineChange::Modified),
         };
         if let Some(change) = change {
-            comparison.hunks.push(Hunk {
-                start: comparison.rows.len(),
-                source_starts: [old.start, new.start],
-                lengths: [old.len(), new.len()],
-                change,
-            });
+            if options.highlight == Highlight::Split {
+                for offset in 0..old.len().max(new.len()) {
+                    comparison.hunks.push(Hunk {
+                        start: comparison.rows.len() + offset,
+                        source_starts: [
+                            old.start + offset.min(old.len()),
+                            new.start + offset.min(new.len()),
+                        ],
+                        lengths: [
+                            usize::from(offset < old.len()),
+                            usize::from(offset < new.len()),
+                        ],
+                        change: if offset >= old.len() {
+                            LineChange::Added
+                        } else if offset >= new.len() {
+                            LineChange::Removed
+                        } else {
+                            change
+                        },
+                    });
+                }
+            } else {
+                comparison.hunks.push(Hunk {
+                    start: comparison.rows.len(),
+                    source_starts: [old.start, new.start],
+                    lengths: [old.len(), new.len()],
+                    change,
+                });
+            }
         }
         for offset in 0..old.len().max(new.len()) {
             let mut left = (offset < old.len()).then(|| {
                 cell(
-                    if change.is_none() {
+                    if op.tag() == DiffTag::Equal {
                         new_start + offset
                     } else {
                         old_start + offset
@@ -350,6 +499,7 @@ pub(super) fn apply(
                 (offset < new.len()).then(|| cell(new_start + offset, new.start + offset + 1));
             if change == Some(LineChange::Modified)
                 && let (Some(left), Some(right)) = (&mut left, &mut right)
+                && !matches!(options.highlight, Highlight::Lines | Highlight::Off)
                 && Instant::now() < word_deadline
             {
                 let old: String = lines[left.index]
@@ -360,7 +510,7 @@ pub(super) fn apply(
                     .iter()
                     .map(|(text, _)| text.as_str())
                     .collect();
-                let [removed, added] = emphasis(&old, &new, word_deadline);
+                let [removed, added] = emphasis(&old, &new, word_deadline, options.highlight);
                 left.emphasis = removed.into_boxed_slice();
                 right.emphasis = added.into_boxed_slice();
             }
@@ -389,6 +539,62 @@ pub(super) fn apply(
     document
 }
 
+// Preserve both sets of line numbers when a blank run touches a real change.
+fn separate_blank_lines(
+    ops: Vec<similar::DiffOp>,
+    before: &Document,
+    after: &Document,
+) -> Vec<similar::DiffOp> {
+    use similar::DiffOp;
+    let mut result = Vec::with_capacity(ops.len());
+    for op in ops {
+        if op.tag() == DiffTag::Equal {
+            result.push(op);
+            continue;
+        }
+        let mut old = op.old_range();
+        let mut new = op.new_range();
+        while !old.is_empty() || !new.is_empty() {
+            let old_index = old.start;
+            let new_index = new.start;
+            let blank = (!old.is_empty() && before.source_lines[old.start].trim().is_empty())
+                || (!new.is_empty() && after.source_lines[new.start].trim().is_empty());
+            while !old.is_empty() && before.source_lines[old.start].trim().is_empty() == blank {
+                old.start += 1;
+            }
+            while !new.is_empty() && after.source_lines[new.start].trim().is_empty() == blank {
+                new.start += 1;
+            }
+            let old_len = old.start - old_index;
+            let new_len = new.start - new_index;
+            result.push(match (old_len, new_len) {
+                (0, _) => DiffOp::Insert {
+                    old_index,
+                    new_index,
+                    new_len,
+                },
+                (_, 0) => DiffOp::Delete {
+                    old_index,
+                    new_index,
+                    old_len,
+                },
+                _ if blank && old_len == new_len => DiffOp::Equal {
+                    old_index,
+                    new_index,
+                    len: old_len,
+                },
+                _ => DiffOp::Replace {
+                    old_index,
+                    new_index,
+                    old_len,
+                    new_len,
+                },
+            });
+        }
+    }
+    result
+}
+
 fn cell(index: usize, number: usize) -> Cell {
     Cell {
         index,
@@ -397,15 +603,24 @@ fn cell(index: usize, number: usize) -> Cell {
     }
 }
 
-fn emphasis(before: &str, after: &str, deadline: Instant) -> [Vec<Range<usize>>; 2] {
+fn emphasis(
+    before: &str,
+    after: &str,
+    deadline: Instant,
+    highlight: Highlight,
+) -> [Vec<Range<usize>>; 2] {
     let mut result = [Vec::new(), Vec::new()];
     // Very long lines retain the complete line highlight without tokenizing them.
     if before.len().max(after.len()) > 8192 {
         return result;
     }
-    let diff = TextDiff::configure()
-        .deadline(deadline)
-        .diff_words(before, after);
+    let mut config = TextDiff::configure();
+    config.deadline(deadline);
+    let diff = if highlight == Highlight::Characters {
+        config.diff_chars(before, after)
+    } else {
+        config.diff_words(before, after)
+    };
     let mut offsets = [0, 0];
     for change in diff.iter_all_changes() {
         let length = change.value().len();

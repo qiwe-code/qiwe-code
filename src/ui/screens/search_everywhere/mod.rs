@@ -21,6 +21,10 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     };
     let placeholder = match dialog.scope {
         Scope::FileSymbols | Scope::ProjectSymbols => Key::SearchSymbolPlaceholder,
+        Scope::Recent => Key::RecentFiles,
+        Scope::Locations(_) => Key::RecentLocations,
+        Scope::Files => Key::FilesPlaceholder,
+        Scope::Navigation(_) => Key::NavigationBarDescription,
         _ => Key::SearchPlaceholder,
     };
     let input = theme::text_field(&app.i18n.text(placeholder), &dialog.query)
@@ -38,17 +42,87 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             .as_ref()
             .map_or(Key::EditorLanguageUnavailable, |lookup| lookup.hint());
         results = results.push(hint(app, key));
-    } else if dialog.query.is_empty() && dialog.rows.is_empty() {
+    } else if dialog.query.is_empty()
+        && dialog.rows.is_empty()
+        && !matches!(
+            dialog.scope,
+            Scope::Recent | Scope::Locations(_) | Scope::Navigation(_)
+        )
+    {
         results = results.push(hint(app, Key::SearchStart));
     } else if dialog.rows.is_empty() {
         results = results.push(hint(app, Key::SearchNoResults));
     } else {
         let mut files_header = false;
         let mut projects_header = false;
-        let visible = visible_window(dialog.rows.len(), dialog.selection);
+        let visible = if matches!(dialog.scope, Scope::Locations(_)) {
+            let start = dialog
+                .selection
+                .saturating_sub(1)
+                .min(dialog.rows.len().saturating_sub(3));
+            start..(start + 3).min(dialog.rows.len())
+        } else {
+            visible_window(dialog.rows.len(), dialog.selection)
+        };
         for (offset, entry) in dialog.rows[visible.clone()].iter().enumerate() {
             let index = visible.start + offset;
             match entry {
+                Row::Visit(visit) => {
+                    let relative = app
+                        .workspace
+                        .directory()
+                        .and_then(|root| visit.path.strip_prefix(root).ok())
+                        .unwrap_or(&visit.path);
+                    let title = row![
+                        file_icons::file(&visit.path),
+                        ellipsis::text(
+                            format!("{}:{}", relative.display(), visit.position.line + 1),
+                            14.
+                        )
+                    ]
+                    .spacing(8);
+                    let mut preview = column![title].spacing(2);
+                    for (offset, line) in visit.lines.iter().enumerate() {
+                        let n = offset + visit.first;
+                        let tone = if n == visit.position.line as usize {
+                            theme::BLUE
+                        } else {
+                            theme::MUTED
+                        };
+                        preview = preview.push(row![
+                            text((n + 1).to_string())
+                                .size(12)
+                                .width(44)
+                                .style(tone.text()),
+                            text(line)
+                                .size(12)
+                                .font(iced::Font::MONOSPACE)
+                                .wrapping(text::Wrapping::None)
+                                .style(tone.text())
+                        ]);
+                    }
+                    results = results.push(
+                        button(preview)
+                            .width(Length::Fill)
+                            .padding([6, 10])
+                            .style(theme::search_result(index == dialog.selection))
+                            .on_press(Message::SearchEverywhere(Event::Activate(index))),
+                    );
+                }
+                Row::Space(space) => {
+                    if let Some(group) = app.workspace.spaces.get(*space) {
+                        results = results.push(row_button(
+                            row![
+                                icons::icon(icons::Icon::Folder, theme::MUTED),
+                                ellipsis::text(&group.name, 14.),
+                                text("›")
+                            ]
+                            .spacing(10),
+                            index,
+                            dialog.selection,
+                        ));
+                    }
+                }
                 Row::CodeActions
                 | Row::Problems
                 | Row::CallHierarchy
@@ -101,7 +175,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                     directory,
                     path,
                 } => {
-                    if !files_header {
+                    if !files_header && dialog.scope != Scope::Recent {
                         files_header = true;
                         results = results.push(group(app, Key::SearchGroupFiles));
                     }
@@ -127,19 +201,54 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     }
 
     let mut tabs = row(Vec::new()).spacing(6).align_y(Alignment::Center);
-    for scope in [
-        Scope::All,
-        Scope::Files,
-        Scope::Projects,
-        Scope::FileSymbols,
-        Scope::ProjectSymbols,
-    ] {
-        tabs = tabs.push(scope_chip(app, scope, dialog.scope));
+    match dialog.scope {
+        Scope::Recent | Scope::Locations(_) => {
+            tabs = tabs
+                .push(scope_chip(app, Scope::Recent, dialog.scope))
+                .push(scope_chip(app, Scope::Locations(false), dialog.scope));
+            if let Scope::Locations(edited) = dialog.scope {
+                tabs = tabs.push(iced::widget::space().width(Length::Fill)).push(
+                    theme::checkbox(edited)
+                        .label(app.i18n.text(Key::EditedOnly))
+                        .on_toggle(|value| {
+                            Message::SearchEverywhere(Event::ChangeScope(Scope::Locations(value)))
+                        }),
+                );
+            }
+        }
+        Scope::Navigation(space) => {
+            tabs = tabs.push(
+                theme::compact_button(app.i18n.text(Key::BrowseSpaces))
+                    .on_press(Message::SearchEverywhere(Event::Parent)),
+            );
+            if let Some(group) = space.and_then(|s| app.workspace.spaces.get(s)) {
+                tabs = tabs
+                    .push(text("›"))
+                    .push(text(&group.name).size(14).style(theme::BLUE.text()));
+            }
+        }
+        _ => {
+            for scope in [
+                Scope::All,
+                Scope::Files,
+                Scope::Projects,
+                Scope::FileSymbols,
+                Scope::ProjectSymbols,
+            ] {
+                tabs = tabs.push(scope_chip(app, scope, dialog.scope));
+            }
+        }
     }
+    let (title, description) = match dialog.scope {
+        Scope::Recent => (Key::RecentFiles, Key::RecentFilesDescription),
+        Scope::Locations(_) => (Key::RecentLocations, Key::RecentLocationsDescription),
+        Scope::Navigation(_) => (Key::NavigationBar, Key::NavigationBarDescription),
+        _ => (Key::SearchEverywhere, Key::SearchEverywhereDescription),
+    };
     let footer = row![].push(
         text(format!(
             "{} · {}",
-            app.i18n.text(Key::SearchEverywhere),
+            app.i18n.text(title),
             app.i18n.text(Key::SearchHint)
         ))
         .width(Length::Fill)
@@ -151,7 +260,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     let content = column![
         crate::ui::tooltip::view(
             tabs,
-            text(app.i18n.text(Key::SearchEverywhereDescription)),
+            text(app.i18n.text(description)),
             crate::ui::tooltip::Position::Bottom
         ),
         row![icons::icon(icons::Icon::Search, theme::MUTED), input]
@@ -170,7 +279,55 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         theme::SEARCH_OVERLAY_TOP_INSET,
         Message::SearchEverywhere(Event::Cancel),
     );
-    context_menu::on_key(layered, |event| {
+    context_menu::on_key(layered, move |event| {
+        if let iced::keyboard::Event::KeyPressed {
+            key,
+            physical_key,
+            modifiers,
+            repeat: false,
+            ..
+        } = event
+        {
+            use crate::domain::shortcuts::Command;
+            use iced::keyboard::{Key as K, key::Named};
+            let bindings = &app.workspace.preferences.shortcuts;
+            let pressed = |cmd| {
+                !bindings.conflict(cmd)
+                    && crate::ui::shortcuts::matches(
+                        &bindings.binding(cmd),
+                        key,
+                        *physical_key,
+                        *modifiers,
+                    )
+            };
+            if matches!(dialog.scope, Scope::Navigation(_)) && dialog.query.is_empty() {
+                match key {
+                    K::Named(Named::ArrowLeft) => {
+                        return Some(Message::SearchEverywhere(Event::Parent));
+                    }
+                    K::Named(Named::ArrowRight) => {
+                        return Some(Message::SearchEverywhere(Event::Selected));
+                    }
+                    _ => {}
+                }
+            }
+            if pressed(Command::NavigationBar) {
+                return Some(Message::SearchEverywhere(Event::ChangeScope(
+                    Scope::Navigation(None),
+                )));
+            }
+            if pressed(Command::RecentLocations) {
+                return Some(Message::SearchEverywhere(Event::ChangeScope(
+                    Scope::Locations(dialog.scope == Scope::Locations(false)),
+                )));
+            }
+            if pressed(Command::RecentFiles) {
+                return Some(Message::SearchEverywhere(Event::ChangeScope(Scope::Recent)));
+            }
+            if pressed(Command::GoToFile) {
+                return Some(Message::SearchEverywhere(Event::ChangeScope(Scope::Files)));
+            }
+        }
         key_event(event).map(Message::SearchEverywhere)
     })
 }
@@ -314,6 +471,9 @@ fn row_button<'a>(
 
 fn scope_chip<'a>(app: &'a App, scope: Scope, active: Scope) -> Element<'a, Message> {
     let key = match scope {
+        Scope::Recent => Key::RecentFiles,
+        Scope::Locations(_) => Key::RecentLocations,
+        Scope::Navigation(_) => Key::NavigationBar,
         Scope::All => Key::SearchScopeAll,
         Scope::Files => Key::SearchScopeFiles,
         Scope::Projects => Key::SearchScopeProjects,
@@ -322,7 +482,10 @@ fn scope_chip<'a>(app: &'a App, scope: Scope, active: Scope) -> Element<'a, Mess
     };
     theme::compact_button(app.i18n.text(key))
         .on_press(Message::SearchEverywhere(Event::ChangeScope(scope)))
-        .style(theme::action(scope == active))
+        .style(theme::action(
+            scope == active
+                || matches!((scope, active), (Scope::Locations(_), Scope::Locations(_))),
+        ))
         .into()
 }
 

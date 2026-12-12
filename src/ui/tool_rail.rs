@@ -13,16 +13,6 @@ pub(crate) const WIDTH: f32 = 42.;
 pub(crate) const LABELED_WIDTH: f32 = 146.;
 pub(crate) const GAP: f32 = 2.;
 
-pub(crate) fn item<'a, M: Clone + 'a>(
-    id: &'static str,
-    symbol: Icon,
-    label: String,
-    active: bool,
-    message: Option<M>,
-) -> Element<'a, M> {
-    item_with_label(id, symbol, label, active, message, false)
-}
-
 pub(crate) fn item_with_label<'a, M: Clone + 'a>(
     id: &'static str,
     symbol: Icon,
@@ -54,14 +44,6 @@ pub(crate) fn item_with_label<'a, M: Clone + 'a>(
         tooltip::Position::Right,
     )
     .into()
-}
-
-pub(crate) fn view<'a, M: 'a>(
-    id: &'static str,
-    scroll_id: &'static str,
-    items: Column<'a, M>,
-) -> Element<'a, M> {
-    view_with_width(id, scroll_id, items, WIDTH)
 }
 
 pub(crate) fn view_with_width<'a, M: 'a>(

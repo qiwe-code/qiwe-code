@@ -26,6 +26,7 @@ fn close() -> Message {
 
 fn key(action: Action) -> Key {
     match action {
+        Action::Compare => Key::GitCompare,
         Action::Tip => Key::GitHistoryTip,
         Action::Merge => Key::GitHistoryMerge,
         Action::Rebase => Key::GitHistoryRebase,
@@ -65,6 +66,9 @@ pub(super) fn branch_items<'a>(
     target: &BranchKey,
 ) -> Vec<Element<'a, Message>> {
     let mut actions = vec![Action::Tip];
+    if !branch.current {
+        actions.push(Action::Compare);
+    }
     let context = app.state.git_actions.history.menu_context.as_ref();
     if context.is_some_and(|context| {
         context
@@ -377,6 +381,13 @@ fn results<'a>(app: View<'a>, output: &'a Output) -> Column<'a, Message> {
         context_menu::row(ellipsis::text(label, context_menu::TEXT_SIZE)).on_press(message)
     };
     match output {
+        Output::Patch(patch) => {
+            if patch.is_empty() {
+                body = body.push(text(app.i18n.text(Key::GitHistoryEmpty)));
+            } else {
+                body = body.push(text(patch).font(iced::Font::MONOSPACE).size(12));
+            }
+        }
         Output::Navigate(ids) => {
             for id in ids {
                 body = body.push(result(id.clone(), event(Event::Navigate(id.clone()))));

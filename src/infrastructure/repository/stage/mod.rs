@@ -21,14 +21,11 @@ pub(crate) struct StageChange {
     pub new: Range<usize>,
 }
 
-pub(crate) async fn stage_change(change: StageChange) -> Result<(), Failure> {
-    let scope = discovery::discover(&change.directory).await?;
-    let absolute = scope.scope.join(
-        change
-            .path
-            .strip_prefix(&change.directory)
-            .map_err(|_| Failure::Read)?,
-    );
+async fn target(directory: &Path, path: &Path) -> Result<(PathBuf, PathBuf, String), Failure> {
+    let scope = discovery::discover(directory).await?;
+    let absolute = scope
+        .scope
+        .join(path.strip_prefix(directory).map_err(|_| Failure::Read)?);
     let root = discovery::owner(&scope.roots, &absolute).ok_or(Failure::NotRepository)?;
     let relative = absolute
         .strip_prefix(root)
@@ -40,6 +37,115 @@ pub(crate) async fn stage_change(change: StageChange) -> Result<(), Failure> {
         })
         .collect::<Result<Vec<_>, _>>()?
         .join("/");
+    Ok((root.to_owned(), absolute, relative))
+}
+
+async fn index_blob(root: &Path, object: &str) -> Result<String, Failure> {
+    let size = git(root, &["cat-file", "-s", object]).await?;
+    if std::str::from_utf8(&size)
+        .ok()
+        .and_then(|size| size.trim().parse::<u64>().ok())
+        .is_none_or(|size| size > workspace::PREVIEW_LIMIT)
+    {
+        return Err(Failure::TooLarge);
+    }
+    workspace::decode(git(root, &["cat-file", "blob", object]).await?)
+}
+
+pub(crate) async fn conflict_versions(
+    directory: PathBuf,
+    path: PathBuf,
+) -> Result<[String; 3], Failure> {
+    let (root, _, relative) = target(&directory, &path).await?;
+    let entries = git(
+        &root,
+        &[
+            "--literal-pathspecs",
+            "ls-files",
+            "--unmerged",
+            "-z",
+            "--",
+            &relative,
+        ],
+    )
+    .await?;
+    let mut ids = [""; 3];
+    for entry in std::str::from_utf8(&entries)
+        .map_err(|_| Failure::Read)?
+        .split_terminator('\0')
+    {
+        let (header, name) = entry.split_once('\t').ok_or(Failure::Read)?;
+        let mut fields = header.split_whitespace();
+        let (Some("100644" | "100755"), Some(id), Some(stage), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(Failure::Read);
+        };
+        let index = match stage {
+            "1" => 0,
+            "2" => 1,
+            "3" => 2,
+            _ => return Err(Failure::Read),
+        };
+        if name != relative || !valid_id(id) || !ids[index].is_empty() {
+            return Err(Failure::Read);
+        }
+        ids[index] = id;
+    }
+    if ids.contains(&"") {
+        return Err(Failure::Read);
+    }
+    let (base, left, right) = tokio::try_join!(
+        index_blob(&root, ids[0]),
+        index_blob(&root, ids[1]),
+        index_blob(&root, ids[2])
+    )?;
+    Ok([base, left, right])
+}
+
+/// Only stage the saved, reviewed version of a still-unmerged regular file.
+pub(crate) async fn mark_resolved(
+    directory: PathBuf,
+    path: PathBuf,
+    expected: Arc<String>,
+) -> Result<(), Failure> {
+    let (root, absolute, relative) = target(&directory, &path).await?;
+    let args = [
+        "--literal-pathspecs",
+        "ls-files",
+        "--unmerged",
+        "-z",
+        "--",
+        &relative,
+    ];
+    let entries = git(&root, &args).await?;
+    if entries.is_empty()
+        || !tokio::fs::symlink_metadata(&absolute)
+            .await
+            .map_err(|_| Failure::Read)?
+            .is_file()
+    {
+        return Err(Failure::Read);
+    }
+    let saved = workspace::read(directory, path).await?;
+    if saved != *expected
+        || saved.lines().any(|line| {
+            ["<<<<<<<", "|||||||", ">>>>>>>"]
+                .iter()
+                .any(|prefix| line.starts_with(prefix))
+                || line.trim_end() == "======="
+        })
+        || git(&root, &args).await? != entries
+    {
+        return Err(Failure::Read);
+    }
+    git(&root, &["--literal-pathspecs", "add", "--", &relative]).await?;
+    Ok(())
+}
+
+pub(crate) async fn stage_change(change: StageChange) -> Result<(), Failure> {
+    let (root, absolute, relative) = target(&change.directory, &change.path).await?;
+    let root = root.as_path();
     match &change.working {
         Some(text)
             if workspace::read(change.directory.clone(), change.path.clone())
@@ -109,18 +215,7 @@ pub(crate) async fn stage_change(change: StageChange) -> Result<(), Failure> {
         if path != relative || !valid_id(object) {
             return Err(Failure::Read);
         }
-        let size = git(root, &["cat-file", "-s", object]).await?;
-        if std::str::from_utf8(&size)
-            .ok()
-            .and_then(|size| size.trim().parse::<u64>().ok())
-            .is_none_or(|size| size > workspace::PREVIEW_LIMIT)
-        {
-            return Err(Failure::TooLarge);
-        }
-        Some((
-            mode.to_owned(),
-            workspace::decode(git(root, &["cat-file", "blob", object]).await?)?,
-        ))
+        Some((mode.to_owned(), index_blob(root, object).await?))
     };
     let create_mode = if staged.is_none() {
         Some(file_mode(&absolute).await?)

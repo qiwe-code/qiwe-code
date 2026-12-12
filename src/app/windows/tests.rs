@@ -520,7 +520,8 @@ fn workspace_header_separates_window_controls_from_the_project_title() {
     let header = bounds("window-header-drag-area");
     let toolbar_width =
         toolbar_divider.x + toolbar_divider.width - (files.x - theme::FILE_PANEL_TOOL_INSET);
-    assert!((header.height - toolbar_width).abs() < 0.5);
+    assert_eq!(header.height, 40.);
+    assert!((toolbar_width - theme::FILE_PANEL_TOOLBAR_WIDTH).abs() < 0.5);
     assert!(toggle.x + toggle.width <= separator.x);
     assert!((separator.x + separator.width + theme::FILE_PANEL_TOOL_INSET - files.x).abs() < 0.5);
     assert!((title.x - separator.x - separator.width - 16.).abs() < 0.5);
@@ -643,6 +644,7 @@ fn settings_window_fits_all_languages_without_the_project_sidebar() {
             for tab in [
                 super::super::SettingsTab::General,
                 super::super::SettingsTab::Code,
+                super::super::SettingsTab::EditorTabs,
                 super::super::SettingsTab::Terminal,
                 super::super::SettingsTab::LanguageServers,
                 super::super::SettingsTab::Modules,
@@ -681,6 +683,7 @@ fn settings_window_fits_all_languages_without_the_project_sidebar() {
                 let first_label = match tab {
                     super::super::SettingsTab::General => Key::Language,
                     super::super::SettingsTab::Code => Key::FontFamily,
+                    super::super::SettingsTab::EditorTabs => Key::TabsBottom,
                     super::super::SettingsTab::Terminal => Key::TerminalProfile,
                     super::super::SettingsTab::LanguageServers => Key::LanguageServersDescription,
                     super::super::SettingsTab::Modules => Key::ModulesDescription,

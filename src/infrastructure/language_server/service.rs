@@ -21,6 +21,7 @@ use std::{
 use crate::domain::language::inlays::Hints;
 
 pub(crate) enum Query<'a> {
+    OpenTypeScript,
     Method(&'a str),
     Cancellable(&'a str, tokio_util::sync::CancellationToken),
     WorkspaceSymbols(&'a str, tokio_util::sync::CancellationToken),
@@ -374,7 +375,9 @@ impl Service {
     ) -> io::Result<Value> {
         let mut actions = None;
         let mut inlays = None;
+        let opening = matches!(query, Query::OpenTypeScript);
         let (method, argument, cancellation) = match query {
+            Query::OpenTypeScript => ("textDocument/didOpen", None, None),
             Query::Inlays(rows, out) => {
                 inlays = Some((rows, out));
                 ("textDocument/inlayHint", None, None)
@@ -595,6 +598,14 @@ impl Service {
                 return Err(io::ErrorKind::Interrupted.into());
             }
             let key = &provider.key;
+            if opening {
+                if key.name(&self.packs) != "typescript" {
+                    continue;
+                }
+                if self.clients.contains_key(key) {
+                    return Ok(Value::Null);
+                }
+            }
             if self
                 .command_sessions
                 .get(key)
@@ -650,8 +661,9 @@ impl Service {
                 continue;
             }
             let result = async {
+                // Navigation synchronizes all current drafts. Startup only needs the active file.
                 for (buffer_path, buffer_text) in &self.buffers {
-                    if buffer_path == server_path {
+                    if opening || buffer_path == server_path {
                         continue;
                     }
                     if let Some(other) = routing::providers(
@@ -678,6 +690,10 @@ impl Service {
                     .synchronize(&uri, &provider.language, server_text)
                     .await?;
                 self.origins.insert(uri.clone(), path.to_owned());
+                if opening {
+                    // didOpen starts project indexing. Leave the server free for interactive requests.
+                    return Ok(Value::Bool(true));
+                }
                 if provider.language == "rust"
                     && (actions.is_some()
                         || matches!(

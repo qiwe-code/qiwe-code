@@ -1,5 +1,6 @@
 //! Group working changes by repository without mixing identical relative paths.
 
+mod form;
 use crate::ui::theme::iced;
 use crate::{
     app::{App, Message, error_key},
@@ -10,6 +11,7 @@ use crate::{
         theme,
     },
 };
+pub(super) use form::{footer, overlay, toolbar};
 use iced::{
     Alignment, Element, Length,
     widget::{Column, button, column, container, row, text},
@@ -21,8 +23,8 @@ pub(super) fn view(app: &App, minimum_width: f32) -> Element<'_, Message> {
         return Column::new().into();
     };
     let status = &app.changes.status;
-    let grouped =
-        status.roots.len() > 1 || status.roots.first().is_some_and(|root| root != directory);
+    let grouped = !app.changes.commit.combined
+        && (status.roots.len() > 1 || status.roots.first().is_some_and(|root| root != directory));
     let mut content = Column::new().spacing(8);
     if let Some(error) = app.changes.error {
         content = content.push(
@@ -41,7 +43,7 @@ pub(super) fn view(app: &App, minimum_width: f32) -> Element<'_, Message> {
             .into();
     }
     if !grouped {
-        if status.files.is_empty() {
+        if status.files.is_empty() && (!app.changes.commit.ignored || status.ignored.is_empty()) {
             content = content.push(
                 text(app.i18n.text(Key::NoWorkingChanges))
                     .size(13)
@@ -57,6 +59,7 @@ pub(super) fn view(app: &App, minimum_width: f32) -> Element<'_, Message> {
             let count = status
                 .files
                 .keys()
+                .chain(status.ignored.iter().filter(|_| app.changes.commit.ignored))
                 .filter(|path| owner(app, path) == Some(root.as_path()))
                 .count();
             let mut args = FluentArgs::new();
@@ -133,11 +136,23 @@ fn owner<'a>(app: &'a App, path: &Path) -> Option<&'a Path> {
 }
 
 fn tree<'a>(app: &'a App, root: &Path, prefix: &str, minimum_width: f32) -> Element<'a, Message> {
+    let ignored = crate::domain::changes::FileChange {
+        status: crate::domain::changes::FileStatus::Ignored,
+        original: None,
+    };
     let entries = app
         .changes
         .status
         .files
         .iter()
+        .chain(
+            app.changes
+                .status
+                .ignored
+                .iter()
+                .filter(|_| app.changes.commit.ignored)
+                .map(|p| (p, &ignored)),
+        )
         .filter(|(path, _)| prefix.is_empty() || owner(app, path) == Some(root))
         .map(|(path, change)| changed_tree::Entry {
             path: path
@@ -148,8 +163,24 @@ fn tree<'a>(app: &'a App, root: &Path, prefix: &str, minimum_width: f32) -> Elem
                 .collect::<Vec<_>>()
                 .join("/"),
             status: change.status,
+            flat: app.changes.commit.flat,
+            inclusion: (!matches!(
+                change.status,
+                crate::domain::changes::FileStatus::Ignored
+                    | crate::domain::changes::FileStatus::Conflict
+            ))
+            .then(|| {
+                (
+                    app.changes.commit.selected.contains(path),
+                    Message::Commit(crate::app::commit::Event::Toggle(path.clone())),
+                )
+            }),
             selected: app.preview().revision.is_none() && app.preview().path.as_ref() == Some(path),
-            open: Message::OpenWorkingChange(path.clone()),
+            open: if change.status == crate::domain::changes::FileStatus::Ignored {
+                Message::OpenFile(path.clone())
+            } else {
+                Message::OpenWorkingChange(path.clone())
+            },
         })
         .collect();
     let collapsed: BTreeSet<_> = app

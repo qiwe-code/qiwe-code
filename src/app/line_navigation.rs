@@ -302,9 +302,15 @@ impl App {
         } else {
             preview.diff_scroll_x = 0.;
             preview.diff_scroll_y = y;
+            if let Some(after) = &mut preview.independent_after {
+                *after = (0., y);
+            }
         }
         if let Some((_, character)) = location {
-            let source = &document.source_lines[index];
+            let Some(source) = crate::ui::code::selection::lane_source(&document, lane, index)
+            else {
+                return false;
+            };
             let position = crate::domain::language::Position { line: 0, character };
             let Some(byte) = crate::domain::language::byte_offset(source, position) else {
                 return false;

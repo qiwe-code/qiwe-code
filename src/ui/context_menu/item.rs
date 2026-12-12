@@ -45,6 +45,8 @@ fn symbol(key: Key) -> Option<Icon> {
         DeploymentDownload | GitBulkPull => Icon::Fetch,
         DeploymentOpenRemote | GitHistoryBrowser => Icon::External,
         GitNewBranch => Icon::Branch,
+        GitFileHistory => Icon::Clock,
+        GitEditorLog => Icon::Plus,
         GitUpdate | DockerRestart => Icon::Refresh,
         GitHistoryTag | DockerTag => Icon::Tag,
         DockerGraph => Icon::Relationships,

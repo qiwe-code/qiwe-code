@@ -334,9 +334,9 @@ loads older pages and preserves the current position. Search continues loading u
 the query is cleared. Request identifiers reject pages from previous directories or branch
 selections. The interface builds only visible commit rows and a small surrounding buffer. Local
 branches, remote branches, and tags share validated reference reads. Nested pane grids resize the
-Git columns. The changed-files column exists only while a commit is selected. Closing the column
-invalidates pending file-list requests. Commit titles use measured single-line truncation with
-cached text layouts.
+Git columns. The changed-files column exists only while a commit is selected. Changing the selection
+invalidates pending file, preview, and author requests. Commit titles use measured single-line
+truncation with cached text layouts.
 
 Repository discovery inspects the opened directory and its immediate child directories. Child
 directory links are excluded. Worktree metadata files remain supported. Each working change belongs

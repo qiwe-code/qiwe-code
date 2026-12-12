@@ -12,6 +12,35 @@ enum Message {
 }
 
 #[test]
+fn code_view_keeps_diagonal_drift_out_of_horizontal_offset() {
+    let view: iced::Element<'_, scrollable::AbsoluteOffset> =
+        scrollable(space().width(1200).height(1200))
+            .direction(scrollable::Direction::Both {
+                vertical: Default::default(),
+                horizontal: Default::default(),
+            })
+            .lock_scroll_axis()
+            .wheel_scroll_scale(crate::ui::theme::CODE_WHEEL_SCROLL_SCALE)
+            .on_scroll(|viewport| viewport.absolute_offset())
+            .width(240)
+            .height(160)
+            .into();
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (240., 160.), view);
+    ui.point_at(iced::Point::new(60., 60.));
+    let wheel = |x, y| {
+        Event::Mouse(input::Event::WheelScrolled {
+            delta: input::ScrollDelta::Pixels { x, y },
+        })
+    };
+    ui.simulate([wheel(-3., -20.), wheel(-4., -20.), wheel(-16., -1.)]);
+    let moves: Vec<_> = ui
+        .into_messages()
+        .map(|offset| (offset.x, offset.y))
+        .collect();
+    assert_eq!(moves, [(0., 15.), (0., 30.), (12., 30.)]);
+}
+
+#[test]
 fn horizontally_scrolled_source_cannot_receive_clicks_under_the_fixed_gutter() {
     let content = row![
         space().width(60),

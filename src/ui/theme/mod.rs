@@ -111,6 +111,7 @@ pub(crate) fn diff_row(
     }
 }
 
+pub(crate) const COMMIT_ROW_HEIGHT: f32 = 22.;
 pub(crate) const COMMIT_GRAPH_PADDING: f32 = 12.;
 pub(crate) const COMMIT_REPOSITORY_GRAPH_PADDING: f32 = 4.;
 pub(crate) const COMMIT_REPOSITORY_MAX_WIDTH: f32 = 160.;
@@ -175,7 +176,7 @@ pub(crate) const GIT_PANE_SPACING: f32 = 1.0;
 pub(crate) const GIT_PANE_MIN_SIZE: f32 = 120.0;
 pub(crate) const BRANCH_HEADER_INSET: f32 = 8.0;
 pub(crate) const MACOS_WINDOW_CONTROLS_WIDTH: f32 = 80.;
-pub(crate) const WORKSPACE_HEADER_HEIGHT: f32 = FILE_PANEL_TOOLBAR_WIDTH;
+pub(crate) const WORKSPACE_HEADER_HEIGHT: f32 = 40.;
 pub(crate) const WORKSPACE_HEADER_BUTTON_SIZE: f32 = FILE_PANEL_TOOL_SIZE;
 pub(crate) const PANEL_SLIDE_TRANSITION: std::time::Duration =
     std::time::Duration::from_millis(133);
@@ -206,6 +207,7 @@ pub(crate) const SEARCH_GROUP_HEIGHT: f32 = 32.0;
 pub(crate) const SEARCH_WINDOW_ROWS: usize = 8;
 pub(crate) const SEARCH_WINDOW_CENTER: usize = 3;
 pub(crate) const FILE_TREE_ROW_HEIGHT: f32 = 24.0;
+pub(crate) const COMMIT_CHECKBOX_SIZE: f32 = 18.;
 pub(crate) const FILE_TREE_TEXT_SIZE: f32 = 14.0;
 pub(crate) const FILE_TREE_INDENT: f32 = 20.0;
 pub(crate) const SPACE_PROJECT_HEIGHT: f32 = 56.0;
@@ -532,16 +534,7 @@ pub(crate) fn badge(theme: &Theme) -> container::Style {
 pub(crate) fn branch_badge(theme: &Theme, status: button::Status) -> button::Style {
     let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
     button::Style {
-        background: Some(
-            if hovered { SELECTED } else { ELEVATED }
-                .resolve(theme)
-                .into(),
-        ),
         text_color: if hovered { TEXT } else { MUTED }.resolve(theme),
-        border: Border {
-            radius: theme.control_radius().into(),
-            ..Default::default()
-        },
         ..Default::default()
     }
 }
@@ -617,6 +610,39 @@ pub(crate) fn window_control(theme: &Theme, status: button::Status) -> button::S
     style
 }
 
+pub(crate) fn project_label(
+    theme: &Theme,
+    directory: bool,
+    status: Option<crate::domain::changes::FileStatus>,
+) -> ::iced::widget::text::Style {
+    use crate::domain::changes::FileStatus;
+    let color = match status {
+        Some(change) if !directory && change != FileStatus::Ignored => {
+            file_status(change).resolve(theme)
+        }
+        _ if theme.native().extended_palette().is_dark => Color::WHITE,
+        _ => TEXT.resolve(theme),
+    };
+    ::iced::widget::text::Style { color: Some(color) }
+}
+
+pub(crate) fn project_item(
+    selected: bool,
+    ignored: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let mut style = tree_item(selected)(theme, status);
+        if ignored && !selected {
+            let opacity = match status {
+                button::Status::Hovered | button::Status::Pressed => 0.2,
+                _ => 0.11,
+            };
+            style.background = Some(YELLOW.resolve(theme).scale_alpha(opacity).into());
+        }
+        style
+    }
+}
+
 pub(crate) fn tree_item(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     selectable_row(selected, TREE_SELECTED)
 }
@@ -669,6 +695,12 @@ pub(crate) fn secondary(theme: &Theme, status: button::Status) -> button::Style 
         radius: theme.control_radius().into(),
     };
     style
+}
+
+pub(crate) fn code_scrollbar() -> scrollable::Scrollbar {
+    scrollable::Scrollbar::default()
+        .width(CODE_SCROLLBAR_WIDTH)
+        .scroller_width(CODE_SCROLLBAR_THUMB_WIDTH)
 }
 
 pub(crate) fn code_scroll(theme: &Theme, status: scrollable::Status) -> scrollable::Style {

@@ -156,6 +156,16 @@ impl Document {
         comparison::apply(self, source, extension, true).measure_memory()
     }
 
+    pub(crate) fn compare_with(
+        self,
+        source: Source,
+        extension: &str,
+        explicit: bool,
+        options: comparison::Options,
+    ) -> Self {
+        comparison::apply_options(self, source, extension, explicit, options).measure_memory()
+    }
+
     pub(crate) fn memory_bytes(&self) -> usize {
         self.memory_bytes
     }

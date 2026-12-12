@@ -11,11 +11,15 @@ use crate::ui::theme::iced;
 pub(crate) mod auth;
 pub(crate) use modules::git::branch_selection;
 pub(crate) mod changes;
+pub(crate) mod commit;
 mod confirmations;
 mod dialog_motion;
 pub(crate) mod files;
+mod log_filter;
+pub(crate) mod logs;
 pub(crate) use modules::git::git_actions;
 pub(crate) use modules::pipelines::jobs;
+pub(crate) mod branch_popup;
 pub(crate) mod line_navigation;
 pub(crate) mod mcp;
 #[cfg(target_os = "windows")]
@@ -24,6 +28,7 @@ pub(crate) mod modules;
 #[cfg(target_os = "macos")]
 mod native_menu;
 pub(crate) mod notifications;
+pub(crate) mod outline;
 pub(crate) mod panel_motion;
 pub(crate) mod project_add;
 pub(crate) mod project_changes;
@@ -215,6 +220,7 @@ pub(crate) enum SettingsTab {
     #[default]
     General,
     Code,
+    EditorTabs,
     Terminal,
     LanguageServers,
     Modules,
@@ -293,6 +299,8 @@ pub(crate) struct App {
     pub space_menu: Option<(usize, spaces::Menu)>,
     pub header_projects: Option<(usize, iced::Point)>,
     pub repository_menu: Option<iced::Point>,
+    pub logs: logs::State,
+    pub branch_popup: branch_popup::State,
     #[cfg(target_os = "windows")]
     pub(crate) menu_bar: Option<(menu_bar::Menu, iced::Point)>,
     pub collapsed_worktree_folders: BTreeSet<String>,
@@ -315,6 +323,7 @@ pub(crate) struct App {
     pub project_add: Option<project_add::Draft>,
     pub line_navigation: Option<line_navigation::Dialog>,
     pub search_everywhere: search_everywhere::State,
+    pub outline: outline::State,
     pub text_search: text_search::State,
     pub external: external::State,
     pub account_username: Option<String>,
@@ -367,6 +376,10 @@ pub(crate) enum Message {
     Update(updates::Event),
     DragWindow,
     ToggleWindowMaximized,
+    Log(crate::modules::git::log::Action),
+    LogEvent(u64, Box<Message>),
+    FileHistory(logs::Event),
+    BranchPopup(branch_popup::Event),
     RevealGitBranches,
     RevealRepositoryBranches(PathBuf),
     OpenRepositoryMenu(iced::Point),
@@ -446,6 +459,7 @@ pub(crate) enum Message {
     },
     Files(files::Event),
     Worktree(changes::Event),
+    Commit(commit::Event),
     ProjectChanges(project_changes::Event),
     OpenFile(PathBuf),
     External(crate::domain::external::Request),
@@ -453,9 +467,11 @@ pub(crate) enum Message {
     OpenWorkingChange(PathBuf),
     GoToLine(line_navigation::Event),
     SearchEverywhere(search_everywhere::Event),
+    Outline(outline::Event),
     TextSearch(text_search::Event),
     CodeSelection(u64, crate::ui::code::selection::Action),
     ReadFilePart(u64, tabs::PageDirection),
+    LogFilter(crate::modules::git::filter::Event),
     OpenCommitFile(usize),
     OpenWorkingSource,
     WorkingPosition(tabs::position::Destination),
@@ -471,7 +487,6 @@ pub(crate) enum Message {
     AllRepositories,
     Search(String),
     SelectCommit(CommitKey),
-    CloseCommitFiles,
     ToggleCommitFolder(String),
     ToggleBranchFolder(String),
     ChangesLoaded(u64, u64, Result<Vec<ChangedFile>, Failure>),
@@ -540,6 +555,12 @@ pub(crate) enum Message {
     PathCopied(u64, PathBuf),
     ClearCopiedPath(u64),
     OpenTabMenu(iced::Point),
+    OpenTabActions(iced::Point),
+    CloseTabs(bool),
+    ConfigureTabs,
+    ShowClosedTabs,
+    ReopenSelected(u64),
+    SetEditorTabs(crate::domain::workspace::EditorTabs),
     CloseTabMenu,
     CopyCommitId(String),
     CommitIdCopied(u64, String),
@@ -615,6 +636,8 @@ impl App {
             space_menu: None,
             header_projects: None,
             repository_menu: None,
+            logs: Default::default(),
+            branch_popup: Default::default(),
             #[cfg(target_os = "windows")]
             menu_bar: None,
             collapsed_worktree_folders: BTreeSet::new(),
@@ -637,6 +660,7 @@ impl App {
             project_add: None,
             line_navigation: None,
             search_everywhere: search_everywhere::State::default(),
+            outline: Default::default(),
             text_search: text_search::State::default(),
             external: external::State::default(),
             account_username: None,
@@ -714,6 +738,7 @@ impl App {
             task
         };
         let task = self.sync_file_recommendations(task);
+        let task = self.sync_outline(task);
         self.sync_dependencies(task)
     }
 
@@ -781,6 +806,14 @@ impl App {
             self.spaces_sidebar_menu = None;
             self.toolbar_menu = None;
         }
+        if matches!(
+            message,
+            Message::CloseTabs(_)
+                | Message::ReopenClosedTab
+                | Message::SearchEverywhere(search_everywhere::Event::Open(_))
+        ) {
+            self.tabs.menu = None;
+        }
         if self.protect_editor(&message) {
             return self.flush_editor();
         }
@@ -799,6 +832,10 @@ impl App {
             Message::OpenWorkingChange(_)
             | Message::Git(_)
             | Message::BranchSelection(_)
+            | Message::Log(_)
+            | Message::LogEvent(..)
+            | Message::FileHistory(_)
+            | Message::BranchPopup(_)
             | Message::RevealGitBranches
             | Message::RevealRepositoryBranches(_)
             | Message::OpenRepositoryMenu(_)
@@ -811,6 +848,7 @@ impl App {
             | Message::HistoryScrolled { .. }
             | Message::HistoryLoaded(..)
             | Message::ChangesLoaded(..)
+            | Message::Commit(_)
             | Message::Worktree(_)
             | Message::ProjectChanges(_) => Some(ModuleId::Git),
             Message::Jobs(_)
@@ -846,7 +884,8 @@ impl App {
         ) {
             return Task::none();
         }
-        if (self.editor.pending.is_some()
+        if (self.operations_visible()
+            || self.editor.pending.is_some()
             || self.files.operations.draft.is_some()
             || self.auth_dialog.is_some()
             || self.line_navigation.is_some()
@@ -879,6 +918,7 @@ impl App {
                     | Message::ToggleProjectSelection(..)
                     | Message::SetProjectPinned(..)
                     | Message::TransferProject(_)
+                    | Message::BranchPopup(_)
                     | Message::RevealGitBranches
                     | Message::RevealRepositoryBranches(_)
                     | Message::RemoveProjectFromSpace
@@ -897,6 +937,11 @@ impl App {
                     | Message::OpenWorkingSource
                     | Message::SelectTab(_)
                     | Message::KeepPreviewTab(_)
+                    | Message::CloseTabs(_)
+                    | Message::ReopenSelected(_)
+                    | Message::ShowClosedTabs
+                    | Message::ConfigureTabs
+                    | Message::OpenTabActions(_)
                     | Message::CloseTab(_)
                     | Message::CloseActiveTab
                     | Message::ReopenClosedTab
@@ -905,7 +950,14 @@ impl App {
                     | Message::ToggleDiffView(_)
                     | Message::Comparison(
                         tabs::comparison::Event::Step(_)
+                            | tabs::comparison::Event::File(_)
+                            | tabs::comparison::Event::Files(_)
+                            | tabs::comparison::Event::View(_)
+                            | tabs::comparison::Event::Sync
+                            | tabs::comparison::Event::Configure(_)
                             | tabs::comparison::Event::Restore(..)
+                            | tabs::comparison::Event::MarkResolved(_)
+                            | tabs::comparison::Event::Resolve(_)
                             | tabs::comparison::Event::Stage(..)
                     )
                     | Message::SetMarkdownViewMode(..)
@@ -932,7 +984,7 @@ impl App {
                 return Task::none();
             }
             Message::Editor(event) => return self.update_editor(event),
-            Message::OpenTabMenu(point)
+            Message::OpenTabMenu(point) | Message::OpenTabActions(point)
                 if self.space_draft.is_none()
                     && self.project_add.is_none()
                     && self.auth_dialog.is_none()
@@ -944,9 +996,28 @@ impl App {
                 self.files.menu = None;
                 self.modules.git.git_actions.close_menu();
                 self.modules.git.git_actions.bulk.menu = None;
+                self.tabs.menu_kind = if matches!(message, Message::OpenTabActions(_)) {
+                    tabs::TabMenu::Actions
+                } else {
+                    tabs::TabMenu::Open
+                };
                 self.tabs.menu = Some(point);
                 self.repository_menu = None;
             }
+            Message::ShowClosedTabs => self.tabs.menu_kind = tabs::TabMenu::Closed,
+            Message::ReopenSelected(id) => return self.reopen_selected(id),
+            Message::ConfigureTabs => {
+                self.tabs.menu = None;
+                return Task::batch([
+                    self.open_settings(),
+                    self.update(Message::SelectSettingsTab(SettingsTab::EditorTabs)),
+                ]);
+            }
+            Message::SetEditorTabs(options) => {
+                self.workspace.preferences.editor_tabs = options;
+                return Task::batch([self.save(), self.reveal_tab()]);
+            }
+            Message::CloseTabs(unchanged_only) => return self.close_tabs(unchanged_only),
             Message::CloseTabMenu => self.tabs.menu = None,
             Message::OpenRepositoryMenu(point)
                 if self.space_draft.is_none()
@@ -966,9 +1037,19 @@ impl App {
                 self.files.menu = None;
                 self.modules.git.git_actions.close_menu();
                 self.modules.git.git_actions.bulk.menu = None;
+                self.branch_popup.root = None;
                 self.repository_menu = Some(point);
             }
-            Message::CloseRepositoryMenu => self.repository_menu = None,
+            Message::Log(action) => return self.update_log(action),
+            Message::LogEvent(id, msg) => return self.update_log_event(id, *msg),
+            Message::FileHistory(event) => return self.update_file_history(event),
+            Message::BranchPopup(event) => return self.update_branch_popup(event),
+            Message::CloseRepositoryMenu => {
+                self.repository_menu = None;
+                if self.branch_popup.root.take().is_some() {
+                    return self.focus_active_editor();
+                }
+            }
             Message::OpenHeaderProjects if self.navigation != Navigation::Settings => {
                 let Some(index) = self.workspace.selected_space else {
                     return Task::none();
@@ -1007,9 +1088,18 @@ impl App {
             Message::Explain(event) => return self.update_explain(event),
             Message::Update(event) => return self.update_release(event),
             Message::GoToLine(event) => return self.update_line_navigation(event),
+            Message::Outline(event) => return self.update_outline(event),
             Message::SearchEverywhere(event) => return self.update_search_everywhere(event),
             Message::TextSearch(event) => return self.update_text_search(event),
-            Message::Git(message) => return self.update_git(message),
+            Message::Git(message) => {
+                if matches!(
+                    message,
+                    git_actions::Message::Choose(..) | git_actions::Message::Fetch
+                ) {
+                    self.repository_menu = None;
+                }
+                return self.update_git(message);
+            }
             Message::WindowModifiers(id, modifiers) => {
                 if self.window_id == Some(id) {
                     self.project_modifiers = modifiers;
@@ -1276,6 +1366,11 @@ impl App {
                         Message::TextSearch(text_search::Event::Open(false))
                     ) && let Some(input) = self.panel_search_input()
                     {
+                        if input == "git-search"
+                            && let Some(log) = self.logs.extra.get(&self.logs.active)
+                        {
+                            return iced::widget::operation::focus(log.git.widget_id(input));
+                        }
                         return iced::widget::operation::focus(input);
                     }
                     return self.update(*message);
@@ -1390,7 +1485,10 @@ impl App {
                     };
                 }
             }
-            Message::Navigate(Navigation::Settings) => return self.open_settings(),
+            Message::Navigate(Navigation::Settings) => {
+                self.logs.menu = None;
+                return self.open_settings();
+            }
             Message::Navigate(navigation) => {
                 self.navigation = navigation;
                 self.modules.pipelines.jobs.overview.popup = None;
@@ -1431,6 +1529,13 @@ impl App {
             Message::ArchiveDelete(event) => return self.update_archive_delete(event),
             Message::ProjectAdd(message) => return self.update_project_add(message),
             Message::DismissDialog => {
+                if self.operations_visible() {
+                    self.changes.operations_open = false;
+                    return Task::none();
+                }
+                if self.logs.revert.take().is_some() {
+                    return Task::none();
+                }
                 if self.space_delete_confirmation.is_some() {
                     return self.update_space(spaces::Message::CancelDelete);
                 }
@@ -1469,6 +1574,12 @@ impl App {
                     return self.update_module(modules::Event::Deployment(
                         crate::modules::deployment::Event::DismissActivity,
                     ));
+                }
+                if self.repository_menu.is_some() && self.branch_popup.settings.take().is_some() {
+                    return iced::widget::operation::focus(branch_popup::INPUT);
+                }
+                if self.changes.commit.popup.take().is_some() {
+                    return Task::none();
                 }
                 if self.repository_menu.take().is_some() {
                     return Task::none();
@@ -1528,6 +1639,7 @@ impl App {
                 {
                     return Task::none();
                 }
+                self.remember_visit();
                 if self.workspace.select_project(space, project) {
                     return Task::batch([self.load_directory(), self.save()]);
                 }
@@ -1566,11 +1678,26 @@ impl App {
             Message::Dependencies(event) => return self.update_dependencies(event),
             Message::RefreshGitRepositories => return self.refresh_git_repositories(),
             Message::Toolbar(event) => return self.update_toolbar(event),
+            Message::SelectFilePanel(panel @ (FilePanel::Structure | FilePanel::Bookmarks))
+            | Message::ToggleFilePanel(panel @ (FilePanel::Structure | FilePanel::Bookmarks)) => {
+                self.changes.commit.popup = None;
+                if matches!(message, Message::ToggleFilePanel(_))
+                    && self.lower_file_panel() == Some(panel)
+                {
+                    self.outline.dock.close();
+                } else {
+                    self.file_panel = FilePanel::Project;
+                    self.file_panel_visible = true;
+                    self.outline.dock.show(panel);
+                }
+            }
             Message::SelectFilePanel(panel) => {
+                self.changes.commit.popup = None;
                 self.file_panel = panel;
                 self.file_panel_visible = true;
             }
             Message::ToggleFilePanel(panel) => {
+                self.changes.commit.popup = None;
                 self.file_panel_visible = !self.file_panel_visible || self.file_panel != panel;
                 self.file_panel = panel;
             }
@@ -1618,7 +1745,15 @@ impl App {
                     std::mem::take(&mut self.modules.pipelines.pipeline_reload_after_repository);
                 match result {
                     Ok(mut repo) => {
-                        if repo.repositories.len() <= 2 {
+                        if self
+                            .branch_popup
+                            .root
+                            .as_ref()
+                            .map_or(repo.repositories.len() <= 2, |root| {
+                                repo.get(root).is_none()
+                            })
+                        {
+                            self.branch_popup.root = None;
                             self.repository_menu = None;
                         }
                         let multiple = repo.repositories.len() > 1;
@@ -1664,7 +1799,10 @@ impl App {
                         }) {
                             self.modules.git.branch = None;
                         }
-                        if self.modules.git.branch.is_none() && repo.repositories.len() == 1 {
+                        if !self.modules.git.filter.options.all
+                            && self.modules.git.branch.is_none()
+                            && repo.repositories.len() == 1
+                        {
                             self.modules.git.branch =
                                 repo.active().and_then(|member| {
                                     member.branches.iter().find(|branch| branch.current).map(
@@ -1676,6 +1814,7 @@ impl App {
                                 });
                         }
                         self.modules.git.branch_selection.prune(&repo);
+                        self.branch_popup.observe(&repo);
                         self.repository = Some(repo);
                         self.repository_error = None;
                         self.cache_repository();
@@ -1689,12 +1828,16 @@ impl App {
                         } else {
                             Task::none()
                         };
-                        let history_task = if self.modules.git.query.is_empty() {
+                        let history_task = if !self.modules.git.filtering() {
                             Task::none()
                         } else {
                             self.load_more_history()
                         };
-                        return Task::batch([pipeline_task, history_task]);
+                        return Task::batch([
+                            pipeline_task,
+                            history_task,
+                            self.refresh_highlights(),
+                        ]);
                     }
                     Err(error) => {
                         self.repository_error = self.repository.is_none().then_some(error);
@@ -1711,6 +1854,11 @@ impl App {
                             self.modules.pipelines.pipeline_request += 1;
                             self.modules.pipelines.pipeline_refreshing = false;
                         } else if self.repository.is_some() {
+                            // Keep the filter consistent with the last successful history.
+                            self.modules.git.branch = self
+                                .workspace
+                                .directory()
+                                .and_then(|root| self.repository_cache.branch(root));
                             self.notifications.error(error_key(error), None);
                         }
                         self.sync_panels();
@@ -1734,7 +1882,7 @@ impl App {
                             repo.next_history = page.next;
                         }
                         self.modules.git.history_error = None;
-                        if !self.modules.git.query.is_empty() {
+                        if self.modules.git.filtering() {
                             return self.load_more_history();
                         }
                     }
@@ -1751,6 +1899,7 @@ impl App {
             Message::ToggleFolder(path) => return self.toggle_folder(path),
             Message::Files(event) => return self.update_files(event),
             Message::Worktree(event) => return self.update_changes(event),
+            Message::Commit(event) => return self.update_commit(event),
             Message::ReadFilePart(id, direction) => return self.read_file_part(id, direction),
             Message::CodeSelection(id, action) => {
                 if self.preview().id == id
@@ -1773,7 +1922,12 @@ impl App {
             Message::External(request) => return external::open(self, request),
             Message::InspectWindow(..) => return Task::none(),
             Message::OpenWorkingChange(path) => return self.open_working_change(path),
-            Message::OpenCommitFile(index) => return self.open_commit_file(index),
+            Message::OpenCommitFile(index) => {
+                if index < self.modules.git.changed_files.len() {
+                    self.modules.git.files.selected = Some(index);
+                }
+                return self.open_commit_file(index);
+            }
             Message::OpenWorkingSource => return self.open_working_source(),
             Message::WorkingPosition(position) => return self.apply_working_position(position),
             Message::ToggleSvgSource(id) => return self.toggle_svg_source(id),
@@ -1826,6 +1980,8 @@ impl App {
                 return Task::batch([task, self.reveal_definition()]);
             }
             Message::SelectBranch(reference) => {
+                self.modules.git.filter.options.all = false;
+                self.modules.git.pane.focused = None;
                 self.modules.git.branch_selection.selected.clear();
                 if self
                     .repository
@@ -1840,20 +1996,28 @@ impl App {
                 {
                     return Task::none();
                 }
+                if self.loading && self.modules.git.branch.as_ref() == Some(&reference) {
+                    self.close_commit_files();
+                    return self.reset_history_scroll();
+                }
                 self.modules.git.branch = Some(reference);
                 self.close_commit_files();
                 return self.load_repository();
             }
             Message::AllRepositories => {
+                self.modules.git.filter.options.all = true;
+                self.modules.git.pane.focused = None;
                 self.modules.git.branch_selection.selected.clear();
                 self.modules.git.branch = None;
                 self.close_commit_files();
                 return self.load_repository();
             }
+            Message::LogFilter(event) => return self.update_log_filter(event),
             Message::Search(query) => {
                 self.modules.git.query = query;
+                self.modules.git.filter.compile(&self.modules.git.query);
                 let scroll = self.reset_history_scroll();
-                let history = if self.modules.git.query.is_empty() {
+                let history = if !self.modules.git.filtering() {
                     Task::none()
                 } else {
                     self.load_more_history()
@@ -1867,22 +2031,36 @@ impl App {
             }
             Message::ToggleBranchFolder(path) => {
                 self.modules.git.branch_selection.selected.clear();
-                if !self.modules.git.expanded_branch_folders.remove(&path) {
-                    self.modules.git.expanded_branch_folders.insert(path);
+                let folders = self.modules.git.folder_toggles();
+                if !folders.remove(&path) {
+                    folders.insert(path);
                 }
             }
             Message::SelectCommit(id) => return self.select_commit(id),
-            Message::CloseCommitFiles => self.close_commit_files(),
             Message::ChangesLoaded(generation, request, result)
                 if generation == self.generation && request == self.modules.git.commit_request =>
             {
                 self.modules.git.changes_loading = false;
                 match result {
-                    Ok(files) => self.modules.git.changed_files = files,
+                    Ok(files) => {
+                        self.modules.git.changed_files = files;
+                        if !self.modules.git.changed_files.is_empty() {
+                            self.modules.git.files.selected = Some(0);
+                            if self.modules.git.files.preview {
+                                return Self::load_commit_patch(
+                                    self.generation,
+                                    &mut self.modules.git,
+                                );
+                            }
+                        }
+                    }
                     Err(error) => self.modules.git.changes_error = Some(error),
                 }
             }
             Message::RevealGitBranches => {
+                if self.modules.git.pane.hidden_ratio.is_some() {
+                    self.modules.git.toggle_branches();
+                }
                 if self.workspace.directory().is_none() {
                     return Task::none();
                 }
@@ -2546,6 +2724,7 @@ impl App {
         self.disconnecting = false;
         self.generation += 1;
         if !same_project {
+            self.clear_logs();
             self.toolbar_menu = None;
             let has_cluster_shells = self
                 .modules
@@ -2590,7 +2769,13 @@ impl App {
         self.changes = changes::State::default();
         self.modules.git.branch = None;
         self.modules.git.query.clear();
+        self.modules.git.filter = Default::default();
         self.close_commit_files();
+        self.modules.git.pane.focused = None;
+        self.modules.git.pane.settings = None;
+        self.modules.git.pane.mine = None;
+        self.modules.git.pane.search.clear();
+        self.modules.git.pane.folded_results.clear();
         self.modules.git.expanded_branch_folders = BTreeSet::from(["false".to_owned()]);
         let restored_git = !same_project && self.restore_cached_repository();
         if !restored_git
@@ -2666,6 +2851,8 @@ impl App {
 
     fn close_commit_files(&mut self) {
         self.modules.git.git_actions.history.revealed = None;
+        self.modules.git.files.commit = None;
+        self.modules.git.files.patch.clear();
         self.modules.git.selected_commit = None;
         self.modules.git.changed_files.clear();
         self.modules.git.changes_loading = false;
@@ -2702,6 +2889,7 @@ impl App {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn menu_actions_enabled(&self) -> bool {
         self.loaded
+            && !self.operations_visible()
             && self.editor.pending.is_none()
             && self.space_draft.is_none()
             && self.project_add.is_none()

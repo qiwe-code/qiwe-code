@@ -4590,6 +4590,7 @@ dependencies = [
  "svgtypes",
  "tar",
  "tempfile",
+ "time",
  "tokio",
  "tokio-util",
  "toml",

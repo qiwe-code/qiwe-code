@@ -332,6 +332,8 @@ fn comparison_fixture(editable: bool) -> App {
                 parents: vec!["a".repeat(40)],
                 subject: "Update balance".into(),
                 author: String::new(),
+                signature: String::new(),
+                committed: String::new(),
                 is_current_author: false,
                 date: String::new(),
                 timestamp: 0,
@@ -492,6 +494,8 @@ fn commit_comparison_accepts_navigation_shortcuts_from_each_read_only_side() {
         parents: vec!["a".repeat(40)],
         subject: "Change source".to_owned(),
         author: String::new(),
+        signature: String::new(),
+        committed: String::new(),
         is_current_author: false,
         date: String::new(),
         timestamp: 0,
@@ -894,6 +898,21 @@ fn diff_toolbar_switches_both_views_in_all_languages_and_window_sizes() {
                 .unwrap()
                 .visible_bounds()
                 .unwrap();
+            for id in [
+                "diff-view",
+                "diff-spaces",
+                "diff-highlight",
+                "diff-sync",
+                "diff-source",
+                "fold-unchanged",
+            ] {
+                let bounds = ui.find(Id::new(id)).unwrap().visible_bounds().unwrap();
+                assert!(
+                    bounds.width > 0.
+                        && bounds.x + bounds.width <= width
+                        && bounds.y + bounds.height <= before.y
+                );
+            }
             assert!(before.width > 150. && after.width > 150.);
             assert_eq!(before.y, after.y);
             assert_eq!(before.height, after.height);
@@ -1097,7 +1116,7 @@ fn ordinary_files_do_not_show_a_diff_switch() {
 }
 
 #[test]
-fn change_overviews_leave_scrollbar_dragging_and_wheel_scrolling_available() {
+fn comparison_scrollbars_support_dragging_and_wheel_scrolling() {
     use iced::{Event, Point, mouse, widget::Id};
     for mode in [DiffView::SideBySide, DiffView::Unified] {
         for width in [1080., 1440.] {
@@ -1126,24 +1145,17 @@ fn change_overviews_leave_scrollbar_dragging_and_wheel_scrolling_available() {
                     "py",
                 )),
             );
-            let targets: &[(&str, &str)] = if mode == DiffView::SideBySide {
-                &[(
-                    crate::ui::code::comparison::CENTER_SCROLL_ID,
-                    "source-overview-center",
-                )]
-            } else {
-                &[("source-code", "source-overview-unified")]
+            let source = match mode {
+                DiffView::SideBySide => crate::ui::code::comparison::CENTER_SCROLL_ID,
+                DiffView::Unified => "source-code",
             };
-            for &(source, overview) in targets {
-                let mut ui =
-                    iced_test::Simulator::with_size(diff_settings(), (width, 920.), app.view());
-                let pane = ui.find(Id::new(source)).unwrap().visible_bounds().unwrap();
-                let marks = ui
-                    .find(Id::new(overview))
-                    .unwrap()
-                    .visible_bounds()
-                    .unwrap();
-                if mode == DiffView::SideBySide {
+            let mut ui =
+                iced_test::Simulator::with_size(diff_settings(), (width, 920.), app.view());
+            let pane = ui.find(Id::new(source)).unwrap().visible_bounds().unwrap();
+            assert!(ui.find(Id::new("source-overview-center")).is_err());
+            let track = match mode {
+                DiffView::SideBySide => {
+                    assert!(ui.find(Id::new("source-overview-unified")).is_err());
                     let before = ui
                         .find(Id::new("source-before"))
                         .unwrap()
@@ -1157,49 +1169,60 @@ fn change_overviews_leave_scrollbar_dragging_and_wheel_scrolling_available() {
                     assert!(
                         (pane.center_x() - (before.x + before.width + after.x) / 2.).abs() < 0.1
                     );
+                    pane
                 }
-                assert_eq!(marks.width, theme::CODE_CHANGE_MARK_WIDTH);
-                assert!((marks.x + marks.width - pane.x - pane.width).abs() < 0.1);
-                assert_eq!(marks.y, pane.y);
-                assert!(marks.y + marks.height <= pane.y + pane.height);
-                if width == 1440.
-                    && let Some(output) =
-                        crate::infrastructure::paths::render_dir().map(PathBuf::from)
-                {
-                    ui.snapshot(&iced::Theme::Dark)
+                DiffView::Unified => {
+                    let marks = ui
+                        .find(Id::new("source-overview-unified"))
                         .unwrap()
-                        .matches_image(output.join(format!("change-overview-{mode:?}")))
+                        .visible_bounds()
                         .unwrap();
+                    assert_eq!(marks.width, theme::CODE_CHANGE_MARK_WIDTH);
+                    assert!((marks.x + marks.width - pane.x - pane.width).abs() < 0.1);
+                    assert_eq!(marks.y, pane.y);
+                    assert!(marks.y + marks.height <= pane.y + pane.height);
+                    marks
                 }
-                ui.point_at(marks.center());
-                ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
-                    delta: mouse::ScrollDelta::Pixels { x: 0., y: -100. },
-                })]);
-                let messages: Vec<_> = ui.into_messages().collect();
-                assert!(messages.iter().any(|message| matches!(message,
-                    Message::CodeScrolled { y, .. } | Message::DiffScrolled { y, .. } if *y > 0.
-                )));
-                let mut ui =
-                    iced_test::Simulator::with_size(diff_settings(), (width, 920.), app.view());
-                let start = Point::new(
-                    pane.x + pane.width - theme::CODE_SCROLLBAR_WIDTH / 2.,
-                    pane.y + 8.,
-                );
-                let end = Point::new(marks.center_x(), marks.y + marks.height - 2.);
-                ui.point_at(start);
-                ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
-                    mouse::Button::Left,
-                ))]);
-                ui.point_at(end);
-                ui.simulate([
-                    Event::Mouse(mouse::Event::CursorMoved { position: end }),
-                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-                ]);
-                let messages: Vec<_> = ui.into_messages().collect();
-                assert!(messages.iter().any(|message| matches!(message,
-                    Message::CodeScrolled { y, .. } | Message::DiffScrolled { y, .. } if *y > 4000.
-                )), "Dragging across the marker lane must reach the document end");
+            };
+            if width == 1440.
+                && let Some(output) = crate::infrastructure::paths::render_dir().map(PathBuf::from)
+            {
+                ui.snapshot(&iced::Theme::Dark)
+                    .unwrap()
+                    .matches_image(output.join(format!("change-overview-{mode:?}")))
+                    .unwrap();
             }
+            ui.point_at(track.center());
+            ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Pixels { x: 0., y: -100. },
+            })]);
+            let messages: Vec<_> = ui.into_messages().collect();
+            assert!(messages.iter().any(|message| matches!(message,
+                Message::CodeScrolled { y, .. } | Message::DiffScrolled { y, .. } if *y > 0.
+            )));
+            let mut ui =
+                iced_test::Simulator::with_size(diff_settings(), (width, 920.), app.view());
+            let start = Point::new(
+                pane.x + pane.width - theme::CODE_SCROLLBAR_WIDTH / 2.,
+                pane.y + 8.,
+            );
+            let end = Point::new(track.center_x(), track.y + track.height - 2.);
+            ui.point_at(start);
+            ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Left,
+            ))]);
+            ui.point_at(end);
+            ui.simulate([
+                Event::Mouse(mouse::Event::CursorMoved { position: end }),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ]);
+            let messages: Vec<_> = ui.into_messages().collect();
+            assert!(
+                messages.iter().any(|message| matches!(message,
+                    Message::CodeScrolled { y, .. } | Message::DiffScrolled { y, .. } if *y > 4000.
+                )),
+                "Dragging the scrollbar must reach the document end in {mode:?}"
+            );
         }
     }
 }
@@ -2554,6 +2577,8 @@ fn commit_versions_have_separate_tabs_from_working_files() {
         parents: Vec::new(),
         subject: "Snapshot".to_owned(),
         author: "Author".to_owned(),
+        signature: String::new(),
+        committed: String::new(),
         is_current_author: false,
         date: "2026-11-08".to_owned(),
         timestamp: 0,
@@ -3727,4 +3752,318 @@ fn svg_modes_preserve_edits_and_reject_old_image_results() {
     assert!(app.preview().image.is_some());
     let _ = app.update(Message::ToggleSvgSource(new_id));
     assert!(app.editor_buffer().unwrap().document.can_undo(true));
+}
+
+#[test]
+fn closing_a_refreshing_comparison_never_shows_the_plain_editor() {
+    use super::super::changes::Event::PreviewLoaded;
+    use iced::widget::Id;
+
+    let mut app = comparison_fixture(true);
+    app.workspace.preferences.diff_view = DiffView::SideBySide;
+    let id = app.preview().id;
+    let neighbor = open(&mut app, "neighbor.rs");
+    let _ = app.finish_preview(neighbor, Ok(Document::plain("neighbor".into())));
+    let _ = app.select_tab(id);
+    let _ = app.update(Message::Worktree(PreviewLoaded(
+        app.generation,
+        id,
+        Err(Failure::Read),
+    )));
+    assert!(app.preview().error.is_some());
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    assert!(ui.find(Id::new("source-before")).is_ok());
+    ui.click(Id::from(format!("close-file-tab-{id}"))).unwrap();
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(matches!(messages.as_slice(), [Message::CloseTab(target)] if *target == id));
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.preview().id, neighbor);
+    let _ = app.update(Message::ReopenClosedTab);
+    assert!(app.preview().loading);
+    let reopened = app.preview().id;
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    assert!(ui.find(Id::new("source-before")).is_ok());
+    drop(ui);
+    let _ = app.update(Message::CloseActiveTab);
+    assert_eq!(app.preview().id, neighbor);
+    let _ = app.update(Message::FileLoaded(
+        app.generation,
+        reopened,
+        Ok(Document::plain("late".into())),
+    ));
+    assert_eq!(app.preview().document.as_ref().unwrap().text, "neighbor");
+}
+
+#[test]
+fn closing_a_background_tab_does_not_reload_the_visible_comparison() {
+    let mut app = comparison_fixture(true);
+    let id = app.preview().id;
+    let background = open(&mut app, "background.rs");
+    let _ = app.select_tab(id);
+    let _ = app.update(Message::Worktree(
+        super::super::changes::Event::PreviewLoaded(app.generation, id, Ok(None)),
+    ));
+    assert_eq!(app.changes.preview_pending, None);
+    let _ = app.update(Message::CloseTab(background));
+    assert_eq!(app.preview().id, id);
+    assert_eq!(app.changes.preview_pending, None);
+    assert!(
+        app.preview()
+            .document
+            .as_ref()
+            .unwrap()
+            .comparison
+            .is_some()
+    );
+}
+
+#[test]
+fn diff_toolbar_separates_scroll_offsets_and_resynchronizes() {
+    use comparison::Event;
+    let mut app = comparison_app();
+    let id = app.preview().id;
+    let _ = app.scroll_diff(id, Side::Before, 10., 20.);
+    let _ = app.update(Message::Comparison(Event::Sync));
+    let _ = app.scroll_diff(id, Side::After, 40., 60.);
+    assert_eq!(app.preview().side_offset(Side::Before), (10., 20.));
+    let _ = app.scroll_diff(id, Side::Before, 3., 5.);
+    assert_eq!(app.preview().side_offset(Side::After), (40., 60.));
+    let _ = app.update(Message::Comparison(Event::Sync));
+    assert_eq!(app.preview().side_offset(Side::After), (3., 5.));
+}
+
+#[test]
+fn diff_toolbar_commit_files_stay_bound_to_the_original_commit() {
+    use iced::{
+        keyboard::{Key, Modifiers, key::Named},
+        widget::Id,
+    };
+    let mut app = comparison_app();
+    app.preview_mut().commit_files = vec![
+        ChangedFile {
+            path: "balance.py".into(),
+            status: 'M',
+        },
+        ChangedFile {
+            path: "src/next.py".into(),
+            status: 'A',
+        },
+    ]
+    .into();
+    let revision = app.preview().revision.clone();
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    ui.click(Id::new("diff-files")).unwrap();
+    for m in ui.into_messages() {
+        let _ = app.update(m);
+    }
+    assert!(app.preview().commit_menu.is_some());
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    assert!(ui.find(app.i18n.text(crate::i18n::Key::DiffFiles)).is_ok());
+    drop(ui);
+    assert!(
+        app.comparison_shortcut(&Key::Named(Named::ArrowLeft), Modifiers::ALT)
+            .is_none()
+    );
+    let next = app
+        .comparison_shortcut(&Key::Named(Named::ArrowRight), Modifiers::ALT)
+        .unwrap();
+    let _ = app.update(next);
+    assert_eq!(app.preview().commit_index(), Some(1));
+    assert_eq!(app.preview().revision, revision);
+    assert!(
+        app.preview()
+            .path
+            .as_ref()
+            .unwrap()
+            .ends_with("src/next.py")
+    );
+}
+
+#[tokio::test]
+async fn diff_toolbar_filters_run_without_changing_the_working_buffer() {
+    use crate::ui::code::comparison::{Highlight, Options, SpacePolicy};
+    use iced::futures::StreamExt;
+    use iced_test::runtime::{Action, task};
+    let mut app = comparison_fixture(true);
+    let original = app.editor_buffer().unwrap().document.text.clone();
+    let options = Options {
+        spaces: SpacePolicy::Trim,
+        highlight: Highlight::Characters,
+    };
+    let job = app.update(Message::Comparison(comparison::Event::Configure(options)));
+    let mut stream = task::into_stream(job).unwrap();
+    while let Some(action) = stream.next().await {
+        if let Action::Output(message) = action {
+            let _ = app.update(message);
+        }
+    }
+    assert_eq!(
+        app.preview()
+            .document
+            .as_ref()
+            .unwrap()
+            .comparison
+            .as_ref()
+            .unwrap()
+            .options,
+        options
+    );
+    assert!(!app.preview().can_restore_hunk());
+    assert!(!app.preview().can_stage_hunk());
+    assert!(Arc::ptr_eq(
+        &original,
+        &app.editor_buffer().unwrap().document.text
+    ));
+}
+
+#[test]
+fn diff_toolbar_switches_layout_and_limits_the_source_alias_to_comparisons() {
+    use iced::keyboard::{Key, Modifiers, key::Named};
+    let mut app = comparison_fixture(true);
+    let key = Key::Named(Named::ArrowDown);
+    assert_eq!(
+        matches!(
+            app.comparison_shortcut(&key, Modifiers::COMMAND),
+            Some(Message::OpenWorkingSource)
+        ),
+        cfg!(target_os = "macos")
+    );
+    assert!(app.comparison_shortcut(&key, Modifiers::empty()).is_none());
+    for mode in [DiffView::Unified, DiffView::Unified, DiffView::SideBySide] {
+        let _ = app.update(Message::Comparison(comparison::Event::View(mode)));
+        assert_eq!(app.workspace.preferences.diff_view, mode);
+    }
+    let _ = app.update(Message::OpenWorkingSource);
+    assert!(!app.preview().working_comparison());
+    assert!(app.comparison_shortcut(&key, Modifiers::COMMAND).is_none());
+}
+
+#[test]
+fn tab_actions_open_settings_and_preserve_layout_preferences() {
+    use crate::i18n::Key;
+    use iced::widget::Id;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        open(&mut app, "one/index.rs");
+        let second = open(&mut app, "two/index.ts");
+        let last = open(&mut app, "third.rs");
+        let mut options = app.workspace.preferences.editor_tabs;
+        assert!(!options.bottom);
+        options.bottom = true;
+        options.hide_icons = true;
+        options.hide_extensions = true;
+        options.close_left = true;
+        options.show_directory = true;
+        options.activate_left = true;
+        let _ = app.update(Message::SetEditorTabs(options));
+        let json = serde_json::to_string(&app.workspace).unwrap();
+        app.workspace = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            crate::ui::tab_label::for_tab(&app, &app.tabs.files[1]),
+            "index · two"
+        );
+        let mut ui = iced_test::Simulator::with_size(diff_settings(), (1440., 800.), app.view());
+        assert!(ui.find(Id::new("file-tabs-header")).unwrap().bounds().y > 400.);
+        let close = ui
+            .find(Id::from(format!("close-file-tab-{last}")))
+            .unwrap()
+            .bounds();
+        assert!(
+            close.x
+                < ui.find(Id::from(format!("file-tab-{last}")))
+                    .unwrap()
+                    .bounds()
+                    .x
+        );
+        ui.click(Id::new("tab-actions")).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        let mut ui = iced_test::Simulator::with_size(diff_settings(), (1440., 800.), app.view());
+        ui.click(app.i18n.text(Key::ConfigureTabs)).unwrap();
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert!(app.tabs.menu.is_none());
+        assert_eq!(app.settings_tab, crate::app::SettingsTab::EditorTabs);
+        let _ = app.select_tab(second);
+        let _ = app.close_tab(second);
+        assert_eq!(app.preview().title, "one/index.rs");
+    }
+}
+
+#[test]
+fn bulk_close_preserves_drafts_and_restores_active_tab_first() {
+    use super::super::editor::{Buffer, Target};
+    let mut app = app();
+    open(&mut app, "clean.rs");
+    let dirty = open(&mut app, "dirty.rs");
+    let mut buffer = Buffer::new("before".into(), Target::Local("project/dirty.rs".into()));
+    buffer.document.edit("after".into());
+    app.preview_mut().editor = Some(buffer);
+    open(&mut app, "other.rs");
+    let _ = app.update(Message::CloseTabs(true));
+    assert_eq!(app.tabs.files.len(), 1);
+    assert_eq!(app.preview().id, dirty);
+    assert!(app.protect_editor(&Message::CloseTabs(false)));
+    assert!(app.preview().editor.as_ref().unwrap().protected());
+    let mut app = self::app();
+    let first = open(&mut app, "first.rs");
+    open(&mut app, "second.rs");
+    let _ = app.select_tab(first);
+    let _ = app.update(Message::CloseTabs(false));
+    assert!(app.preview().title.is_empty());
+    assert_eq!(app.recently_closed().next().unwrap().id, first);
+    let second = app.recently_closed().nth(1).unwrap().id;
+    let _ = app.update(Message::ReopenSelected(second));
+    assert_eq!(app.preview().title, "second.rs");
+    let _ = app.update(Message::ReopenClosedTab);
+    assert_eq!(app.preview().title, "first.rs");
+}
+
+#[tokio::test]
+async fn conflict_wand_is_scoped_to_working_files_and_ignores_stale_results() {
+    use crate::domain::changes::{FileChange, FileStatus};
+    use comparison::Event;
+    for lang in [Language::English, Language::Spanish, Language::Russian] {
+        let mut app = comparison_fixture(true);
+        app.i18n = Rc::new(I18n::new(lang));
+        let path = app.preview().path.clone().unwrap();
+        let id = app.preview().id;
+        let wand = iced::widget::Id::new("diff-resolve-simple");
+        let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+        assert!(ui.find(wand.clone()).is_err());
+        drop(ui);
+        Arc::make_mut(&mut app.changes.status).files.insert(
+            path,
+            FileChange {
+                status: FileStatus::Conflict,
+                original: None,
+            },
+        );
+        let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+        ui.click(wand).unwrap();
+        assert!(
+            ui.into_messages()
+                .any(|m| matches!(m,Message::Comparison(Event::Resolve(tab)) if tab == id))
+        );
+        let original = app.preview().editor.as_ref().unwrap().document.text.clone();
+        let _ = app.update_comparison(Event::Resolved(
+            id,
+            original.clone(),
+            Ok(Some("merged".into())),
+        ));
+        let _ = app.update_comparison(Event::Resolved(
+            id,
+            original.clone(),
+            Ok(Some("stale".into())),
+        ));
+        let buffer = app.preview_mut().editor.as_mut().unwrap();
+        assert_eq!(*buffer.document.text, "merged");
+        assert!(buffer.document.undo(false));
+        assert_eq!(buffer.document.text, original);
+    }
 }

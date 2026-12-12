@@ -75,6 +75,24 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
             Some(Message::Editor(super::editor::Event::NavigateHistory(true)))
         }
         Command::GoToLine => Some(Message::GoToLine(line_navigation::Event::Open)),
+        Command::Bookmarks => Some(Message::ToggleFilePanel(
+            crate::domain::workspace::FilePanel::Bookmarks,
+        )),
+        Command::Structure => Some(Message::ToggleFilePanel(
+            crate::domain::workspace::FilePanel::Structure,
+        )),
+        Command::ToggleBookmark => Some(Message::Outline(super::outline::Event::Toggle)),
+        Command::RecentFiles | Command::RecentLocations | Command::NavigationBar => {
+            use search_everywhere::Scope;
+            let scope = match command {
+                Command::RecentFiles => Scope::Recent,
+                Command::RecentLocations => Scope::Locations(false),
+                _ => Scope::Navigation(None),
+            };
+            Some(Message::SearchEverywhere(search_everywhere::Event::Open(
+                scope,
+            )))
+        }
         Command::GoToFile => Some(Message::SearchEverywhere(search_everywhere::Event::Open(
             search_everywhere::Scope::Files,
         ))),
@@ -121,6 +139,35 @@ pub(super) fn key_message(
 }
 
 impl App {
+    pub(crate) fn comparison_shortcut(
+        &self,
+        key: &keyboard::Key,
+        modifiers: keyboard::Modifiers,
+    ) -> Option<Message> {
+        use keyboard::{Key::Named, key::Named::*};
+        let tab = self.preview();
+        tab.document.as_ref()?.comparison.as_ref()?;
+        if cfg!(target_os = "macos")
+            && modifiers == keyboard::Modifiers::COMMAND
+            && *key == Named(ArrowDown)
+            && (tab.working_comparison() || tab.commit_comparison())
+        {
+            return Some(Message::OpenWorkingSource);
+        }
+        if modifiers != keyboard::Modifiers::ALT {
+            return None;
+        }
+        let index = tab.commit_index()?;
+        let target = match key {
+            Named(ArrowLeft) => index.checked_sub(1)?,
+            Named(ArrowRight) => index + 1,
+            _ => return None,
+        };
+        (target < tab.commit_files.len()).then_some(Message::Comparison(
+            super::tabs::comparison::Event::File(target),
+        ))
+    }
+
     pub(super) fn panel_search_input(&self) -> Option<&'static str> {
         use crate::modules::ModuleId;
         let super::Panel::Module(id) = self.focused_panel else {
@@ -174,6 +221,9 @@ impl App {
                 }
                 let settings = self.windows.settings == Some(id)
                     || (self.window_id == Some(id) && self.navigation == Navigation::Settings);
+                if self.window_id == Some(id) && self.operations_visible() {
+                    return Task::none();
+                }
                 if settings
                     && self.settings_tab == SettingsTab::Shortcuts
                     && let Some(command) = self.shortcuts.recording
@@ -226,6 +276,49 @@ impl App {
                 {
                     return Task::none();
                 }
+                if !settings
+                    && self.window_id == Some(id)
+                    && !self.modules.git.git_actions.has_dialog()
+                    && self.auth_dialog.is_none()
+                    && self.project_add.is_none()
+                    && self.space_draft.is_none()
+                    && self.search_everywhere.dialog.is_none()
+                    && !self.modules.deployment.has_dialog()
+                    && (modifiers.command() || (modifiers.control() && modifiers.alt()))
+                    && let Some(binding) = shortcuts::binding(&key, physical_key, modifiers)
+                    && matches!(binding.key.as_str(), "K" | "M" | "Y" | "G" | "Z")
+                    && !Command::ALL
+                        .iter()
+                        .any(|c| self.workspace.preferences.shortcuts.binding(*c) == binding)
+                {
+                    use super::commit::{Event as Commit, Panel};
+                    if binding.key == "K"
+                        && modifiers.command()
+                        && !modifiers.alt()
+                        && !modifiers.shift()
+                    {
+                        return self.update(Message::Commit(Commit::Open));
+                    }
+                    if self.file_panel_visible
+                        && self.file_panel == crate::domain::workspace::FilePanel::Changes
+                        && modifiers.control()
+                        && modifiers.alt()
+                        && !modifiers.shift()
+                    {
+                        let event = match binding.key.as_str() {
+                            "M" => Some(Commit::Amend),
+                            "Y" => Some(Commit::Panel(Panel::History)),
+                            "G" => Some(Commit::Panel(Panel::Group)),
+                            "Z" if !self.changes.commit.selected.is_empty() => {
+                                Some(Commit::Panel(Panel::Rollback))
+                            }
+                            _ => None,
+                        };
+                        if let Some(event) = event {
+                            return self.update(Message::Commit(event));
+                        }
+                    }
+                }
                 if status == Status::Captured {
                     return Task::none();
                 }
@@ -252,6 +345,12 @@ impl App {
                     modifiers,
                     &self.workspace.preferences.shortcuts,
                 );
+                let message = message.or_else(|| {
+                    if settings || self.window_id != Some(id) {
+                        return None;
+                    }
+                    self.comparison_shortcut(&key, modifiers)
+                });
                 if let Some(message) = message {
                     return self.update(Message::WindowShortcut(id, Box::new(message)));
                 }

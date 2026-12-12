@@ -5,6 +5,38 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OperationKind {
+    Rebase,
+    Merge,
+    Pick,
+    Revert,
+    Apply,
+    Bisect,
+    Sequence,
+}
+
+impl OperationKind {
+    pub(crate) fn command(self) -> Option<&'static str> {
+        match self {
+            Self::Rebase => Some("rebase"),
+            Self::Merge => Some("merge"),
+            Self::Pick => Some("cherry-pick"),
+            Self::Revert => Some("revert"),
+            Self::Apply => Some("am"),
+            Self::Bisect | Self::Sequence => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InProgress {
+    pub kind: OperationKind,
+    pub step: Option<(usize, usize)>,
+    pub head: String,
+    pub blocked: bool,
+}
+
 /// Independent facts about a local source file.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct FileFacts {
@@ -44,6 +76,8 @@ pub(crate) struct FileChange {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Worktree {
+    pub operations: BTreeMap<PathBuf, InProgress>,
+    pub conflicts: BTreeSet<PathBuf>,
     pub ignored: BTreeSet<PathBuf>,
     pub files: BTreeMap<PathBuf, FileChange>,
     pub folders: BTreeMap<PathBuf, FileStatus>,
@@ -54,6 +88,10 @@ pub(crate) struct Worktree {
 }
 
 impl Worktree {
+    pub(crate) fn has_activity(&self) -> bool {
+        !self.operations.is_empty() || !self.conflicts.is_empty()
+    }
+
     pub(crate) fn new(scope: &Path, files: BTreeMap<PathBuf, FileChange>) -> Self {
         let mut folders = BTreeMap::<PathBuf, FileStatus>::new();
         for (path, change) in &files {
@@ -68,7 +106,13 @@ impl Worktree {
                     .or_insert(change.status);
             }
         }
+        let conflicts = files
+            .iter()
+            .filter(|(_, c)| c.status == FileStatus::Conflict)
+            .map(|(p, _)| p.clone())
+            .collect();
         Self {
+            conflicts,
             files,
             folders,
             ..Self::default()

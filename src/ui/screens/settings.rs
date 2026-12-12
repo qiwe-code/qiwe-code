@@ -32,6 +32,79 @@ impl<T> std::fmt::Display for SelectOption<T> {
     }
 }
 
+fn editor_tabs(app: &App) -> Element<'_, Message> {
+    use crate::domain::workspace::EditorTabs;
+    let options = app.workspace.preferences.editor_tabs;
+    let t = |key| app.i18n.text(key);
+    let toggle = |title, hint: Option<Key>, value, change: fn(EditorTabs, bool) -> EditorTabs| {
+        setting(
+            t(title),
+            hint.map(t).unwrap_or_default(),
+            theme::switch(value)
+                .on_toggle(move |v| Message::SetEditorTabs(change(options, v)))
+                .into(),
+        )
+    };
+    column![
+        group_heading(t(Key::Appearance)),
+        toggle(Key::TabsBottom, None, options.bottom, |o, bottom| {
+            EditorTabs { bottom, ..o }
+        }),
+        toggle(Key::TabIcons, None, !options.hide_icons, |o, v| {
+            EditorTabs {
+                hide_icons: !v,
+                ..o
+            }
+        }),
+        toggle(
+            Key::TabExtensions,
+            None,
+            !options.hide_extensions,
+            |o, v| EditorTabs {
+                hide_extensions: !v,
+                ..o
+            }
+        ),
+        toggle(
+            Key::TabDirectory,
+            None,
+            options.show_directory,
+            |o, show_directory| EditorTabs {
+                show_directory,
+                ..o
+            }
+        ),
+        toggle(
+            Key::TabCloseLeft,
+            None,
+            options.close_left,
+            |o, close_left| EditorTabs { close_left, ..o }
+        ),
+        group_heading(t(Key::TabActions)),
+        toggle(
+            Key::TabActivateLeft,
+            Some(Key::TabActivateHint),
+            options.activate_left,
+            |o, activate_left| EditorTabs { activate_left, ..o }
+        ),
+        setting(
+            t(Key::PreviewTab),
+            t(Key::TabPreviewHint),
+            theme::switch(app.workspace.preferences.preview_tab)
+                .on_toggle(|_| Message::Files(crate::app::files::Event::TogglePreview))
+                .into()
+        ),
+        setting(
+            t(Key::RestoreProjectTabs),
+            t(Key::RestoreProjectTabsDescription),
+            theme::switch(app.workspace.preferences.restore_project_tabs)
+                .on_toggle(Message::SetRestoreProjectTabs)
+                .into()
+        )
+    ]
+    .into()
+}
+
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     view_for(app, None)
 }
@@ -52,6 +125,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
     let sections = [
         (SettingsTab::General, Key::General, "general"),
         (SettingsTab::Code, Key::Code, "code"),
+        (SettingsTab::EditorTabs, Key::EditorTabs, "editor-tabs"),
         (SettingsTab::Terminal, Key::Terminal, "terminal"),
         (
             SettingsTab::LanguageServers,
@@ -216,6 +290,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             .spacing(0)
             .into()
         }
+        SettingsTab::EditorTabs => editor_tabs(app),
         SettingsTab::Code => column![
             group_heading(t(Key::SettingsTypographyGroup)),
             typography(app, false),
@@ -406,6 +481,36 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 t(Key::NavigationAndDocumentation),
                 "settings-shortcuts-navigation",
                 vec![
+                    setting(
+                        t(Key::Bookmarks),
+                        t(Key::BookmarksDescription),
+                        shortcut_control(app, Command::Bookmarks)
+                    ),
+                    setting(
+                        t(Key::Structure),
+                        t(Key::StructureDescription),
+                        shortcut_control(app, Command::Structure)
+                    ),
+                    setting(
+                        t(Key::ToggleBookmark),
+                        t(Key::ToggleBookmarkDescription),
+                        shortcut_control(app, Command::ToggleBookmark)
+                    ),
+                    setting(
+                        t(Key::RecentFiles),
+                        t(Key::RecentFilesDescription),
+                        shortcut_control(app, Command::RecentFiles)
+                    ),
+                    setting(
+                        t(Key::RecentLocations),
+                        t(Key::RecentLocationsDescription),
+                        shortcut_control(app, Command::RecentLocations)
+                    ),
+                    setting(
+                        t(Key::NavigationBar),
+                        t(Key::NavigationBarDescription),
+                        shortcut_control(app, Command::NavigationBar)
+                    ),
                     setting(
                         t(Key::NavigateBack),
                         t(Key::NavigateBackDescription),

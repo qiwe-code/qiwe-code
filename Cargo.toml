@@ -10,6 +10,7 @@ publish = false
 default-run = "qiwe"
 
 [dependencies]
+time = "0.3"
 regex = "1"
 regex-automata = { version = "0.4", default-features = false, features = ["alloc"] }
 base64 = "0.22"

@@ -475,7 +475,8 @@ impl App {
         let target = match message {
             Message::CloseTab(id) => Some(*id),
             Message::CloseActiveTab => Some(self.preview().id),
-            Message::SelectProject(..)
+            Message::CloseTabs(false)
+            | Message::SelectProject(..)
             | Message::RemoveProjectFromSpace
             | Message::Space(
                 super::spaces::Message::ConfirmDelete
@@ -517,6 +518,7 @@ impl App {
             return Task::none();
         };
         if buffer.document.dirty() {
+            tab.last_edit_line = Some(buffer.content.cursor().position.line);
             tab.temporary = false;
         }
         buffer.autosave = revision;

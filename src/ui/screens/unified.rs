@@ -36,7 +36,7 @@ pub(super) fn gutter_width(document: &Document, size: f32, numbers: bool) -> f32
 }
 
 pub(super) fn line<'a>(
-    app: &App,
+    app: &'a App,
     document: &'a Document,
     line: UnifiedLine<'_>,
     index: usize,

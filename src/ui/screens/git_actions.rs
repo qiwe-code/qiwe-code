@@ -7,7 +7,10 @@ pub(super) fn overlay<'a>(
     app: &'a App,
     base: iced::Element<'a, Message>,
 ) -> iced::Element<'a, Message> {
-    if app.modules.git.git_actions.menu.is_none()
+    let base = super::git::popup(app, base);
+    if app.modules.git.filter.menu.is_none()
+        && app.modules.git.pane.settings.is_none()
+        && app.modules.git.git_actions.menu.is_none()
         && app.modules.git.git_actions.history.menu.is_none()
         && !app.modules.git.git_actions.has_dialog()
         && app.modules.git.git_actions.bulk.menu.is_none()

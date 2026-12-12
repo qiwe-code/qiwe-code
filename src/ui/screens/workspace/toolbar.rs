@@ -35,6 +35,8 @@ fn module_tool(id: ModuleId) -> (Icon, Key, &'static str) {
 
 fn file_tool(panel: FilePanel) -> (Icon, Key, &'static str) {
     match panel {
+        FilePanel::Structure => (Icon::Structure, Key::Structure, "file-panel-structure"),
+        FilePanel::Bookmarks => (Icon::Bookmark, Key::Bookmarks, "file-panel-bookmarks"),
         FilePanel::Project => (Icon::Folder, Key::ProjectFiles, "file-panel-project"),
         FilePanel::Changes => (Icon::Changes, Key::WorkingChanges, "file-panel-changes"),
         FilePanel::Dependencies => (Icon::Cube, Key::Dependencies, "file-panel-dependencies"),
@@ -64,7 +66,8 @@ fn tool_button<'a>(
 
 fn file_button(app: &App, panel: FilePanel) -> Element<'_, Message> {
     let (icon, label, id) = file_tool(panel);
-    let active = app.file_panel_visible && app.file_panel == panel;
+    let active = (app.file_panel_visible && app.file_panel == panel)
+        || app.lower_file_panel() == Some(panel);
     tool_button(
         app,
         (icon, if active { Key::HidePanel } else { label }, id),
@@ -139,7 +142,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         .push(context_menu::overlay(
             space().width(Length::Fill).height(Length::Fill).into(),
             point,
-            Size::new(244., 252.),
+            Size::new(244., 320.),
             || {
                 let mut options = Column::with_children(
                     app.workspace

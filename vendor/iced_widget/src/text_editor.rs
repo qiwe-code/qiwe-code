@@ -171,7 +171,7 @@ where
     /// Uses horizontal wheel input to pan the content in logical pixels.
     pub fn horizontal_scroll(
         mut self,
-        offset: fn(&Renderer::Editor) -> f32,
+        offset: fn(&Renderer::Editor) -> (f32, f32),
         apply: fn(&mut Renderer::Editor, f32) -> bool,
     ) -> Self {
         self.horizontal_scroll = Some(HorizontalScroll { offset, apply });
@@ -439,7 +439,7 @@ struct PixelScroll<'a, Editor, Message> {
 }
 
 struct HorizontalScroll<Editor> {
-    offset: fn(&Editor) -> f32,
+    offset: fn(&Editor) -> (f32, f32),
     apply: fn(&mut Editor, f32) -> bool,
 }
 
@@ -453,13 +453,15 @@ pub enum ScrollUpdate {
 }
 
 struct WheelMotion {
+    horizontal: bool,
     start: Instant,
     distance: f32,
     applied: f32,
 }
 
 impl WheelMotion {
-    fn new(previous: Option<Self>, pixels: f32) -> Self {
+    fn new(previous: Option<Self>, pixels: f32, horizontal: bool) -> Self {
+        let previous = previous.filter(|motion| motion.horizontal == horizontal);
         let remaining =
             previous.map_or(0.0, |motion| motion.distance - motion.applied);
         let distance = if remaining.signum() == pixels.signum() {
@@ -468,6 +470,7 @@ impl WheelMotion {
             pixels
         };
         Self {
+            horizontal,
             start: Instant::now(),
             distance,
             applied: 0.0,
@@ -500,6 +503,7 @@ where
     editor: R::Editor,
     viewport_request: Option<ViewportRequest<R::Editor>>,
     wheel_motion: Option<WheelMotion>,
+    axis: crate::scroll_axis::ScrollAxis,
 }
 
 impl<R> Content<R>
@@ -519,7 +523,9 @@ where
         offset: f32,
         apply: fn(&mut R::Editor, f32) -> bool,
     ) -> bool {
-        apply(&mut self.0.get_mut().editor, offset)
+        let internal = self.0.get_mut();
+        internal.wheel_motion = None;
+        apply(&mut internal.editor, offset)
     }
 
     /// Scrolls to a companion pane's vertical position without moving the cursor.
@@ -549,6 +555,7 @@ where
             editor,
             viewport_request: None,
             wheel_motion: None,
+            axis: Default::default(),
         }))
     }
 
@@ -1066,8 +1073,13 @@ where
                     let mut internal = self.content.0.borrow_mut();
                     if let Some(mut motion) = internal.wheel_motion.take() {
                         let (pixels, pending) = motion.advance(*now, duration);
-                        let moved =
-                            (scroll.apply)(&mut internal.editor, pixels);
+                        let moved = if motion.horizontal {
+                            self.horizontal_scroll.as_ref().is_some_and(|pan| {
+                                (pan.apply)(&mut internal.editor, pixels)
+                            })
+                        } else {
+                            (scroll.apply)(&mut internal.editor, pixels)
+                        };
                         if moved
                             && let Some(message) =
                                 (scroll.on_scroll)(ScrollUpdate::Frame)
@@ -1138,22 +1150,14 @@ where
                         return;
                     }
 
+                    let delta = if self.horizontal_scroll.is_some() {
+                        internal.axis.filter(delta, state.modifiers.shift())
+                    } else {
+                        delta
+                    };
                     let (x, y, pixel_input) = match delta {
                         mouse::ScrollDelta::Lines { x, y } => (x, y, false),
                         mouse::ScrollDelta::Pixels { x, y } => (x, y, true),
-                    };
-                    let (x, y) = if self.horizontal_scroll.is_some()
-                        && state.modifiers.shift()
-                        && x == 0.0
-                    {
-                        (y, 0.0)
-                    } else {
-                        (x, y)
-                    };
-                    let delta = if pixel_input {
-                        mouse::ScrollDelta::Pixels { x, y }
-                    } else {
-                        mouse::ScrollDelta::Lines { x, y }
                     };
                     let row_height = self
                         .line_height
@@ -1161,58 +1165,42 @@ where
                             self.text_size.unwrap_or_else(|| renderer.default_size()),
                         )
                         .0;
-                    let moved_horizontally = if let Some(scroll) = &self.horizontal_scroll
-                        && self.wheel_scroll_scale != 0.0
-                        && x.is_finite()
-                        && x != 0.0
-                    {
-                        let horizontal = if pixel_input {
-                            -x
-                        } else {
-                            -x * 4.0 * self.wheel_scroll_scale * row_height
-                        };
-                        (scroll.apply)(&mut internal.editor, horizontal)
+                    let horizontal = self.horizontal_scroll.as_ref().filter(|_| x != 0.0);
+                    let amount = if horizontal.is_some() { x } else { y };
+                    let lines = if pixel_input {
+                        -amount / 4.0
+                    } else if amount != 0.0 {
+                        -amount.signum() * (amount.abs() * 4.0).max(1.0)
                     } else {
-                        false
-                    };
-
-                    let lines = match delta {
-                        mouse::ScrollDelta::Lines { y, .. } if y != 0.0 => {
-                            -y.signum() * (y.abs() * 4.0).max(1.0)
-                        }
-                        mouse::ScrollDelta::Lines { .. } => 0.0,
-                        mouse::ScrollDelta::Pixels { y, .. } => -y / 4.0,
+                        0.0
                     } * self.wheel_scroll_scale;
+                    let pixels = if pixel_input { -amount } else { lines * row_height };
 
                     if let Some(scroll) = &self.pixel_scroll {
-                        let pixels = match delta {
-                            mouse::ScrollDelta::Lines { .. } => lines * row_height,
-                            mouse::ScrollDelta::Pixels { y, .. } => -y,
-                        };
-                        let moved_vertically =
-                            if self.wheel_scroll_scale == 0.0
-                                || !pixels.is_finite()
-                                || pixels == 0.0
-                            {
-                                false
+                        if self.wheel_scroll_scale == 0.0 || !pixels.is_finite() || pixels == 0.0 {
+                            return;
+                        }
+                        let pending = internal.wheel_motion.take();
+                        let moved = if scroll.duration.is_some() && !pixel_input {
+                            let can_scroll = if let Some(pan) = horizontal {
+                                let (position, limit) = (pan.offset)(&internal.editor);
+                                (pixels < 0.0 && position > 0.0)
+                                    || (pixels > 0.0 && position < limit)
                             } else {
-                                let pending = internal.wheel_motion.take();
-                                if scroll.duration.is_some() && !pixel_input {
-                                    let can_scroll = (scroll.can_scroll)(
-                                        &internal.editor,
-                                        pixels,
-                                    );
-                                    if can_scroll {
-                                        internal.wheel_motion = Some(
-                                            WheelMotion::new(pending, pixels),
-                                        );
-                                    }
-                                    can_scroll
-                                } else {
-                                    (scroll.apply)(&mut internal.editor, pixels)
-                                }
+                                (scroll.can_scroll)(&internal.editor, pixels)
                             };
-                        if moved_vertically || moved_horizontally {
+                            if can_scroll {
+                                internal.wheel_motion = Some(WheelMotion::new(
+                                    pending, pixels, horizontal.is_some(),
+                                ));
+                            }
+                            can_scroll
+                        } else if let Some(pan) = horizontal {
+                            (pan.apply)(&mut internal.editor, pixels)
+                        } else {
+                            (scroll.apply)(&mut internal.editor, pixels)
+                        };
+                        if moved {
                             if let Some(message) = (scroll.on_scroll)(ScrollUpdate::Input) {
                                 shell.publish(message);
                             }
@@ -1222,8 +1210,14 @@ where
                         return;
                     }
 
-                    if moved_horizontally {
-                        shell.request_redraw();
+                    if let Some(pan) = horizontal {
+                        if self.wheel_scroll_scale != 0.0 && pixels.is_finite()
+                            && (pan.apply)(&mut internal.editor, pixels)
+                        {
+                            shell.request_redraw();
+                            shell.capture_event();
+                        }
+                        return;
                     }
 
                     let lines = lines + state.partial_scroll;
@@ -1485,7 +1479,7 @@ where
             let offset = self
                 .horizontal_scroll
                 .as_ref()
-                .map_or(0.0, |scroll| (scroll.offset)(&internal.editor));
+                .map_or(0.0, |scroll| (scroll.offset)(&internal.editor).0);
             renderer.fill_editor(
                 &internal.editor,
                 text_bounds.position() - Vector::new(offset, 0.0),

@@ -61,7 +61,7 @@ async fn pointer_layout_waits_for_selection_and_tracks_unicode_boundaries() {
     let mut widget = Selectable {
         font: theme::code_font(),
         line_height: 1.65,
-        shortcuts: crate::domain::shortcuts::Shortcuts::default(),
+        shortcuts: &crate::domain::shortcuts::Shortcuts::default(),
         content: rich_text::<(), Message, _, _>([span(document.text.as_str())])
             .font(theme::code_font())
             .size(16)
@@ -171,7 +171,7 @@ fn displayed_text_borrows_prepared_tabs_in_both_comparison_versions() {
         "txt",
     );
     for index in 0..document.lines.len() {
-        let text = line_text(&document, index);
+        let text = line_text(&document, Lane::Unified, index);
         assert!(matches!(text, Cow::Borrowed(_)));
         assert_eq!(
             text,
@@ -181,4 +181,37 @@ fn displayed_text_borrows_prepared_tabs_in_both_comparison_versions() {
                 .collect::<String>()
         );
     }
+}
+
+#[test]
+fn multiple_matches_keep_borrowed_text_across_syntax_boundaries() {
+    let result = highlight_spans(
+        vec![span("aé"), span("中 x y")],
+        [1..6, 7..8, 9..10],
+        Color::WHITE,
+    );
+    assert_eq!(
+        result
+            .iter()
+            .map(|s| (s.text.as_ref(), s.highlight.is_some()))
+            .collect::<Vec<_>>(),
+        [
+            ("a", false),
+            ("é", true),
+            ("中", true),
+            (" ", false),
+            ("x", true),
+            (" ", false),
+            ("y", true)
+        ]
+    );
+    assert!(result.iter().all(|s| matches!(s.text, Cow::Borrowed(_))));
+}
+
+#[test]
+fn stale_search_offsets_do_not_split_unicode_characters() {
+    let result = highlight_spans(vec![span("🙂abc")], [1..3, 5..6], Color::WHITE);
+    assert_eq!(result[0].text, "🙂a");
+    assert_eq!(result[1].text, "b");
+    assert!(result[1].highlight.is_some());
 }
