@@ -21,15 +21,9 @@ $start.Environment['ICED_BACKEND'] = 'tiny-skia'
 try {
     $app = [System.Diagnostics.Process]::Start($start)
     try {
-        $timer = [System.Diagnostics.Stopwatch]::StartNew()
-        do {
-            $app.Refresh()
-            if ($app.HasExited) { throw "Application exited before opening a window: $($app.ExitCode)." }
-            if ($app.MainWindowHandle -ne [IntPtr]::Zero) { break }
-            if ($timer.Elapsed.TotalSeconds -ge 30) { throw 'Application did not open a window.' }
-            Start-Sleep -Milliseconds 100
-        } while ($true)
-
+        function Test-ForwardingPipe {
+            return [System.IO.Directory]::GetFiles('\\.\pipe\') -contains '\\.\pipe\iwe-code-external'
+        }
         function Write-LaunchState {
             param([System.Diagnostics.Process]$Instance)
             $Instance.Refresh()
@@ -38,9 +32,22 @@ try {
             } else {
                 Write-Host "Process $($Instance.Id) window=$($Instance.MainWindowHandle) responding=$($Instance.Responding) CPU=$($Instance.TotalProcessorTime)"
             }
-            $listening = [System.IO.Directory]::GetFiles('\\.\pipe\') -contains '\\.\pipe\iwe-code-external'
+            $listening = Test-ForwardingPipe
             Write-Host "Forwarding pipe present=$listening"
         }
+        $timer = [System.Diagnostics.Stopwatch]::StartNew()
+        do {
+            $app.Refresh()
+            if ($app.HasExited) { throw "Application exited before opening a window: $($app.ExitCode)." }
+            # A transient Windows startup window can appear before the app owns its pipe.
+            if ($app.MainWindowHandle -ne [IntPtr]::Zero -and (Test-ForwardingPipe)) { break }
+            if ($timer.Elapsed.TotalSeconds -ge 30) {
+                Write-LaunchState $app
+                throw 'Application did not open a window and a forwarding pipe.'
+            }
+            Start-Sleep -Milliseconds 100
+        } while ($true)
+
         $second = [System.Diagnostics.Process]::Start($start)
         try {
             if (-not $second.WaitForExit(10000)) {

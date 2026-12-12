@@ -111,8 +111,8 @@ test checks uninstallation before deleting its temporary profile. If Windows rep
 directory, cleanup retries ten times in total. A persistent error fails the test and lists remaining
 entries.
 
-Windows builds with MSVC reserve 8 MiB for the main thread stack. The installer check reports
-process and pipe status if forwarding times out.
+The installer check waits for both a window and the forwarding pipe before launching a second
+process. It reports process and pipe status if startup or forwarding times out.
 
 Windows packaging uses PowerShell and the system's `tar.exe` for update archives.
 
