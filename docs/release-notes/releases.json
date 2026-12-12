@@ -5617,10 +5617,12 @@
   },
   {
     "version": "1.7.6",
-    "status": "prepared",
-    "publishedAt": null,
-    "tags": [],
-    "source": null,
+    "status": "released",
+    "publishedAt": "2026-12-12T21:05:53Z",
+    "tags": [
+      "v1.7.6"
+    ],
+    "source": "4077065f6d2c154ca67a08f3aea985c684ec4f31",
     "items": [
       {
         "id": "remember-spaces-expansion",
