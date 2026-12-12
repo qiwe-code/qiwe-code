@@ -80,7 +80,6 @@ pub struct Scrollable<
     auto_scroll: bool,
     selection_dragging: bool,
     wheel_scroll_scale: f32,
-    lock_scroll_axis: bool,
     content: Element<'a, Message, Theme, Renderer>,
     on_scroll: Option<Box<dyn Fn(Viewport) -> Message + 'a>>,
     class: Theme::Class<'a>,
@@ -112,7 +111,6 @@ where
             auto_scroll: false,
             selection_dragging: false,
             wheel_scroll_scale: 1.0,
-            lock_scroll_axis: false,
             content: content.into(),
             on_scroll: None,
             class: Theme::default(),
@@ -149,12 +147,6 @@ where
     /// Scrolls and extends a text selection at the viewport edges while dragging.
     pub fn selection_dragging(mut self, dragging: bool) -> Self {
         self.selection_dragging = dragging;
-        self
-    }
-
-    /// Prioritize vertical wheel input until a deliberate sideways gesture.
-    pub fn lock_scroll_axis(mut self) -> Self {
-        self.lock_scroll_axis = true;
         self
     }
 
@@ -849,12 +841,37 @@ where
                 return;
             }
 
-            if state.last_scrolled.is_none()
-                || !matches!(
-                    event,
-                    Event::Mouse(mouse::Event::WheelScrolled { .. })
-                )
-            {
+            // Let nested views handle gestures on the other axis, even
+            // during an active wheel transaction.
+            let wheel = match event {
+                Event::Mouse(mouse::Event::WheelScrolled { delta })
+                    if cursor_over_scrollable.is_some() =>
+                {
+                    let delta = state.axis.filter(
+                        *delta,
+                        state.keyboard_modifiers.shift(),
+                    );
+                    let movement = match delta {
+                        mouse::ScrollDelta::Lines { x, y } => {
+                            -Vector::new(x, y) * 60.0
+                        }
+                        mouse::ScrollDelta::Pixels { x, y } => {
+                            -Vector::new(x, y)
+                        }
+                    };
+                    let horizontal = movement.x != 0.0
+                        && self.direction.horizontal().is_some()
+                        && content_bounds.width > bounds.width;
+                    let vertical = movement.y != 0.0
+                        && self.direction.vertical().is_some()
+                        && content_bounds.height > bounds.height;
+
+                    (horizontal || vertical).then_some(movement)
+                }
+                _ => None,
+            };
+
+            if state.last_scrolled.is_none() || wheel.is_none() {
                 let translation =
                     state.translation(self.direction, bounds, content_bounds);
 
@@ -910,44 +927,9 @@ where
             }
 
             match event {
-                Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
-                    if cursor_over_scrollable.is_none() {
+                Event::Mouse(mouse::Event::WheelScrolled { .. }) => {
+                    let Some(delta) = wheel else {
                         return;
-                    }
-
-                    let delta = if self.lock_scroll_axis {
-                        state.axis.filter(*delta, state.keyboard_modifiers.shift())
-                    } else {
-                        *delta
-                    };
-                    let delta = match delta {
-                        mouse::ScrollDelta::Lines { x, y } if self.lock_scroll_axis => {
-                            -Vector::new(x, y) * 60.0
-                        }
-                        mouse::ScrollDelta::Lines { x, y } => {
-                            let is_shift_pressed =
-                                state.keyboard_modifiers.shift();
-
-                            // macOS automatically inverts the axes when Shift is pressed
-                            let (x, y) = if cfg!(target_os = "macos")
-                                && is_shift_pressed
-                            {
-                                (y, x)
-                            } else {
-                                (x, y)
-                            };
-
-                            let movement = if !is_shift_pressed {
-                                Vector::new(x, y)
-                            } else {
-                                Vector::new(y, x)
-                            };
-
-                            -movement * 60.0
-                        }
-                        mouse::ScrollDelta::Pixels { x, y } => {
-                            -Vector::new(x, y)
-                        }
                     };
 
                     state.scroll(

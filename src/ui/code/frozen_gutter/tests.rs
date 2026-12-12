@@ -19,7 +19,6 @@ fn code_view_keeps_diagonal_drift_out_of_horizontal_offset() {
                 vertical: Default::default(),
                 horizontal: Default::default(),
             })
-            .lock_scroll_axis()
             .wheel_scroll_scale(crate::ui::theme::CODE_WHEEL_SCROLL_SCALE)
             .on_scroll(|viewport| viewport.absolute_offset())
             .width(240)

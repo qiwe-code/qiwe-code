@@ -1,4 +1,4 @@
-//! Keep sideways drift out of vertical code scrolling.
+//! Keep sideways drift out of vertical scrolling.
 use crate::core::{mouse::ScrollDelta, time::Instant};
 use std::time::Duration;
 

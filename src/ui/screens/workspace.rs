@@ -2479,7 +2479,6 @@ fn source_pane(app: &App) -> Element<'_, Message> {
                         .selection
                         .dragging(code::selection::Lane::Unified),
                 )
-                .lock_scroll_axis()
                 .wheel_scroll_scale(theme::CODE_WHEEL_SCROLL_SCALE)
                 .style(if document.comparison.is_some() {
                     theme::code_scroll

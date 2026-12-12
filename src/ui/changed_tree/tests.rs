@@ -179,3 +179,88 @@ fn wide_tree_reserves_scrollbar_space_below_the_last_file() {
         assert_eq!(gap >= 10., overflows);
     }
 }
+
+#[test]
+fn commit_files_prioritize_vertical_scrolling_until_a_deliberate_pan() {
+    use iced::{Event, keyboard, mouse};
+    let i18n = I18n::new(Language::English);
+    let entries = (0..30)
+        .map(|index| Entry {
+            path: format!("a-long-file-name-that-needs-horizontal-scrolling-{index}.rs"),
+            original: None,
+            status: FileStatus::Added,
+            selected: false,
+            open: scrollable::AbsoluteOffset::default(),
+            inclusion: None,
+            flat: false,
+        })
+        .collect();
+    let tree = view(
+        entries,
+        &BTreeSet::new(),
+        &i18n,
+        |_| scrollable::AbsoluteOffset::default(),
+        120.,
+        0,
+    );
+    let files = scrollable(tree)
+        .direction(scrollable::Direction::Both {
+            vertical: Default::default(),
+            horizontal: Default::default(),
+        })
+        .on_scroll(|v| v.absolute_offset())
+        .width(120)
+        .height(100);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (120., 100.), files);
+    ui.point_at((40., 40.));
+    let pixels = |x, y| {
+        Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Pixels { x, y },
+        })
+    };
+    ui.simulate([
+        pixels(-12., -10.),
+        pixels(-3., 0.),
+        pixels(-2., 0.),
+        pixels(-1., -10.),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(
+            keyboard::Modifiers::SHIFT,
+        )),
+        Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0., y: -1. },
+        }),
+    ]);
+    let offsets: Vec<_> = ui
+        .into_messages()
+        .map(|offset| (offset.x, offset.y))
+        .collect();
+    assert_eq!(offsets, [(0., 10.), (5., 10.), (5., 20.), (65., 20.)]);
+}
+
+#[test]
+fn nested_lists_route_alternating_gestures_to_the_matching_axis() {
+    use iced::{Event, mouse};
+    let strip: iced::widget::Scrollable<'_, scrollable::AbsoluteOffset> =
+        scrollable(space().width(600).height(60))
+            .direction(scrollable::Direction::Horizontal(Default::default()))
+            .width(120)
+            .height(60)
+            .on_scroll(|v| v.absolute_offset());
+    let list = scrollable(iced::widget::column![strip, space().height(600)])
+        .width(120)
+        .height(100)
+        .on_scroll(|v| v.absolute_offset());
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (120., 100.), list);
+    ui.point_at((40., 20.));
+    let pixels = |x, y| {
+        Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Pixels { x, y },
+        })
+    };
+    ui.simulate([pixels(-4., -10.), pixels(-15., -1.), pixels(-3., -10.)]);
+    let offsets: Vec<_> = ui
+        .into_messages()
+        .map(|offset| (offset.x, offset.y))
+        .collect();
+    assert_eq!(offsets, [(0., 10.), (15., 0.), (0., 20.)]);
+}

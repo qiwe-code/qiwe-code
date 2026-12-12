@@ -1069,16 +1069,16 @@ The file panel, file tabs, and deployment panel have borders against the code ar
 follow the cursor. File lists scroll horizontally when a visible row exceeds their width. The status
 bar aligns background operations to the right.
 
-The editor follows trackpad movement in pixels. Code views and diffs ignore sideways drift during
-vertical scrolling. To start horizontal scrolling, move at least five pixels sideways with more than
-1.5 times the vertical movement. Small consecutive sideways movements count together. Shift with the
-wheel bypasses this threshold. In the editor, both axes use the same mouse wheel distance and slow
-smoothly to a stop. When every line fits vertically, the editor keeps the vertical position fixed.
-Disable **Interface animations** to apply mouse wheel movement immediately. Reduce Motion on macOS
-also makes mouse wheel movement immediate. The editor keeps its vertical scrollbar handle visible in
-large files. Drag the handle or click its track to scroll without moving the text cursor. Long
-source lines also show a horizontal scrollbar. Use a sideways trackpad gesture, Shift with the mouse
-wheel, or drag the horizontal handle to see the rest of a line.
+The editor follows trackpad movement in pixels. All scrollable views prioritize vertical movement
+and ignore sideways drift. To start horizontal scrolling, move at least five pixels sideways with
+more than 1.5 times the vertical movement. Small consecutive sideways movements count together.
+Shift with the wheel bypasses this threshold. In the editor, both axes use the same mouse wheel
+distance and slow smoothly to a stop. When every line fits vertically, the editor keeps the vertical
+position fixed. Disable **Interface animations** to apply mouse wheel movement immediately. Reduce
+Motion on macOS also makes mouse wheel movement immediate. The editor keeps its vertical scrollbar
+handle visible in large files. Drag the handle or click its track to scroll without moving the text
+cursor. Long source lines also show a horizontal scrollbar. Use a sideways trackpad gesture, Shift
+with the mouse wheel, or drag the horizontal handle to see the rest of a line.
 
 ## Explain with Codex
 

@@ -307,7 +307,6 @@ fn pane<'a>(
         )
         .id(side.scroll_id())
         .selection_dragging(preview.selection.dragging(side.into()))
-        .lock_scroll_axis()
         .wheel_scroll_scale(theme::CODE_WHEEL_SCROLL_SCALE)
         .direction(scrollable::Direction::Both {
             vertical: if side == Side::After && preview.independent_after.is_some() {

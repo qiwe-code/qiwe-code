@@ -5835,12 +5835,13 @@
         "id": "vertical-scroll-drift",
         "category": "fixed",
         "text": {
-          "en": "Vertical scrolling in code and comparisons ignores small sideways movements.",
-          "ru": "При вертикальной прокрутке кода и сравнений редактор игнорирует небольшие движения вбок.",
-          "es": "El desplazamiento vertical en el código y las comparaciones ignora pequeños movimientos laterales."
+          "en": "All views ignore small sideways movements during vertical scrolling.",
+          "ru": "При вертикальной прокрутке приложение игнорирует небольшие движения вбок во всех панелях.",
+          "es": "Todas las vistas ignoran pequeños movimientos laterales durante el desplazamiento vertical."
         },
         "sources": [
-          "vendor/iced_widget/src/scroll_axis.rs"
+          "vendor/iced_widget/src/scroll_axis.rs",
+          "vendor/iced_widget/src/scrollable.rs"
         ]
       },
       {

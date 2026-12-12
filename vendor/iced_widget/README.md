@@ -10,6 +10,10 @@ The local patch changes scrollbar geometry in `src/scrollable.rs`:
 - Map offsets onto the remaining handle travel, including the final scroll position.
 - Ignore empty handles and avoid division by zero during dragging.
 
+All scrollable views use the file editor’s wheel and trackpad filter in `src/scroll_axis.rs`.
+Vertical gestures ignore sideways drift. Shift with the wheel selects horizontal scrolling
+immediately. Nested views can handle gestures that move along the other axis.
+
 The published widget has a fixed two-pixel minimum and provides no public setting for handle length.
 Cargo uses this directory through the root patch table. Application interaction tests verify
 grabbing and dragging on both axes.
