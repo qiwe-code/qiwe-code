@@ -332,6 +332,26 @@ async fn file_history_follows_renames_filters_paths_and_reads_committed_patches(
         ["Edit", "Rename", "Create"]
     );
     assert_eq!(rows[2].path, "old.txt");
+    let commit = rows[1].commit.clone();
+    let files = changed_files(root.into(), commit.clone()).await.unwrap();
+    assert_eq!(files.len(), 1);
+    let file = &files[0];
+    assert_eq!(
+        (file.status, file.path.as_str(), file.original.as_deref()),
+        ('R', "[file].txt", Some("old.txt"))
+    );
+    let comparison =
+        commit_comparison(root.into(), commit.clone(), file.clone(), "first\n".into()).await;
+    assert_eq!(comparison.previous.as_deref(), Some("first\n"));
+    let rename = commit_patch(
+        root.into(),
+        commit,
+        file.path.clone(),
+        file.original.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(rename.contains("rename from old.txt"));
     let patch = file_patch(root.into(), rows[0].clone()).await.unwrap();
     assert!(patch.contains("-first\n+second"));
     let earlier = file_history(

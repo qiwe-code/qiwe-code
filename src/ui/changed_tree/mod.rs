@@ -18,6 +18,7 @@ use std::{
 
 pub(crate) struct Entry<Message> {
     pub path: String,
+    pub original: Option<String>,
     pub status: FileStatus,
     pub selected: bool,
     pub open: Message,
@@ -73,9 +74,13 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         collapsed,
         i18n,
         &on_toggle,
-        (Column::new().spacing(2), minimum_width),
+        (Column::new(), minimum_width),
     );
-    body.width(width).into()
+    // Two-axis scrollbars overlay the content. Leave room for the horizontal track.
+    let bottom = if width > minimum_width { 12. } else { 0. };
+    body.width(width)
+        .padding(iced::Padding::new(0.).bottom(bottom))
+        .into()
 }
 
 fn rows<'a, Message: Clone + 'a>(
@@ -110,12 +115,11 @@ fn rows<'a, Message: Clone + 'a>(
                 + 50.,
         );
         let label = row![
-            space().width(depth as f32 * theme::FILE_TREE_INDENT),
             file_icons::chevron(expanded),
             file_icons::folder(expanded, false),
             text(name)
                 .size(theme::FILE_TREE_TEXT_SIZE)
-                .style(theme::MUTED.text())
+                .style(|theme| theme::project_label(theme, true, None))
                 .wrapping(text::Wrapping::None),
             text(count)
                 .size(12)
@@ -128,8 +132,12 @@ fn rows<'a, Message: Clone + 'a>(
         result = result.push(
             button(label)
                 .on_press(on_toggle(path.clone()))
-                .padding([0, 4])
-                .style(theme::tree_item(false))
+                .padding(
+                    iced::Padding::new(0.)
+                        .right(6)
+                        .left(6. + depth as f32 * theme::FILE_TREE_INDENT),
+                )
+                .style(theme::project_item(false, false))
                 .width(Length::Fill),
         );
         if expanded {
@@ -158,31 +166,59 @@ fn rows<'a, Message: Clone + 'a>(
                 .to_owned()
         };
         let key = status_key(entry.status);
+        let rename = entry.original.as_deref().map(|old| {
+            let old_path = Path::new(old);
+            let name = if !entry.flat && old_path.parent() == Path::new(&entry.path).parent() {
+                old.rsplit('/').next().unwrap_or(old)
+            } else {
+                old
+            };
+            let mut args = FluentArgs::new();
+            args.set("path", name);
+            i18n.format(Key::FileRenamedFrom, &args)
+        });
         width = width.max(
             depth as f32 * theme::FILE_TREE_INDENT
                 + ellipsis::measured_width(&filename, theme::FILE_TREE_TEXT_SIZE).ceil()
+                + rename.as_ref().map_or(0., |hint| {
+                    4. + ellipsis::measured_width(hint, theme::FILE_TREE_TEXT_SIZE).ceil()
+                })
                 + if entry.inclusion.is_some() {
                     51. + theme::COMMIT_CHECKBOX_SIZE
                 } else {
-                    42.
+                    46.
                 },
         );
         let label = row![
-            space().width(depth as f32 * theme::FILE_TREE_INDENT + 10.),
+            space().width(10),
             file_icons::file(Path::new(&entry.path)),
             text(filename)
                 .size(theme::FILE_TREE_TEXT_SIZE)
-                .style(theme::file_status(entry.status).text())
+                .style(move |theme| theme::project_label(theme, false, Some(entry.status)))
                 .wrapping(text::Wrapping::None),
         ]
+        .extend(rename.map(|hint| {
+            text(hint)
+                .size(theme::FILE_TREE_TEXT_SIZE)
+                .style(theme::MUTED.text())
+                .wrapping(text::Wrapping::None)
+                .into()
+        }))
         .spacing(4)
         .align_y(Alignment::Center)
         .height(theme::FILE_TREE_ROW_HEIGHT);
         let file = tooltip::view(
             button(label)
                 .on_press(entry.open)
-                .padding([0, 4])
-                .style(theme::tree_item(entry.selected))
+                .padding(
+                    iced::Padding::new(0.)
+                        .right(6)
+                        .left(6. + depth as f32 * theme::FILE_TREE_INDENT),
+                )
+                .style(theme::project_item(
+                    entry.selected,
+                    entry.status == FileStatus::Ignored,
+                ))
                 .width(Length::Fill),
             text(format!("{}\n{}", entry.path, i18n.text(key))).size(12),
             tooltip::Position::FollowCursor,

@@ -5901,6 +5901,20 @@
           "build.rs",
           ".github/scripts/test-windows-installer.ps1"
         ]
+      },
+      {
+        "id": "commit-file-tree-renames",
+        "category": "changed",
+        "text": {
+          "en": "The wider commit panel shows previous file names and keeps the last file clear of the scrollbar.",
+          "ru": "Расширенная панель коммита показывает прежние имена файлов. Полоса прокрутки больше не закрывает последний файл.",
+          "es": "El panel ampliado muestra los nombres anteriores de los archivos. La barra de desplazamiento ya no tapa el último archivo."
+        },
+        "sources": [
+          "src/modules/git/view/mod.rs",
+          "src/ui/changed_tree/mod.rs",
+          "src/infrastructure/repository.rs"
+        ]
       }
     ]
   }

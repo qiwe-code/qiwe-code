@@ -300,7 +300,7 @@ pub(crate) async fn changed_files(
         "diff-tree",
         "--no-commit-id",
         "--name-status",
-        "--no-renames",
+        "--find-renames",
         "--root",
         "-r",
         "-z",
@@ -310,16 +310,28 @@ pub(crate) async fn changed_files(
     }
     args.extend([commit.id.as_str(), "--"]);
     let bytes = git(&root, &args).await?;
-    let fields: Vec<_> = bytes.split(|byte| *byte == 0).collect();
-    Ok(fields
-        .chunks_exact(2)
-        .filter_map(|pair| {
-            Some(ChangedFile {
-                status: char::from(*pair[0].first()?),
-                path: String::from_utf8(pair[1].to_vec()).ok()?,
-            })
-        })
-        .collect())
+    let mut fields = bytes.split(|byte| *byte == 0);
+    let mut files = Vec::new();
+    while let Some(status) = fields.next().and_then(|field| field.first()).copied() {
+        let original = if status == b'R' {
+            Some(fields.next().ok_or(Failure::Read)?)
+        } else {
+            None
+        };
+        let path = fields.next().ok_or(Failure::Read)?;
+        let Ok(path) = std::str::from_utf8(path) else {
+            continue;
+        };
+        let Ok(original) = original.map(std::str::from_utf8).transpose() else {
+            continue;
+        };
+        files.push(ChangedFile {
+            status: char::from(status),
+            path: path.to_owned(),
+            original: original.map(str::to_owned),
+        });
+    }
+    Ok(files)
 }
 
 pub(crate) async fn blob(root: PathBuf, revision: String, path: String) -> Result<String, Failure> {
@@ -468,19 +480,24 @@ pub(crate) async fn file_history(
 }
 
 pub(crate) async fn file_patch(root: PathBuf, row: FileRevision) -> Result<String, Failure> {
-    commit_patch(root, row.commit, row.path).await
+    commit_patch(root, row.commit, row.path, None).await
 }
 pub(crate) async fn commit_patch(
     root: PathBuf,
     commit: Commit,
     path: String,
+    original: Option<String>,
 ) -> Result<String, Failure> {
-    Ok(String::from_utf8_lossy(&patch_bytes(&root, &commit, &path, false).await?).into_owned())
+    Ok(String::from_utf8_lossy(
+        &patch_bytes(&root, &commit, &path, original.as_deref(), false).await?,
+    )
+    .into_owned())
 }
 pub(crate) async fn patch_bytes(
     root: &Path,
     commit: &Commit,
     path: &str,
+    original: Option<&str>,
     binary: bool,
 ) -> Result<Vec<u8>, Failure> {
     if !valid_id(&commit.id) {
@@ -499,7 +516,11 @@ pub(crate) async fn patch_bytes(
         args.push(parent);
     }
     args.extend([
-        "--no-renames",
+        if original.is_some() {
+            "--find-renames"
+        } else {
+            "--no-renames"
+        },
         "--no-color",
         "--src-prefix=a/",
         "--dst-prefix=b/",
@@ -508,6 +529,7 @@ pub(crate) async fn patch_bytes(
         args.push("--binary");
     }
     args.extend([&commit.id, "--", path]);
+    args.extend(original);
     git(root, &args).await
 }
 

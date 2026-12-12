@@ -151,6 +151,7 @@ file-untracked = Archivo sin seguimiento
 file-added = Archivo añadido
 file-modified = Archivo modificado
 file-deleted = Archivo eliminado
+file-renamed-from = – nombre anterior { $path }
 file-renamed = Archivo renombrado
 select-opened-file = Seleccionar el archivo abierto
 tree-behavior = Comportamiento

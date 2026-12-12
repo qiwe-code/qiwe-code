@@ -1187,6 +1187,7 @@ message_keys! {
     FileAdded => "file-added",
     FileModified => "file-modified",
     FileDeleted => "file-deleted",
+    FileRenamedFrom => "file-renamed-from",
     FileRenamed => "file-renamed",
     SelectOpenedFile => "select-opened-file",
     TreeBehavior => "tree-behavior",

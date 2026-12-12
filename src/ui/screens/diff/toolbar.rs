@@ -336,6 +336,7 @@ pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
                 .iter()
                 .enumerate()
                 .map(|(i, file)| changed_tree::Entry {
+                    original: file.original.clone(),
                     inclusion: None,
                     flat: false,
                     path: file.path.clone(),

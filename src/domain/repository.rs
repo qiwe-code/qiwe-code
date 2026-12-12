@@ -197,6 +197,7 @@ pub(crate) struct Repository {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ChangedFile {
+    pub original: Option<String>,
     pub path: String,
     pub status: char,
 }

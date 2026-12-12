@@ -338,6 +338,7 @@ fn closing_commit_files_clears_selection_and_rejects_pending_changes() {
         app.generation,
         app.modules.git.commit_request,
         Ok(vec![ChangedFile {
+            original: None,
             path: "src/main.rs".into(),
             status: 'M',
         }]),
@@ -388,6 +389,7 @@ fn closing_commit_files_clears_selection_and_rejects_pending_changes() {
         app.generation,
         request,
         Ok(vec![ChangedFile {
+            original: None,
             path: "late.rs".into(),
             status: 'M',
         }]),
@@ -3827,6 +3829,7 @@ fn commit_file_tools_follow_the_selected_revision_and_ignore_late_previews() {
         Ok(["lib/a.rs", "lib/b.rs"]
             .into_iter()
             .map(|path| ChangedFile {
+                original: None,
                 path: path.into(),
                 status: 'M',
             })

@@ -378,24 +378,35 @@ pub(crate) async fn revert_file(
     if history::unfinished(&root).await?.is_some() {
         return Err(Error::Unfinished);
     }
-    let patch = crate::infrastructure::repository::patch_bytes(&root, &commit, &path, true)
+    let original = crate::infrastructure::repository::changed_files(root.clone(), commit.clone())
         .await
-        .map_err(|_| Error::Stale)?;
+        .map_err(|_| Error::Stale)?
+        .into_iter()
+        .find(|file| file.path == path)
+        .ok_or(Error::Stale)?
+        .original;
+    let patch = crate::infrastructure::repository::patch_bytes(
+        &root,
+        &commit,
+        &path,
+        original.as_deref(),
+        true,
+    )
+    .await
+    .map_err(|_| Error::Stale)?;
     let mut file = tempfile::NamedTempFile::new().map_err(|_| Error::Stale)?;
     file.write_all(&patch).map_err(|_| Error::Stale)?;
-    let status = run(
-        &root,
-        &[
-            "--literal-pathspecs",
-            "status",
-            "--porcelain",
-            "--ignored",
-            "--untracked-files=all",
-            "--",
-            &path,
-        ],
-    )
-    .await?;
+    let mut args = vec![
+        "--literal-pathspecs",
+        "status",
+        "--porcelain",
+        "--ignored",
+        "--untracked-files=all",
+        "--",
+        &path,
+    ];
+    args.extend(original.as_deref());
+    let status = run(&root, &args).await?;
     if !status.is_empty() {
         return Err(Error::Stale);
     }

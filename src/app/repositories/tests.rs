@@ -134,6 +134,7 @@ fn branch_and_commit_selection_keep_the_repository_identity() {
         0,
         old_request,
         Ok(vec![ChangedFile {
+            original: None,
             path: "same.rs".into(),
             status: 'M',
         }]),
@@ -149,6 +150,7 @@ fn branch_and_commit_selection_keep_the_repository_identity() {
         0,
         old_request,
         Ok(vec![ChangedFile {
+            original: None,
             path: "wrong.rs".into(),
             status: 'A',
         }]),
@@ -158,6 +160,7 @@ fn branch_and_commit_selection_keep_the_repository_identity() {
         0,
         request,
         Ok(vec![ChangedFile {
+            original: None,
             path: "same.rs".into(),
             status: 'M',
         }]),

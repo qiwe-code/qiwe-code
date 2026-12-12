@@ -151,6 +151,7 @@ file-untracked = Untracked file
 file-added = Added file
 file-modified = Modified file
 file-deleted = Deleted file
+file-renamed-from = – renamed from { $path }
 file-renamed = Renamed file
 select-opened-file = Select Opened File
 tree-behavior = Behavior

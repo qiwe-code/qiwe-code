@@ -18,6 +18,7 @@ fn active_file_highlight_changes_when_the_active_file_changes() {
             .into_iter()
             .enumerate()
             .map(|(index, path)| Entry {
+                original: None,
                 inclusion: None,
                 flat: false,
                 path: path.into(),
@@ -51,12 +52,13 @@ fn compact_folders_show_localized_counts_and_open_the_correct_file_without_badge
         let entries = || {
             [
                 ("tests/unit/apps/api/views/created.py", FileStatus::Added),
-                ("tests/unit/apps/api/views/updated.py", FileStatus::Modified),
+                ("tests/unit/apps/api/views/updated.py", FileStatus::Renamed),
                 ("services/bank_accounts.py", FileStatus::Added),
             ]
             .into_iter()
             .enumerate()
             .map(|(index, (path, status))| Entry {
+                original: (index == 1).then(|| "tests/unit/apps/api/views/old.py".into()),
                 inclusion: None,
                 flat: false,
                 path: path.into(),
@@ -101,6 +103,11 @@ fn compact_folders_show_localized_counts_and_open_the_correct_file_without_badge
             assert!(ui.find(badge).is_err());
         }
         let mut args = FluentArgs::new();
+        args.set("path", "old.py");
+        assert!(
+            ui.find(i18n.format(Key::FileRenamedFrom, &args).as_str())
+                .is_ok()
+        );
         args.set("count", 2);
         assert!(ui.find(i18n.format(Key::FileCount, &args).as_str()).is_ok());
         if let Some(output) =
@@ -127,5 +134,48 @@ fn compact_folders_show_localized_counts_and_open_the_correct_file_without_badge
             ui.into_messages().collect::<Vec<_>>(),
             [Message::Toggle("tests/unit/apps/api/views".into())]
         );
+    }
+}
+
+#[test]
+fn wide_tree_reserves_scrollbar_space_below_the_last_file() {
+    let i18n = I18n::new(Language::English);
+    for (width, overflows) in [(80., true), (500., false)] {
+        let entries = ["first.rs", "second-file-with-long-name.rs"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, path)| Entry {
+                original: None,
+                inclusion: None,
+                flat: false,
+                path: path.into(),
+                status: FileStatus::Added,
+                selected: false,
+                open: Message::Open(index),
+            })
+            .collect();
+        let tree = container(view(
+            entries,
+            &BTreeSet::new(),
+            &i18n,
+            Message::Toggle,
+            width,
+            0,
+        ))
+        .id("files");
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (600., 200.), tree);
+        let bounds = ui
+            .find(iced::widget::Id::new("files"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let last = ui
+            .find("second-file-with-long-name.rs")
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let gap = bounds.y + bounds.height - last.y - last.height;
+        assert_eq!(bounds.width > width, overflows);
+        assert_eq!(gap >= 10., overflows);
     }
 }

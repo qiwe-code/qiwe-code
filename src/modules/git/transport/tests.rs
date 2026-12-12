@@ -543,3 +543,42 @@ async fn selected_file_revert_preserves_other_files_and_refuses_local_edits() {
     );
     assert!(command(root, &["diff", "--cached"]).is_empty());
 }
+
+#[tokio::test]
+async fn rename_revert_protects_the_previous_path_and_restores_the_name() {
+    let dir = repository();
+    let root = dir.path();
+    std::fs::write(root.join("old.txt"), "original").unwrap();
+    command(root, &["add", "."]);
+    command(root, &["commit", "-m", "Add"]);
+    command(root, &["mv", "old.txt", "new.txt"]);
+    command(root, &["commit", "-m", "Rename"]);
+    let rows = crate::infrastructure::repository::file_history(
+        root.into(),
+        "new.txt".into(),
+        "HEAD".into(),
+        false,
+    )
+    .await
+    .unwrap();
+    let commit = rows[0].commit.clone();
+    std::fs::write(root.join("old.txt"), "local").unwrap();
+    assert!(
+        revert_file(root.into(), commit.clone(), "new.txt".into())
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("old.txt")).unwrap(),
+        "local"
+    );
+    std::fs::remove_file(root.join("old.txt")).unwrap();
+    revert_file(root.into(), commit, "new.txt".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("old.txt")).unwrap(),
+        "original"
+    );
+    assert!(!root.join("new.txt").exists());
+}

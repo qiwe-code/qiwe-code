@@ -196,6 +196,7 @@ async fn commit_previews_compare_the_parent_and_preserve_deleted_content() {
         root.to_owned(),
         repo.commits[1].clone(),
         ChangedFile {
+            original: None,
             path: "file.rs".to_owned(),
             status: 'A',
         },

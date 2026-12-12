@@ -565,7 +565,12 @@ impl App {
         };
         let (id, r) = (state.log_id, state.commit_request);
         Task::perform(
-            repository::commit_patch(key.root.clone(), commit.clone(), file.path.clone()),
+            repository::commit_patch(
+                key.root.clone(),
+                commit.clone(),
+                file.path.clone(),
+                file.original.clone(),
+            ),
             move |result| Message::Log(Action::Panel(id, Panel::Patch(g, r, index, result))),
         )
     }

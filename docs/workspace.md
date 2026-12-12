@@ -638,13 +638,17 @@ widths remain available during the current application session. Commit titles an
 their truncation marker on one line. Branch names fit the available width, including folder names.
 Hover over a branch to see its full name.
 
-Selecting a commit opens its changed files. Changing the branch filter clears the selection. Hover
-over the author below the file tree to see their email. The details list branches containing the
-commit. Use **View options** to group files by directory, hide details, or preview changes below the
-tree. Choose **Show diff** for the full comparison. **History up to here** follows the file back
-from the selected commit. **Revert selected changes** reverses that file’s patch in the working copy
-after confirmation. Save or resolve local edits before reverting. The action leaves the index and
-commit history unchanged.
+Selecting a commit opens its changed files. The tree uses the row layout and colors from Project
+Files. The horizontal scrollbar has its own space. Commit details fit their content and scroll when
+space runs out. When Git detects a rename, one row shows both names. Moves across directories show
+the previous path. The comparison uses the previous path in the parent commit.
+
+Changing the branch filter clears the selection. Hover over the author below the file tree to see
+their email. The details list branches containing the commit. Use **View options** to group files by
+directory, hide details, or preview changes below the tree. Choose **Show diff** for the full
+comparison. **History up to here** follows the file back from the selected commit. **Revert selected
+changes** reverses that file’s patch in the working copy after confirmation. Save or resolve local
+edits before reverting. The action leaves the index and commit history unchanged.
 
 The arrow at the bottom of the branch toolbar opens actions that do not fit the panel.
 

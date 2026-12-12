@@ -497,9 +497,13 @@ pub(crate) async fn commit_comparison(
         };
     }
     let previous = if let Some(parent) = commit.parents.first() {
-        baseline(&root, parent, &file.path)
-            .await
-            .map(|text| Some(text.unwrap_or_default()))
+        baseline(
+            &root,
+            parent,
+            file.original.as_deref().unwrap_or(&file.path),
+        )
+        .await
+        .map(|text| Some(text.unwrap_or_default()))
     } else {
         Ok(Some(String::new()))
     };

@@ -151,6 +151,7 @@ file-untracked = Файл ещё не добавлен в Git
 file-added = Добавленный файл
 file-modified = Изменённый файл
 file-deleted = Удалённый файл
+file-renamed-from = – прежнее имя { $path }
 file-renamed = Переименованный файл
 select-opened-file = Выбрать открытый файл
 tree-behavior = Поведение

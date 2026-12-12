@@ -155,6 +155,7 @@ fn tree<'a>(app: &'a App, root: &Path, prefix: &str, minimum_width: f32) -> Elem
         )
         .filter(|(path, _)| prefix.is_empty() || owner(app, path) == Some(root))
         .map(|(path, change)| changed_tree::Entry {
+            original: None,
             path: path
                 .strip_prefix(root)
                 .unwrap_or(path)

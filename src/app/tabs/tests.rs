@@ -341,6 +341,7 @@ fn comparison_fixture(editable: bool) -> App {
                 graph: GraphRow::default(),
             }),
             file: ChangedFile {
+                original: None,
                 path: "balance.py".into(),
                 status: 'M',
             },
@@ -506,6 +507,7 @@ fn commit_comparison_accepts_navigation_shortcuts_from_each_read_only_side() {
         root,
         commit: Box::new(commit),
         file: ChangedFile {
+            original: None,
             path: "main.rs".into(),
             status: 'M',
         },
@@ -2586,6 +2588,7 @@ fn commit_versions_have_separate_tabs_from_working_files() {
         graph: GraphRow::default(),
     };
     let file = ChangedFile {
+        original: None,
         path: "src/lib.rs".to_owned(),
         status: 'M',
     };
@@ -3843,10 +3846,12 @@ fn diff_toolbar_commit_files_stay_bound_to_the_original_commit() {
     let mut app = comparison_app();
     app.preview_mut().commit_files = vec![
         ChangedFile {
+            original: None,
             path: "balance.py".into(),
             status: 'M',
         },
         ChangedFile {
+            original: None,
             path: "src/next.py".into(),
             status: 'A',
         },

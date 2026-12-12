@@ -1071,6 +1071,7 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
         .iter()
         .enumerate()
         .map(|(index, file)| changed_tree::Entry {
+            original: file.original.clone(),
             inclusion: None,
             flat: state.flat,
             path: file.path.clone(),
@@ -1139,7 +1140,7 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
                 .wrap()
         ]
         .spacing(6)
-        .padding(5);
+        .padding(iced::Padding::new(5.).bottom(6));
         if !state.branches.is_empty() {
             details = details.push(
                 text(format!(
@@ -1152,9 +1153,8 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
             );
         }
         content = content.push(divider()).push(
-            scrollable(details)
-                .style(theme::scroll)
-                .height((height * 0.31).min(112.)),
+            container(scrollable(details).style(theme::scroll))
+                .max_height((height * 0.31).min(112.)),
         );
     }
     content.height(Length::Fill).into()

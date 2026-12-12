@@ -2848,7 +2848,7 @@ impl App {
                     .git_panes
                     .split(pane_grid::Axis::Vertical, pane, GitPanel::Files)
         {
-            self.modules.git.git_panes.resize(split, 0.72);
+            self.modules.git.git_panes.resize(split, 0.664);
         }
     }
 
