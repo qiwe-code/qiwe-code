@@ -69,14 +69,17 @@ use tokio_util::sync::CancellationToken;
 const COPY_FEEDBACK_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub(crate) fn run(i18n: Rc<I18n>) -> iced::Result {
+    let Some(requests) = external_opening::pending_requests() else {
+        return Ok(());
+    };
     #[cfg(not(windows))]
-    if matches!(external_opening::startup(), Startup::Forwarded) {
+    if matches!(external_opening::startup(&requests), Startup::Forwarded) {
         return Ok(());
     }
 
     // Iced enters its Tokio runtime before it calls the boot function.
     #[cfg(windows)]
-    let startup = external_opening::startup;
+    let startup = move || external_opening::startup(&requests);
     #[cfg(not(windows))]
     let startup = || Startup::Primary;
 

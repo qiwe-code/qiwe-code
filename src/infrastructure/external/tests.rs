@@ -139,3 +139,14 @@ async fn inspection_requires_the_key_and_answers_only_the_requester() {
     .expect("window query completed");
     assert!(result.is_some());
 }
+
+#[test]
+fn launch_forwards_focus_only_when_no_file_was_requested() {
+    assert_eq!(super::launch_requests([]), vec![Request::Focus]);
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_owned();
+    assert_eq!(
+        super::launch_requests([path.clone().into_os_string()]),
+        vec![Request::File { path }]
+    );
+}

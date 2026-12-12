@@ -48,8 +48,9 @@ systems remain an open limitation: the pipe's access control cannot be narrowed 
 security-descriptor access outside the supported safe APIs. Payloads are size-capped on every
 platform.
 
-On Windows, Iced starts its Tokio runtime before the application creates the named pipe. The
-application opens a window only if it starts the primary instance.
+On Windows, the application first tries to forward requests before starting Iced. The primary
+instance creates its named pipe after Iced starts Tokio. If another instance claims the pipe during
+startup, the application retries forwarding before opening a window.
 
 ## Window inspection
 

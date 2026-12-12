@@ -5869,6 +5869,22 @@
         "sources": [
           "src/ui/screens/workspace.rs"
         ]
+      },
+      {
+        "id": "windows-forward-before-interface",
+        "category": "fixed",
+        "platforms": [
+          "windows"
+        ],
+        "text": {
+          "en": "A second launch on Windows sends files to the running window before starting another interface.",
+          "ru": "При повторном запуске в Windows приложение передаёт файлы открытому окну до запуска интерфейса.",
+          "es": "Al iniciar de nuevo en Windows, la aplicación envía los archivos a la ventana abierta antes de iniciar otra interfaz."
+        },
+        "sources": [
+          "src/app/mod.rs",
+          "src/infrastructure/external/mod.rs"
+        ]
       }
     ]
   }

@@ -2,7 +2,7 @@
 //!
 //! Requests arrive from command-line arguments, Apple Events on macOS, a
 //! second application instance, and files dropped on the window. The
-//! [`startup`] function decides whether this process accepts requests or
+//! [`pending_requests`] function decides whether this process accepts requests or
 //! forwards them to a running instance.
 
 #[cfg(target_os = "macos")]
@@ -59,21 +59,23 @@ use unix::Listener;
 #[cfg(windows)]
 use windows::Listener;
 
-/// Parse the command line, forward requests to a running instance, or claim
-/// the receiver and listener for this process.
-///
-/// A launch without requests still forwards a focus request, so a second
-/// launch always raises the running instance instead of competing with it.
-pub(crate) fn startup() -> Startup {
-    let requests = requests_from_args(std::env::args_os().skip(1));
-    let requests = if requests.is_empty() {
+/// Forward before starting the UI, even on Windows where binding needs Tokio.
+pub(crate) fn pending_requests() -> Option<Vec<Request>> {
+    let requests = launch_requests(std::env::args_os().skip(1));
+    (!forward(&requests)).then_some(requests)
+}
+
+fn launch_requests(args: impl IntoIterator<Item = OsString>) -> Vec<Request> {
+    let requests = requests_from_args(args);
+    if requests.is_empty() {
         vec![Request::Focus]
     } else {
         requests
-    };
-    if forward(&requests) {
-        return Startup::Forwarded;
     }
+}
+
+/// Claim the receiver and listener. Retry forwarding if another process won the race.
+pub(crate) fn startup(requests: &[Request]) -> Startup {
     let (sender, receiver) = mpsc::unbounded_channel();
     if let Ok(mut slot) = RECEIVER.lock() {
         *slot = Some(receiver);
@@ -81,11 +83,11 @@ pub(crate) fn startup() -> Startup {
     let _ = SENDER.set(sender);
     #[cfg(target_os = "macos")]
     macos::install();
-    for request in requests.clone() {
-        send(request);
+    for request in requests {
+        send(request.clone());
     }
     let listener = bind();
-    if listener.is_none() && forward(&requests) {
+    if listener.is_none() && forward(requests) {
         // Another process claimed the endpoint between the forward attempt
         // and the bind. It serves the requests instead.
         return Startup::Forwarded;
