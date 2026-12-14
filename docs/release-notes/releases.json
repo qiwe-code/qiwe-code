@@ -5922,10 +5922,12 @@
   },
   {
     "version": "1.7.7",
-    "status": "prepared",
-    "publishedAt": null,
-    "tags": [],
-    "source": null,
+    "status": "released",
+    "publishedAt": "2026-12-14T18:30:00Z",
+    "tags": [
+      "v1.7.7"
+    ],
+    "source": "fb36362eb0fc044c20681a97a8b2114da003aca8",
     "items": [
       {
         "id": "offscreen-caret-highlighting",
