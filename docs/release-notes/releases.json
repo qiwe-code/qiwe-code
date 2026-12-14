@@ -5921,7 +5921,7 @@
     ]
   },
   {
-    "version": "unreleased",
+    "version": "1.7.7",
     "status": "prepared",
     "publishedAt": null,
     "tags": [],
@@ -5935,8 +5935,19 @@
           "ru": "Исправили сбой при прокрутке до завершения подсветки кода в редакторе или сравнении Git.",
           "es": "Corregimos un fallo al desplazarse antes de finalizar el resaltado de sintaxis en el editor o en una comparación de Git."
         },
-        "sources": ["vendor/iced_graphics/src/text/editor.rs", "src/ui/editor/syntax/tests.rs"]
+        "sources": [
+          "vendor/iced_graphics/src/text/editor.rs",
+          "src/ui/editor/syntax/tests.rs"
+        ]
       }
     ]
+  },
+  {
+    "version": "unreleased",
+    "status": "prepared",
+    "publishedAt": null,
+    "tags": [],
+    "source": null,
+    "items": []
   }
 ]
