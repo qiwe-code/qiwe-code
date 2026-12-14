@@ -287,16 +287,23 @@ impl editor::Editor for Editor {
             _ => {
                 let line_height = buffer.metrics().line_height;
 
-                let visual_lines_offset =
-                    visual_lines_offset(cursor.line, buffer);
-
-                let line = buffer
+                // Highlighting can invalidate the caret's layout outside the viewport.
+                // Keep the caret offscreen until scrolling lays out its line again.
+                let Some(layout) = buffer
                     .lines
                     .get(cursor.line)
-                    .expect("Cursor line should be present");
+                    .and_then(|line| line.layout_opt())
+                else {
+                    let y = if cursor.line < buffer.scroll().line {
+                        -line_height
+                    } else {
+                        internal.bounds.height
+                    };
+                    return Selection::Caret(Point::new(0.0, y));
+                };
 
-                let layout =
-                    line.layout_opt().expect("Line layout should be cached");
+                let visual_lines_offset =
+                    visual_lines_offset(cursor.line, buffer);
 
                 let mut lines = layout.iter().enumerate();
 

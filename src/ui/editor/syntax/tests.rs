@@ -312,3 +312,60 @@ async fn scrolling_past_a_multiline_jsx_attribute_highlights_late_component_expo
         );
     }
 }
+
+#[tokio::test]
+async fn late_syntax_colors_keep_the_caret_above_the_scrolled_viewport() {
+    use iced::advanced::text::{Editor as _, editor::Selection};
+    use iced::widget::text_editor;
+    let source = Arc::new(
+        (0..180)
+            .map(|i| format!("value = {i}\n"))
+            .collect::<String>(),
+    );
+    let mut cache = Cache::default();
+    let mut content = text_editor::Content::with_text(&source);
+    let draw = |content: &text_editor::Content, settings| {
+        let editor = text_editor(content)
+            .height(300)
+            .highlight_with::<Highlighter>(settings, |tone, theme| {
+                iced::advanced::text::highlighter::Format {
+                    color: Some(tone.resolve(theme)),
+                    font: None,
+                }
+            })
+            .on_action(|_| ());
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (600., 300.), editor);
+        let _ = ui.snapshot(&iced::Theme::Dark).unwrap();
+    };
+    let settings = cache.settings(&source, "py".into());
+    draw(&content, settings.clone());
+    content.scroll_vertically(
+        750.,
+        iced::advanced::graphics::text::Editor::scroll_by_pixels,
+    );
+    let (_, colors) = Box::pin(worker::stream(&(1, settings)))
+        .next()
+        .await
+        .unwrap();
+    assert!(!colors.blocks[0].lines[0].is_empty());
+    cache.accept(
+        Update::Lines(colors),
+        &source,
+        Some(std::path::Path::new("build.py")),
+    );
+    draw(&content, cache.settings(&source, "py".into()));
+    content.with_editor(|editor| {
+        assert!(editor.buffer().scroll().line > 0);
+        assert!(matches!(editor.selection(), Selection::Caret(point) if point.y < 0.));
+    });
+    content.scroll_vertically(
+        -750.,
+        iced::advanced::graphics::text::Editor::scroll_by_pixels,
+    );
+    draw(&content, cache.settings(&source, "py".into()));
+    content.with_editor(|editor| {
+        assert_eq!(editor.buffer().scroll().line, 0);
+        assert!(matches!(editor.selection(), Selection::Caret(point) if point.y == 0.));
+    });
+}

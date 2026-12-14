@@ -10,3 +10,6 @@ Its highlighter includes the last partially visible row after a fractional scrol
 stays within the document even when the first source line is still visible. It measures horizontal
 overflow from laid-out rows and clamps the horizontal viewport offset. The rendering bounds, mouse
 hit tests, selections, and the caret use that offset.
+
+Syntax highlighting can discard the layout of an offscreen line. The editor keeps the caret outside
+the viewport until it lays out that line again. Scrolling preserves the caret position.

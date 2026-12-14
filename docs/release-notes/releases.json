@@ -5926,6 +5926,17 @@
     "publishedAt": null,
     "tags": [],
     "source": null,
-    "items": []
+    "items": [
+      {
+        "id": "offscreen-caret-highlighting",
+        "category": "fixed",
+        "text": {
+          "en": "Fixed a crash when scrolling before syntax highlighting finished in the editor or a Git comparison.",
+          "ru": "Исправили сбой при прокрутке до завершения подсветки кода в редакторе или сравнении Git.",
+          "es": "Corregimos un fallo al desplazarse antes de finalizar el resaltado de sintaxis en el editor o en una comparación de Git."
+        },
+        "sources": ["vendor/iced_graphics/src/text/editor.rs", "src/ui/editor/syntax/tests.rs"]
+      }
+    ]
   }
 ]
