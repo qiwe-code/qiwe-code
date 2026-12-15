@@ -104,6 +104,22 @@ impl App {
                     .is_some_and(|doc| doc.page.is_none()))
     }
 
+    pub(super) fn editor_caret_position(&self) -> Option<Position> {
+        let buffer = self.editor_buffer()?;
+        let cursor = buffer.content.cursor().position;
+        let line = buffer.content.line(cursor.line)?;
+        Some(Position {
+            line: cursor.line.try_into().ok()?,
+            character: line
+                .text
+                .get(..cursor.column)?
+                .encode_utf16()
+                .count()
+                .try_into()
+                .ok()?,
+        })
+    }
+
     fn current_location(&self) -> Option<Location> {
         let Some(buffer) = self.editor_buffer() else {
             let preview = self.preview();
@@ -180,20 +196,9 @@ impl App {
         let Target::Local(path) = &buffer.target else {
             return None;
         };
-        let cursor = buffer.content.cursor().position;
-        let line = buffer.content.line(cursor.line)?;
         Some(Location {
             path: path.clone(),
-            position: Position {
-                line: cursor.line.try_into().ok()?,
-                character: line
-                    .text
-                    .get(..cursor.column)?
-                    .encode_utf16()
-                    .count()
-                    .try_into()
-                    .ok()?,
-            },
+            position: self.editor_caret_position()?,
             view: Some(Viewport::Editor(
                 buffer
                     .content

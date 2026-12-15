@@ -65,6 +65,8 @@ pub(crate) fn title(command: Command) -> Key {
         Command::GoToImplementation => Key::GoToImplementation,
         Command::CodeActions => Key::CodeActions,
         Command::Problems => Key::Problems,
+        Command::NextProblem => Key::NextProblem,
+        Command::PreviousProblem => Key::PreviousProblem,
         Command::CallHierarchy => Key::CallHierarchy,
         Command::ParameterInfo => Key::ParameterInfo,
         Command::FileStructure => Key::FileStructure,
@@ -138,6 +140,9 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
         )),
         Command::CodeActions => Some(super::editor::actions::message(
             super::editor::actions::Event::AtCaret,
+        )),
+        Command::NextProblem | Command::PreviousProblem => Some(Message::Editor(
+            super::editor::Event::StepProblem(command == Command::NextProblem),
         )),
         Command::Problems => Some(Message::SelectFilePanel(
             crate::domain::workspace::FilePanel::Problems,

@@ -239,6 +239,7 @@ pub(crate) enum Event {
         semantic_source::Snapshot,
         Option<Vec<Option<definition::Excerpt>>>,
     ),
+    StepProblem(bool),
     FilterProblems(String),
     OpenProblem(u64, Arc<String>, crate::domain::language::Diagnostic),
     RefreshDiagnostics,
@@ -816,6 +817,7 @@ impl App {
             Event::LocationPreviews(tab, revision, source, excerpts) => {
                 self.receive_location_previews(tab, revision, source, excerpts)
             }
+            Event::StepProblem(forward) => return self.step_problem(forward),
             Event::FilterProblems(value) => {
                 self.editor.problem_filter = value;
                 return iced::widget::operation::scroll_to(

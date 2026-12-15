@@ -5952,6 +5952,19 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-problem-jumps",
+        "category": "added",
+        "text": {
+          "en": "Press F2 or Shift+F2 to jump to the next or previous problem in the current file.",
+          "ru": "Нажимайте F2 или Shift+F2 для перехода к следующей или предыдущей проблеме в текущем файле.",
+          "es": "Pulsa F2 o Mayús+F2 para ir al problema siguiente o anterior del archivo actual."
+        },
+        "sources": [
+          "src/app/editor/diagnostics.rs",
+          "src/domain/shortcuts/mod.rs"
+        ]
+      },
+      {
         "id": "keyboard-sidebar-navigation",
         "category": "added",
         "text": {

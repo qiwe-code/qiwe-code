@@ -15,12 +15,40 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     let t = |key| app.i18n.text(key);
     let hint = |key| text(t(key)).size(13).style(theme::MUTED.text());
     let filter = &app.editor.problem_filter;
-    let mut rows = column![
+    use crate::{
+        domain::shortcuts::Command,
+        ui::{icons::Icon, presentation::IconButton, tooltip},
+    };
+    let mut tools = iced::widget::row![
         theme::compact_field(&t(Key::OutlineFilter), filter)
             .id("problem-filter")
             .on_input(|value| Message::Editor(Event::FilterProblems(value)))
     ]
-    .spacing(6);
+    .align_y(iced::Alignment::Center);
+    if app.has_file_problems() {
+        let shortcuts = &app.workspace.preferences.shortcuts;
+        for (command, icon, id) in [
+            (Command::PreviousProblem, Icon::Up, "previous-problem"),
+            (Command::NextProblem, Icon::Down, "next-problem"),
+        ] {
+            let mut label = t(crate::app::shortcuts::title(command));
+            if !shortcuts.conflict(command) {
+                label.push_str(&format!("  {}", shortcuts.binding(command).label()));
+            }
+            let button = IconButton::Compact
+                .button(icon, None, false)
+                .keyboard_action(
+                    id,
+                    Message::Editor(Event::StepProblem(command == Command::NextProblem)),
+                );
+            tools = tools.push(tooltip::view(
+                button,
+                text(label).size(12),
+                tooltip::Position::Bottom,
+            ));
+        }
+    }
+    let mut rows = column![tools].spacing(6);
     if !app.can_view_file_problems() {
         return rows.push(hint(Key::ProblemsSelectFile)).into();
     }

@@ -22,6 +22,7 @@ impl App {
             RunTest => self.can_run_test_at_caret(),
             CodeActions => self.can_request_code_actions(),
             Problems => self.can_view_file_problems(),
+            NextProblem | PreviousProblem => self.has_file_problems(),
             CallHierarchy => self.can_explore_calls(),
             CloseTab | OpenTabs | TabActions => self.preview().is_open(),
             MoveTabLeft | MoveTabRight => self.tabs.move_target(command == MoveTabRight).is_some(),
@@ -71,6 +72,8 @@ impl App {
                         | Command::RunTest
                         | Command::CodeActions
                         | Command::Problems
+                        | Command::NextProblem
+                        | Command::PreviousProblem
                         | Command::CallHierarchy
                 ))
                 && self.action_available(command)

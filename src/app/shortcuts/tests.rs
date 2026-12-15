@@ -438,6 +438,35 @@ fn recent_and_navigation_keys_dispatch_on_physical_keys() {
 }
 
 #[test]
+fn problem_shortcuts_preserve_saved_function_keys() {
+    use crate::domain::shortcuts::Shortcuts;
+    let press = |bindings: &Shortcuts, mods| {
+        key_message(
+            &KeyboardKey::Named(key::Named::F2),
+            key::Physical::Code(key::Code::F2),
+            mods,
+            bindings,
+        )
+    };
+    for (command, mods, forward) in [
+        (Command::NextProblem, Modifiers::empty(), true),
+        (Command::PreviousProblem, Modifiers::SHIFT, false),
+    ] {
+        assert!(matches!(press(&Shortcuts::default(), mods),
+            Some(Message::Editor(crate::app::editor::Event::StepProblem(value))) if value == forward));
+        let mut saved: Shortcuts =
+            serde_json::from_value(serde_json::json!({"SaveFile":command.default_binding()}))
+                .unwrap();
+        saved.normalize();
+        assert!(saved.conflict(command));
+        assert!(matches!(
+            press(&saved, mods),
+            Some(Message::Editor(crate::app::editor::Event::Save))
+        ));
+    }
+}
+
+#[test]
 fn find_action_uses_physical_p_and_respects_an_existing_binding() {
     let mut shortcuts = crate::domain::shortcuts::Shortcuts::default();
     let press = |bindings: &crate::domain::shortcuts::Shortcuts| {

@@ -418,6 +418,8 @@ message_keys! {
     ProblemFixes => "problem-fixes",
     ApplyEdit => "apply-edit",
     Problems => "problems",
+    NextProblem => "next-problem",
+    PreviousProblem => "previous-problem",
     ProblemsShortcut => "problems-shortcut",
     ProblemsEmpty => "problems-empty",
     ProblemsSelectFile => "problems-select-file",

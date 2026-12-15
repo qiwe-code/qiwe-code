@@ -281,6 +281,11 @@ sidebar, the editor menu, or command search. Its default shortcut is Command+Shi
 Ctrl+Shift+M on Windows and Linux. Long messages wrap within the editor. The tooltip opens above or
 below the underline, depending on the available space.
 
+Press F2 for the next problem or Shift+F2 for the previous problem in the current file. Both
+commands wrap at the ends of the file and visit each source position once per cycle. The filter
+changes only the list. Use the arrow buttons beside the filter to see the current shortcuts. You can
+also search for **Next problem** and **Previous problem** in Actions.
+
 For JavaScript, TypeScript and React, use **Go to type definition** to open the symbol's type. Use
 **Go to implementation** to find its implementations. On macOS, use Command+Shift+B and
 Command+Option+B respectively. On Windows and Linux, use Control+Shift+B and Control+Alt+B. Use

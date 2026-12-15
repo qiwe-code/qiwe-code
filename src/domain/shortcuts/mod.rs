@@ -30,6 +30,8 @@ pub(crate) enum Command {
     ProjectSymbols,
     Dependencies,
     Problems,
+    NextProblem,
+    PreviousProblem,
     CodeActions,
     SymbolPackage,
     DebugAtCaret,
@@ -69,7 +71,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 61] = [
+    pub(crate) const ALL: [Self; 63] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -95,6 +97,8 @@ impl Command {
         Self::ProjectSymbols,
         Self::Dependencies,
         Self::Problems,
+        Self::NextProblem,
+        Self::PreviousProblem,
         Self::CodeActions,
         Self::SymbolPackage,
         Self::RunTest,
@@ -168,6 +172,7 @@ impl Command {
                 Self::GoToDefinition | Self::GoToTypeDefinition | Self::GoToImplementation => "B",
                 Self::CodeActions => "Enter",
                 Self::Problems => "M",
+                Self::NextProblem | Self::PreviousProblem => "F2",
                 Self::ParameterInfo | Self::SymbolPackage => "P",
                 Self::GoToLine if cfg!(target_os = "macos") => "L",
                 Self::GoToLine => "G",
@@ -220,6 +225,8 @@ impl Command {
                             | Self::OpenWorkingSource
                             | Self::PreviousChange
                             | Self::NextChange
+                            | Self::NextProblem
+                            | Self::PreviousProblem
                     )),
             super_key: !commit_tool
                 && !matches!(
@@ -233,6 +240,8 @@ impl Command {
                         | Self::ToggleBookmark
                         | Self::PreviousChange
                         | Self::NextChange
+                        | Self::NextProblem
+                        | Self::PreviousProblem
                 )
                 && cfg!(target_os = "macos"),
             alt: commit_tool
@@ -260,6 +269,7 @@ impl Command {
                     | Self::GoToTypeDefinition
                     | Self::RunTest
                     | Self::Problems
+                    | Self::PreviousProblem
                     | Self::Dependencies
                     | Self::PreviousMatch
                     | Self::FindInFiles
@@ -437,6 +447,8 @@ impl Shortcuts {
                 | Command::ProjectSymbols
                 | Command::CodeActions
                 | Command::Problems
+                | Command::NextProblem
+                | Command::PreviousProblem
                 | Command::Dependencies
                 | Command::SymbolPackage
                 | Command::QuickDocumentation

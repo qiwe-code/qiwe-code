@@ -79,6 +79,10 @@ fn tab_context_menu_and_rename_field_emit_actions_for_the_right_tab() {
 #[test]
 fn terminal_input_supports_unicode_interrupts_and_cursor_modes() {
     assert_eq!(
+        input::encode(&Key::Named(Named::F2), None, Modifiers::empty(), false),
+        Some(b"\x1bOQ".to_vec())
+    );
+    assert_eq!(
         input::physical_control(
             keyboard::key::Physical::Code(keyboard::key::Code::KeyC),
             Modifiers::CTRL

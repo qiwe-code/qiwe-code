@@ -97,6 +97,63 @@ impl App {
             .filter(|report| report.matches(self))
     }
 
+    pub(crate) fn has_file_problems(&self) -> bool {
+        self.can_view_file_problems()
+            && self
+                .current_diagnostic_report()
+                .is_some_and(|report| !report.failed && !report.diagnostics.is_empty())
+    }
+
+    pub(super) fn step_problem(&mut self, forward: bool) -> Task<Message> {
+        if !self.menu_actions_enabled()
+            || self.search_everywhere.dialog.is_some()
+            || self.files.operations.draft.is_some()
+            || self.editor.actions.is_some()
+            || self.editor.hierarchy.is_some()
+            || self.text_search.project.is_some()
+            || self.notifications.open
+            || self.update_prompt_visible()
+            || self.navigation == crate::app::Navigation::Settings
+        {
+            return Task::none();
+        }
+        let (Some(report), Some(caret), Some((path, text))) = (
+            self.current_diagnostic_report(),
+            self.editor_caret_position(),
+            self.diagnostic_document(),
+        ) else {
+            return Task::none();
+        };
+        if report.failed || !Arc::ptr_eq(text, &report.text) {
+            return Task::none();
+        }
+        // Servers can return unordered diagnostics and several messages at one position.
+        let mut starts = report
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let p = d.range.start;
+                (p.line, p.character)
+            })
+            .collect::<Vec<_>>();
+        starts.sort_unstable();
+        starts.dedup();
+        let here = (caret.line, caret.character);
+        let split = starts.partition_point(|&p| p < here || (forward && p == here));
+        starts.rotate_left(split);
+        if !forward {
+            starts.reverse();
+        }
+        let Some(position) = starts
+            .into_iter()
+            .map(|(line, character)| Position { line, character })
+            .find(|&p| crate::domain::language::byte_offset(text, p).is_some())
+        else {
+            return Task::none();
+        };
+        self.jump_to_symbol(path.to_owned(), position)
+    }
+
     pub(super) fn open_file_problem(
         &mut self,
         tab: u64,

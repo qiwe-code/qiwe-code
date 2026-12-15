@@ -555,6 +555,8 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                     ),
                     shortcut_setting(app, Command::CodeActions, Some(Key::CodeActionsShortcut)),
                     shortcut_setting(app, Command::Problems, Some(Key::ProblemsShortcut)),
+                    shortcut_setting(app, Command::NextProblem, None),
+                    shortcut_setting(app, Command::PreviousProblem, None),
                     shortcut_setting(
                         app,
                         Command::CallHierarchy,

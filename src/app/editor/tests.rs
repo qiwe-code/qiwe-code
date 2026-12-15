@@ -1440,6 +1440,77 @@ fn problems_panel_distinguishes_pending_clean_and_failed_reports_for_the_current
 }
 
 #[test]
+fn problem_steps_wrap_in_source_order_and_skip_invalid_utf16_positions() {
+    use crate::domain::language::{Diagnostic, Position, Range};
+    let mut app = app();
+    let _ = app.open_file("project/source.rs".into());
+    let _ = app.finish_preview(
+        app.preview().id,
+        Ok(Document::new("😀 abc\nsecond".into(), "rs")),
+    );
+    app.editor.packs_loading = false;
+    let text = app.editor_buffer().unwrap().document.text.clone();
+    app.editor.diagnostics = Some(diagnostics::Report {
+        navigation: Default::default(),
+        hints: None,
+        tokens: None,
+        generation: app.generation,
+        tab: app.preview().id,
+        text,
+        diagnostics: [(1, 2), (0, 1), (0, 3), (1, 2), (90, 1)]
+            .into_iter()
+            .map(|(line, character)| {
+                let start = Position { line, character };
+                Diagnostic {
+                    source: None,
+                    code: None,
+                    range: Range { start, end: start },
+                    severity: Some(1),
+                    message: "error".into(),
+                }
+            })
+            .collect(),
+        failed: false,
+        issue: None,
+    });
+    assert!(app.has_file_problems());
+    app.notifications.open = true;
+    let _ = app.update(Message::Editor(Event::StepProblem(true)));
+    assert_eq!(
+        app.editor_caret_position(),
+        Some(Position {
+            line: 0,
+            character: 0
+        })
+    );
+    app.notifications.open = false;
+    for (forward, line, character) in [
+        (true, 0, 3),
+        (true, 1, 2),
+        (true, 0, 3),
+        (false, 1, 2),
+        (false, 0, 3),
+    ] {
+        let _ = app.update(Message::Editor(Event::StepProblem(forward)));
+        assert_eq!(
+            app.editor_caret_position(),
+            Some(Position { line, character })
+        );
+    }
+    assert!(app.has_history(false));
+    app.editor.diagnostics.as_mut().unwrap().generation += 1;
+    assert!(!app.has_file_problems());
+    let _ = app.update(Message::Editor(Event::StepProblem(true)));
+    assert_eq!(
+        app.editor_caret_position(),
+        Some(Position {
+            line: 0,
+            character: 3
+        })
+    );
+}
+
+#[test]
 fn problem_filter_and_arrows_preserve_the_diagnostic_for_navigation_and_fixes() {
     use crate::domain::{
         language::{Diagnostic, Position, Range},
@@ -1507,6 +1578,15 @@ fn problem_filter_and_arrows_preserve_the_diagnostic_for_navigation_and_fixes() 
         matches!(messages.as_slice(), [Message::Editor(Event::OpenProblem(_,_,d))] if d.message=="problem 70"),
         "{messages:?}"
     );
+    for (tabs, forward) in [(1, false), (2, true)] {
+        let mut keys = vec![Named::Tab; tabs];
+        keys.push(Named::Enter);
+        let messages = run(&keys);
+        assert!(
+            matches!(messages.as_slice(), [Message::Editor(Event::StepProblem(value))] if *value == forward),
+            "{messages:?}"
+        );
+    }
     let messages = run(&[Named::ArrowUp, Named::Space]);
     assert!(
         matches!(messages.as_slice(), [Message::Editor(Event::Actions(actions::Event::ForProblem(_,_,d)))] if d.message=="problem 79"),
