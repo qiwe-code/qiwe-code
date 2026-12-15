@@ -3,6 +3,7 @@
 use crate::ui::theme::iced;
 mod control;
 mod form;
+pub(super) use form::initial_focus;
 mod output;
 mod services;
 
@@ -51,6 +52,10 @@ pub(crate) const FILTER: &str = "docker-filter";
 
 pub(super) fn row_id(id: &str) -> String {
     format!("docker-resource-{id}")
+}
+
+pub(super) fn create_id(action: Action) -> Id {
+    Id::from(format!("docker-create-{}", action as u8))
 }
 
 pub(super) fn operation_id(action: Action) -> Id {
@@ -273,7 +278,7 @@ fn inventory<'a>(
         } else {
             action.key()
         };
-        let id = format!("docker-create-{}", action as u8);
+        let id = create_id(action);
         if width < 440. {
             IconButton::Compact.keyboard_view(id, i18n, symbol, key, event)
         } else {

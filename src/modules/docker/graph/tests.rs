@@ -345,3 +345,125 @@ fn docker_navigation_contains_only_resource_sections() {
         assert!(!state.has_dialog());
     }
 }
+
+#[test]
+fn graph_keyboard_follows_lanes_reveals_nodes_and_only_opens_on_enter() {
+    use crate::{
+        i18n::{I18n, Language},
+        modules::docker::{Event, State, overlay},
+    };
+    use Named::*;
+    use iced::{
+        keyboard::{Key, Modifiers, key::Named},
+        widget::{Id as WidgetId, space},
+    };
+    let node = |kind, name: &str, slot| Node {
+        id: Id(kind, name.into()),
+        name: name.into(),
+        slot,
+    };
+    let mut nodes = vec![
+        node(Kind::Images, "web", 0),
+        node(Kind::Containers, "b", 0),
+        node(Kind::Containers, "a", 22),
+        node(Kind::Volumes, "volume", 21),
+    ];
+    nodes.sort_by_key(|n| n.id.clone());
+    let data = Arc::new(Data {
+        nodes,
+        edges: vec![],
+    });
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let i18n = I18n::new(language);
+        let mut state = State {
+            open: true,
+            project_graph: Some(Project {
+                data: Arc::clone(&data),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let key = |state: &State, key, mods, repeat| {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (560., 320.),
+                overlay(
+                    state,
+                    &i18n,
+                    true,
+                    space()
+                        .width(iced::Length::Fill)
+                        .height(iced::Length::Fill)
+                        .into(),
+                    |e| e,
+                    None,
+                ),
+            );
+            assert!(
+                ui.find(i18n.text(crate::i18n::Key::DockerGraphKeys))
+                    .unwrap()
+                    .visible_bounds()
+                    .is_some()
+            );
+            ui.click(WidgetId::new("docker-graph-canvas")).unwrap();
+            let mut press = iced_test::simulator::press_key(Key::Named(key), None);
+            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                modifiers,
+                repeat: r,
+                ..
+            }) = &mut press
+            {
+                *modifiers = mods;
+                *r = repeat;
+            }
+            ui.simulate([press]);
+            ui.into_messages()
+                .filter(|event| !matches!(event, Event::Diagram(Interaction::Select(_))))
+                .collect::<Vec<_>>()
+        };
+        let plain = Modifiers::NONE;
+        assert!(key(&state, Enter, plain, false).is_empty());
+        for (input, name) in [
+            (Home, "web"),
+            (ArrowRight, "b"),
+            (ArrowDown, "a"),
+            (ArrowRight, "volume"),
+            (ArrowLeft, "a"),
+            (ArrowUp, "b"),
+            (End, "volume"),
+        ] {
+            let events = key(&state, input, plain, false);
+            let [Event::Diagram(Interaction::Navigate(id, delta))] = events.as_slice() else {
+                panic!("{input:?} {events:?}")
+            };
+            assert_eq!(id.1, name);
+            if input == ArrowDown {
+                assert!(delta.y < -200.);
+            }
+            let _ = state.update(events[0].clone(), Path::new("."), false);
+        }
+        assert!(
+            matches!(key(&state,PageUp,plain,false).as_slice(),[Event::Diagram(Interaction::Zoom(factor,_))] if *factor>1.)
+        );
+        assert!(
+            matches!(key(&state,PageDown,plain,false).as_slice(),[Event::Diagram(Interaction::Zoom(factor,_))] if *factor<1.)
+        );
+        assert!(
+            matches!(key(&state,ArrowLeft,Modifiers::SHIFT,false).as_slice(),[Event::Diagram(Interaction::Pan(d))] if d.x<0.)
+        );
+        assert!(
+            matches!(key(&state,ArrowUp,Modifiers::ALT,false).as_slice(),[Event::Diagram(Interaction::Move(id,d))] if id.1=="volume" && d.y<0.)
+        );
+        assert!(matches!(
+            key(&state, Backspace, plain, false).as_slice(),
+            [Event::Diagram(Interaction::Reset)]
+        ));
+        assert!(
+            matches!(key(&state,Enter,plain,false).as_slice(),[Event::OpenNode(id)] if id.1=="volume")
+        );
+        assert!(key(&state, Enter, plain, true).is_empty());
+        assert!(key(&state, ArrowDown, Modifiers::CTRL, false).is_empty());
+        state.busy = Some(crate::i18n::Key::Loading);
+        assert!(key(&state, Enter, plain, false).is_empty());
+    }
+}

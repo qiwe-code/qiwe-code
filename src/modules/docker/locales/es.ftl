@@ -94,6 +94,7 @@ docker-id = ID
 docker-driver-label = Controlador
 docker-compose-files = Archivos Compose
 docker-graph = Relaciones
+docker-graph-keys = Flechas para elegir · Intro para abrir · Mayús+flechas para mover la vista · Alt+flechas para mover un nodo · Re Pág/Av Pág para ampliar o reducir
 docker-project-graph = Relaciones · { $project }
 docker-no-project-containers = Este proyecto no tiene contenedores.
 docker-open-resource = Abrir recurso

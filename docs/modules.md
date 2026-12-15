@@ -86,6 +86,12 @@ the wheel to zoom. Select a node and choose **Open resource** to reveal its entr
 refreshes every minute and keeps node positions. **Reset view** restores its initial layout. Press
 **Escape** or click the close button to return to the same list and selection.
 
+To open the diagram from a Compose row, press Shift+F10 and choose **Relationships**. Up and Down
+follow the original order within each column and continue to the next column. Left and Right select
+the closest row in the adjacent column. Home and End select the first and last nodes. Enter opens
+the selected resource. Shift+arrows pan the diagram. Alt+arrows move the selected node. Use Option
+on macOS. Page Up zooms in and Page Down zooms out. Backspace resets the layout.
+
 | Section    | Operations                                                                                                 |
 | ---------- | ---------------------------------------------------------------------------------------------------------- |
 | Containers | Create from an image, inspect, start, pause, resume, restart, stop, read logs, open a terminal, or remove. |
@@ -115,11 +121,13 @@ requests time out after thirty seconds. Changes time out after ten minutes. Refr
 to see what Docker completed. Disabling the module discards pending interface results. Docker can
 finish an operation already submitted to the daemon.
 
-Docker forms display labeled fields directly below the title. The container form starts with its
-image and container name. **Runtime options** contains port mappings, mounts, environment variables,
-and an optional command. Scroll through the fields in smaller windows. The form keeps the submit and
-cancel buttons visible. Separate multiple values with spaces. Quote a value when it contains spaces
-or backslashes. Docker receives each value as a separate argument.
+Docker forms focus the first input. Use Tab and Shift+Tab to move between fields and buttons.
+Confirmations without input fields start on **Cancel**. Press Escape to return to the originating
+control. Docker forms display labeled fields directly below the title. The container form starts
+with its image and container name. **Runtime options** contains port mappings, mounts, environment
+variables, and an optional command. Scroll through the fields in smaller windows. The form keeps the
+submit and cancel buttons visible. Separate multiple values with spaces. Quote a value when it
+contains spaces or backslashes. Docker receives each value as a separate argument.
 
 Install Docker CLI and enable access to the selected daemon. Compose operations require the Docker
 Compose plugin. Existing contexts support the connection methods configured in Docker, including

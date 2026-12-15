@@ -5952,6 +5952,19 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-docker-relationships",
+        "category": "added",
+        "text": {
+          "en": "Explore Docker relationships with the arrow keys. Press Enter to open a resource. Docker forms now focus the first field.",
+          "ru": "Выбирайте узлы графа Docker стрелками. Нажмите Enter, чтобы открыть ресурс. Формы Docker сразу переводят фокус в первое поле.",
+          "es": "Recorre las relaciones de Docker con las flechas. Pulsa Intro para abrir un recurso. Los formularios de Docker enfocan el primer campo."
+        },
+        "sources": [
+          "src/modules/docker/graph/view/keyboard.rs",
+          "src/modules/docker/view/form.rs"
+        ]
+      },
+      {
         "id": "keyboard-docker",
         "category": "added",
         "text": {

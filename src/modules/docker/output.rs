@@ -1,5 +1,5 @@
 //! Read Docker output in a dialog that owns its request and pagination.
-use super::{Action, Error, Event, Output, State, adapter, model};
+use super::{Action, Error, Event, Origin, Output, State, adapter, model};
 use iced::{Task, task::Handle, widget::operation};
 use std::{path::Path, sync::Arc};
 
@@ -9,12 +9,6 @@ pub(super) struct Request {
     pub name: String,
     pub(super) args: Vec<String>,
     pub(super) origin: Origin,
-}
-
-#[derive(Clone)]
-pub(super) enum Origin {
-    Row(String),
-    Control(iced::widget::Id),
 }
 
 pub(super) struct Dialog {
@@ -94,10 +88,7 @@ impl State {
             Event::Dismiss => {
                 let origin = dialog.request.origin.clone();
                 self.output = None;
-                return match origin {
-                    Origin::Row(row) => self.restore_list(Some(&row)),
-                    Origin::Control(control) => crate::ui::focus::focus_and_reveal(control),
-                };
+                return self.restore_origin(origin);
             }
             Event::Refresh if !matches!(dialog.content, Content::Loading { .. }) => {
                 let request = dialog.request.clone();

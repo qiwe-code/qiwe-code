@@ -453,7 +453,7 @@ fn properties_open_localized_scrollable_output_with_bounded_pages() {
                 let _ = state.update(e, root, true);
             }
             assert!(
-                matches!(&state.output.as_ref().unwrap().request.origin, output::Origin::Control(id) if *id == view::operation_id(action))
+                matches!(&state.output.as_ref().unwrap().request.origin, Origin::Control(id) if *id == view::operation_id(action))
             );
             let id = state.request;
             let _ = state.update(
@@ -1894,5 +1894,137 @@ fn docker_arrows_skip_secondary_actions_and_keep_resource_groups_separate() {
                     .any(|event| matches!(event, Event::Kind(Kind::Images)))
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn docker_forms_start_at_input_or_cancel_and_restore_the_invoking_control() {
+    use crate::{
+        i18n::{I18n, Language},
+        ui::theme,
+    };
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+        widget::Id,
+    };
+    use iced_test::runtime::{Action as Effect, UserInterface, task, user_interface};
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let i18n = I18n::new(Language::English);
+    let mut state = State {
+        open: true,
+        context: Some("fixture".into()),
+        selected: Some("worker".into()),
+        items: Arc::new(
+            adapter::parse(
+                Kind::Containers,
+                r#"{"ID":"worker","Names":"web","State":"running"}"#,
+            )
+            .unwrap(),
+        ),
+        ..Default::default()
+    };
+    state.filter();
+    let mut cache = user_interface::Cache::default();
+    for (event, expected) in [
+        (Event::Act(Action::Create), Id::new("docker-value")),
+        (Event::Dismiss, view::create_id(Action::Create)),
+        (Event::Act(Action::AddContext), Id::new("docker-value")),
+        (Event::Dismiss, Id::new("docker-add-context")),
+        (Event::Act(Action::Terminal), Id::new("docker-value")),
+        (Event::Dismiss, view::operation_id(Action::Terminal)),
+        (Event::Act(Action::Stop), Id::new("docker-cancel")),
+        (Event::Dismiss, view::operation_id(Action::Stop)),
+        (Event::Act(Action::Remove), Id::new("docker-cancel")),
+        (Event::Dismiss, view::operation_id(Action::Remove)),
+    ] {
+        let task = state.update(event, Path::new("."), true);
+        let content = overlay(
+            &state,
+            &i18n,
+            true,
+            panel(&state, &i18n, true, None),
+            |e| e,
+            None,
+        );
+        let mut ui =
+            UserInterface::build(content, iced::Size::new(960., 370.), cache, &mut renderer);
+        let mut actions = task::into_stream(task).unwrap();
+        while let Some(effect) = actions.next().await {
+            let Effect::Widget(mut op) = effect else {
+                panic!("Unexpected Docker action")
+            };
+            ui.operate(&renderer, op.as_mut());
+            while let operation::Outcome::Chain(next) = op.finish() {
+                op = next;
+                ui.operate(&renderer, op.as_mut());
+            }
+        }
+        let mut focused = operation::focusable::find_focused();
+        ui.operate(&renderer, &mut operation::black_box(&mut focused));
+        assert!(
+            matches!(focused.finish(),operation::Outcome::Some(id) if id==expected),
+            "{expected:?}"
+        );
+        cache = ui.into_cache();
+        assert!(state.pending_form.is_none());
+    }
+}
+
+#[test]
+fn tab_reaches_every_runtime_field_before_the_container_creation_buttons() {
+    use crate::i18n::{I18n, Language};
+    use iced::{
+        keyboard::key::Named,
+        widget::{Id, space},
+    };
+    let mut state = State {
+        open: true,
+        context: Some("test".into()),
+        ..Default::default()
+    };
+    let _ = state.update(Event::Act(Action::Create), Path::new("."), true);
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let i18n = I18n::new(language);
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (470., 330.),
+            overlay(
+                &state,
+                &i18n,
+                true,
+                space()
+                    .width(iced::Length::Fill)
+                    .height(iced::Length::Fill)
+                    .into(),
+                |e| e,
+                None,
+            ),
+        );
+        ui.click(Id::new("docker-value")).unwrap();
+        for field in [
+            "docker-extra",
+            "docker-runtime-Ports",
+            "docker-runtime-Mounts",
+            "docker-runtime-Environment",
+            "docker-runtime-Command",
+        ] {
+            ui.tap_key(Named::Tab);
+            assert!(
+                ui.find(Id::new(field)).unwrap().visible_bounds().is_some(),
+                "{field}"
+            );
+        }
+        ui.tap_key(Named::Tab);
+        ui.tap_key(Named::Enter);
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(events.iter().any(|e| matches!(e, Event::Dismiss)));
+        assert!(!events.iter().any(|e| matches!(e, Event::Submit)));
     }
 }

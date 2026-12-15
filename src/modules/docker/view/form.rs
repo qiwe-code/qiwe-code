@@ -17,15 +17,37 @@ use iced::{
     widget::{Column, column, container, row, scrollable, text},
 };
 
+fn primary(action: Action, kind: Kind) -> Option<Key> {
+    match action {
+        Action::Create if kind == Kind::Containers => Some(Key::DockerImage),
+        Action::Pull | Action::Tag => Some(Key::DockerImage),
+        Action::Create | Action::AddContext => Some(Key::DockerName),
+        Action::Terminal => Some(Key::DockerShell),
+        Action::Connect | Action::Disconnect => Some(Key::DockerContainer),
+        Action::Up => Some(Key::DockerComposeFile),
+        Action::Build => Some(Key::Dockerfile),
+        _ => None,
+    }
+}
+
+pub(in crate::modules::docker) fn initial_focus(action: Action, kind: Kind) -> &'static str {
+    if primary(action, kind).is_some() {
+        "docker-value"
+    } else {
+        "docker-cancel"
+    }
+}
+
 fn field<'a, M: Clone + 'a>(
     i18n: &I18n,
+    id: impl Into<iced::widget::Id>,
     key: Key,
     value: &str,
     change: impl Fn(String) -> M + 'a,
 ) -> Element<'a, M> {
     theme::labeled_field(
         i18n.text(key),
-        theme::text_field("", value).on_input(change),
+        theme::text_field("", value).id(id).on_input(change),
     )
     .into()
 }
@@ -41,16 +63,6 @@ pub(super) fn contents<'a, M: Clone + 'a>(
     let action = draft.action;
     let target = state.find(draft.target.as_deref());
     let mut body = column![].spacing(GUTTER);
-    let input = match action {
-        Action::Create if state.kind == Kind::Containers => Some(Key::DockerImage),
-        Action::Pull | Action::Tag => Some(Key::DockerImage),
-        Action::Create | Action::AddContext => Some(Key::DockerName),
-        Action::Terminal => Some(Key::DockerShell),
-        Action::Connect | Action::Disconnect => Some(Key::DockerContainer),
-        Action::Up => Some(Key::DockerComposeFile),
-        Action::Build => Some(Key::Dockerfile),
-        _ => None,
-    };
     if action != Action::AddContext
         && let Some(connection) = &state.context
     {
@@ -81,10 +93,14 @@ pub(super) fn contents<'a, M: Clone + 'a>(
         }
         body = body.push(context);
     }
-    if let Some(key) = input {
-        let mut fields = column![field(i18n, key, &draft.value, move |v| map(Event::Value(
-            v
-        )))];
+    if let Some(key) = primary(action, state.kind) {
+        let mut fields = column![field(
+            i18n,
+            "docker-value",
+            key,
+            &draft.value,
+            move |v| map(Event::Value(v))
+        )];
         if matches!(action, Action::Up | Action::Build) {
             fields = fields.push(
                 theme::compact_button(i18n.text(Key::DeploymentChooseFile))
@@ -99,7 +115,7 @@ pub(super) fn contents<'a, M: Clone + 'a>(
             _ => None,
         };
         if let Some(key) = extra {
-            fields = fields.push(field(i18n, key, &draft.extra, move |v| {
+            fields = fields.push(field(i18n, "docker-extra", key, &draft.extra, move |v| {
                 map(Event::Extra(v))
             }));
         }
@@ -107,9 +123,13 @@ pub(super) fn contents<'a, M: Clone + 'a>(
     }
     if action == Action::Create && state.kind == Kind::Containers {
         let fields = Column::with_children(Field::ALL.into_iter().map(|kind| {
-            field(i18n, kind.key(), draft.container.get(kind), move |v| {
-                map(Event::ContainerField(kind, v))
-            })
+            field(
+                i18n,
+                format!("docker-runtime-{kind:?}"),
+                kind.key(),
+                draft.container.get(kind),
+                move |v| map(Event::ContainerField(kind, v)),
+            )
         }));
         body = body
             .push(caption(i18n.text(Key::DockerRuntime)))

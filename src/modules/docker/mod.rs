@@ -107,7 +107,14 @@ pub(crate) enum Event {
     OutputPage(bool),
 }
 
+#[derive(Clone)]
+enum Origin {
+    Row(String),
+    Control(iced::widget::Id),
+}
+
 struct Draft {
+    origin: Origin,
     action: Action,
     value: String,
     extra: String,
@@ -407,7 +414,10 @@ impl State {
         self.filter();
         self.extra_batches = index / PAGE;
         self.selected = Some(id);
-        crate::ui::reveal_file::in_list("docker-rows".into(), "docker-selected-row".into(), 0.)
+        Task::batch([
+            crate::ui::reveal_file::in_list("docker-rows".into(), "docker-selected-row".into(), 0.),
+            iced::widget::operation::focus("docker-back-action"),
+        ])
     }
     fn change_connection(&mut self, name: String) {
         self.registry.engine_changed();
@@ -540,6 +550,7 @@ impl State {
                     return Task::none();
                 };
                 self.busy = None;
+                let was_empty = project.data.nodes.is_empty();
                 match result {
                     Ok(data) if !Arc::ptr_eq(&data, &project.data) => {
                         project.viewport.reconcile(&data);
@@ -547,6 +558,17 @@ impl State {
                     }
                     Ok(_) => {}
                     Err(error) => project.error = Some(error),
+                }
+                let empty = project.error.is_some() || project.data.nodes.is_empty();
+                if std::mem::take(&mut project.focus_requested)
+                    || was_empty != empty
+                    || project.error.is_some()
+                {
+                    return iced::widget::operation::focus(if empty {
+                        "docker-graph-refresh"
+                    } else {
+                        "docker-graph-area"
+                    });
                 }
             }
             Event::RunningLoaded(id, result) if id == self.request => {
@@ -565,7 +587,12 @@ impl State {
                 self.busy = None;
                 match result {
                     Ok((items, target)) => return self.reveal_link(kind, items, target),
-                    Err(error) => self.list_failed(error),
+                    Err(error) => {
+                        self.list_failed(error);
+                        if self.project_graph.is_some() {
+                            return iced::widget::operation::focus("docker-graph-refresh");
+                        }
+                    }
                 }
             }
             Event::Finished(id, action, result) if id == self.request => {
@@ -596,6 +623,11 @@ impl State {
                     Err(error) => {
                         self.error = Some(error);
                         self.draft = form;
+                        if self.draft.is_some() {
+                            return iced::widget::operation::focus(view::initial_focus(
+                                action, self.kind,
+                            ));
+                        }
                     }
                     Ok(()) => {
                         self.completed = Some(action);
@@ -611,15 +643,27 @@ impl State {
                 if let (Some(path), Some(draft)) = (path, &mut self.draft) {
                     draft.value = path;
                 }
+                if self.draft.is_some() {
+                    return iced::widget::operation::focus("docker-value");
+                }
             }
             Event::Dismiss if self.project_graph.is_some() => {
-                self.project_graph = None;
+                let Some(project) = self.project_graph.take() else {
+                    return Task::none();
+                };
                 self.request += 1;
                 self.busy = None;
+                return if project.from_menu {
+                    self.restore_list(Some(&project.name))
+                } else {
+                    crate::ui::focus::focus_and_reveal("docker-graph")
+                };
             }
             Event::Dismiss if self.busy.is_none() => {
                 self.menu = None;
-                self.draft = None;
+                if let Some(draft) = self.draft.take() {
+                    return self.restore_origin(draft.origin);
+                }
             }
             Event::Search(query) => {
                 self.query = query;
@@ -702,8 +746,9 @@ impl State {
                     && self.connection_error.is_none()
                     && self.find(Some(&project)).is_some() =>
             {
-                self.menu = None;
                 self.project_graph = Some(graph::Project {
+                    from_menu: self.menu.take().is_some(),
+                    focus_requested: true,
                     name: project,
                     ..Default::default()
                 });
@@ -713,6 +758,7 @@ impl State {
                 if self
                     .project_graph
                     .as_ref()
+                    .filter(|p| p.error.is_none())
                     .and_then(|p| p.viewport.selected.as_ref())
                     == Some(&key) =>
             {
@@ -785,6 +831,10 @@ impl State {
             Event::Connections => return self.connections(root),
             Event::Tick => return self.list(root),
             Event::Refresh => {
+                if let Some(project) = &mut self.project_graph {
+                    project.focus_requested = true;
+                    return self.list(root);
+                }
                 return Task::batch([
                     self.list(root),
                     iced::widget::operation::focus(view::FILTER),
@@ -970,6 +1020,13 @@ impl State {
             })
     }
 
+    fn restore_origin(&self, origin: Origin) -> Task<Event> {
+        match origin {
+            Origin::Row(row) => self.restore_list(Some(&row)),
+            Origin::Control(control) => crate::ui::focus::focus_and_reveal(control),
+        }
+    }
+
     fn restore_list(&self, target: Option<&str>) -> Task<Event> {
         use iced::widget::operation;
         let id = target
@@ -1023,7 +1080,7 @@ impl State {
                 action: Action::Logs,
                 name: member.map_or_else(|| name.to_owned(), |member| member.name.clone()),
                 args: compose::log_args(project, name, member),
-                origin: output::Origin::Control(view::service_log_id(name, id)),
+                origin: Origin::Control(view::service_log_id(name, id)),
             },
             root,
         )
@@ -1057,7 +1114,17 @@ impl State {
         if action == Action::Terminal {
             self.request += 1;
         }
+        let origin = if action == Action::AddContext {
+            Origin::Control("docker-add-context".into())
+        } else if action == self.kind.create() || action == Action::Build {
+            Origin::Control(view::create_id(action))
+        } else if !from_properties && let Some(id) = &target {
+            Origin::Row(id.clone())
+        } else {
+            Origin::Control(view::operation_id(action))
+        };
         self.draft = Some(Draft {
+            origin,
             action,
             value: if action == Action::Terminal {
                 "sh".into()
@@ -1071,7 +1138,7 @@ impl State {
         if matches!(action, Action::Start | Action::Resume) {
             return self.submit(root);
         }
-        Task::none()
+        iced::widget::operation::focus(view::initial_focus(action, self.kind))
     }
 
     fn submit(&mut self, root: &Path) -> Task<Event> {

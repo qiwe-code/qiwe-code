@@ -94,6 +94,7 @@ docker-id = ID
 docker-driver-label = Драйвер
 docker-compose-files = Файлы Compose
 docker-graph = Связи
+docker-graph-keys = Стрелки — выбор · Enter — открыть · Shift+стрелки — сдвиг графа · Alt+стрелки — сдвиг узла · Page Up/Down — масштаб
 docker-project-graph = Связи · { $project }
 docker-no-project-containers = В этом проекте нет контейнеров.
 docker-open-resource = Открыть ресурс

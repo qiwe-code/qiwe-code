@@ -530,6 +530,7 @@ message_keys! {
     DockerComposeMissing => "docker-compose-missing",
     DockerProgress => "docker-progress",
     DockerGraph => "docker-graph",
+    DockerGraphKeys => "docker-graph-keys",
     DockerProjectGraph => "docker-project-graph",
     DockerNoProjectContainers => "docker-no-project-containers",
     DockerOpenResource => "docker-open-resource",

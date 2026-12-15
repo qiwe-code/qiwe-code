@@ -94,6 +94,7 @@ docker-id = ID
 docker-driver-label = Driver
 docker-compose-files = Compose files
 docker-graph = Relationships
+docker-graph-keys = Arrows select · Enter opens · Shift+arrows pan · Alt+arrows move a node · Page Up/Down zoom
 docker-project-graph = Relationships · { $project }
 docker-no-project-containers = This project has no containers.
 docker-open-resource = Open resource

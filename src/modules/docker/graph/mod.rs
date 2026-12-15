@@ -23,6 +23,8 @@ pub(crate) struct Data {
 }
 #[derive(Debug, Default)]
 pub(super) struct Project {
+    pub from_menu: bool,
+    pub focus_requested: bool,
     pub name: String,
     pub data: Arc<Data>,
     pub viewport: Viewport,

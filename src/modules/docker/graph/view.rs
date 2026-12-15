@@ -1,10 +1,12 @@
 //! Draw visible resources and keep the camera and manual node positions across refreshes.
+mod keyboard;
 use super::{Data, Id, Node, Project};
 use crate::{
     i18n::{I18n, Key},
     modules::docker::{Event, Kind},
     ui::{
         context_menu,
+        focus::{self, KeyboardButton},
         icons::Icon,
         modal,
         presentation::{IconButton, short},
@@ -24,6 +26,7 @@ use crate::ui::theme::iced;
 #[derive(Debug, Clone)]
 pub(crate) enum Interaction {
     Select(Option<Id>),
+    Navigate(Id, Vector),
     Pan(Vector),
     Move(Id, Vector),
     Zoom(f32, Point),
@@ -50,6 +53,10 @@ impl Viewport {
     pub(in crate::modules::docker) fn update(&mut self, event: Interaction) {
         match event {
             Interaction::Select(id) => self.selected = id,
+            Interaction::Navigate(id, delta) => {
+                self.selected = Some(id);
+                self.pan += delta;
+            }
             Interaction::Pan(delta) => self.pan += delta,
             Interaction::Move(id, delta) => {
                 let old = self.moved.entry(id).or_default();
@@ -95,42 +102,57 @@ pub(in crate::modules::docker) fn panel<'a>(
     busy: bool,
     i18n: &'a I18n,
 ) -> Element<'a, Event> {
-    let tool = |symbol, key, message| IconButton::Compact.view(i18n, symbol, key, Some(message));
+    let tool = |id: &'static str, symbol, key, message| {
+        IconButton::Compact.keyboard_view(id, i18n, symbol, key, Some(message))
+    };
     let mut args = crate::i18n::FluentArgs::new();
     args.set("project", project.name.as_str());
     let title = modal::clipped_title(i18n.format(Key::DockerProjectGraph, &args));
     let mut header = modal::header(title);
-    if let Some(key) = &project.viewport.selected {
+    if let Some(key) = &project.viewport.selected
+        && project.error.is_none()
+    {
         header = header.push(
-            theme::compact_button(i18n.text(Key::DockerOpenResource))
-                .on_press_maybe((!busy).then(|| Event::OpenNode(key.clone()))),
+            theme::compact_button(i18n.text(Key::DockerOpenResource)).keyboard_action(
+                "docker-node-open",
+                (!busy).then(|| Event::OpenNode(key.clone())),
+            ),
         );
     }
     header = header
         .push(tool(
+            "docker-graph-out",
             Icon::Minus,
             Key::DockerZoomOut,
             Event::Diagram(Interaction::Zoom(0.8, Point::ORIGIN)),
         ))
         .push(tool(
+            "docker-graph-in",
             Icon::Plus,
             Key::DockerZoomIn,
             Event::Diagram(Interaction::Zoom(1.25, Point::ORIGIN)),
         ))
         .push(tool(
+            "docker-graph-reset",
             Icon::Locate,
             Key::DockerResetGraph,
             Event::Diagram(Interaction::Reset),
         ))
-        .push(IconButton::Compact.view(
+        .push(IconButton::Compact.keyboard_view(
+            "docker-graph-refresh",
             i18n,
             Icon::Refresh,
             Key::DockerRefresh,
             (!busy).then_some(Event::Refresh),
         ))
         .push(
-            container(tool(Icon::Close, Key::Dismiss, Event::Dismiss))
-                .id("docker-close-project-graph"),
+            container(tool(
+                "docker-graph-close",
+                Icon::Close,
+                Key::Dismiss,
+                Event::Dismiss,
+            ))
+            .id("docker-close-project-graph"),
         );
     let body: Element<'a, Event> = if let Some(error) = project.error {
         container(text(i18n.text(super::super::view::error_key(error))).size(13))
@@ -148,29 +170,44 @@ pub(in crate::modules::docker) fn panel<'a>(
         .center(Length::Fill)
         .into()
     } else {
-        container(
-            canvas::Canvas::new(Drawing {
+        iced::widget::responsive(move |size| {
+            let drawing = canvas::Canvas::new(Drawing {
                 data: &project.data,
                 camera: &project.viewport,
                 i18n,
             })
             .width(Length::Fill)
-            .height(Length::Fill),
-        )
-        .id("docker-graph-canvas")
+            .height(Length::Fill);
+            context_menu::on_focused_key(
+                focus::reading(
+                    "docker-graph-area",
+                    container(drawing).id("docker-graph-canvas"),
+                ),
+                move |event| keyboard::command(project, busy, size, event),
+            )
+        })
         .into()
     };
-    column![
+    let mut panel = column![
         container(header)
             .padding([0, 8])
             .height(34)
             .align_y(Alignment::Center),
         context_menu::separator(),
         body
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    ];
+    if project.error.is_none() && !project.data.nodes.is_empty() {
+        panel = panel.push(
+            container(
+                text(i18n.text(Key::DockerGraphKeys))
+                    .size(11)
+                    .style(theme::MUTED.text())
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            )
+            .padding([4, 8]),
+        );
+    }
+    panel.width(Length::Fill).height(Length::Fill).into()
 }
 
 struct Drawing<'a> {
