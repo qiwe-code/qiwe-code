@@ -5952,6 +5952,19 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-docker",
+        "category": "added",
+        "text": {
+          "en": "Browse Docker resources with the arrow keys. Open properties, menus and container logs from the keyboard.",
+          "ru": "Выбирайте ресурсы Docker стрелками. Открывайте свойства, меню и журналы контейнеров с клавиатуры.",
+          "es": "Recorre los recursos de Docker con las flechas. Abre las propiedades, los menús y los registros de contenedores con el teclado."
+        },
+        "sources": [
+          "src/modules/docker/view.rs",
+          "src/modules/docker/view/output.rs"
+        ]
+      },
+      {
         "id": "keyboard-pipelines",
         "category": "added",
         "text": {

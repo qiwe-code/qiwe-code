@@ -422,6 +422,42 @@ impl App {
         )
     }
 
+    pub(super) fn focus_bottom_panel(
+        &mut self,
+        id: ModuleId,
+        open: bool,
+        field: &'static str,
+    ) -> iced::Task<Message> {
+        self.modules.pending_focus = open.then_some((id, field));
+        if open {
+            iced::Task::none()
+        } else {
+            iced::widget::operation::focus(format!("text-editor-{}", self.preview().id))
+        }
+    }
+
+    pub(super) fn focus_bottom_when_visible(
+        &mut self,
+        task: iced::Task<Message>,
+    ) -> iced::Task<Message> {
+        let Some((id, field)) = self.modules.pending_focus.take() else {
+            return task;
+        };
+        if !self.module_open(id) || self.panel_focus_blocked() {
+            return task;
+        }
+        // The outgoing pane owns the widget tree until the second half of a switch.
+        if self
+            .panel_motion
+            .bottom
+            .is_some_and(|slide| slide.item != id)
+        {
+            self.modules.pending_focus = Some((id, field));
+            return task;
+        }
+        iced::Task::batch([task, iced::widget::operation::focus(field)])
+    }
+
     pub(crate) fn animated_bottom_panes(&self) -> Option<(&pane_grid::State<Panel>, f32)> {
         self.panel_motion
             .bottom_view

@@ -8,7 +8,7 @@ pub(super) struct Request {
     pub action: Action,
     pub name: String,
     pub(super) args: Vec<String>,
-    pub(super) origin: Option<Origin>,
+    pub(super) origin: Origin,
 }
 
 #[derive(Clone)]
@@ -36,6 +36,7 @@ impl State {
         action: Action,
         target: Option<&str>,
         root: &Path,
+        from_properties: bool,
     ) -> Task<Event> {
         let Some(item) = self.find(target) else {
             return Task::none();
@@ -48,7 +49,11 @@ impl State {
                 action,
                 name: item.name.clone(),
                 args,
-                origin: (action == Action::Logs).then(|| Origin::Row(item.id.clone())),
+                origin: if from_properties {
+                    Origin::Control(super::view::operation_id(action))
+                } else {
+                    Origin::Row(item.id.clone())
+                },
             },
             root,
         )
@@ -90,9 +95,8 @@ impl State {
                 let origin = dialog.request.origin.clone();
                 self.output = None;
                 return match origin {
-                    Some(Origin::Row(row)) => self.restore_list(Some(&row)),
-                    Some(Origin::Control(control)) => operation::focus(control),
-                    None => Task::none(),
+                    Origin::Row(row) => self.restore_list(Some(&row)),
+                    Origin::Control(control) => crate::ui::focus::focus_and_reveal(control),
                 };
             }
             Event::Refresh if !matches!(dialog.content, Content::Loading { .. }) => {
@@ -104,6 +108,10 @@ impl State {
                     Ok(output) => Content::Ready { output, page: 0 },
                     Err(error) => Content::Failed(error),
                 };
+                return operation::focus(match &dialog.content {
+                    Content::Ready { output, .. } if !output.text.is_empty() => "docker-read-text",
+                    _ => "docker-read-refresh",
+                });
             }
             Event::OutputPage(next) => {
                 if let Content::Ready { output, page } = &mut dialog.content {
@@ -114,10 +122,13 @@ impl State {
                     };
                     if new_page != *page {
                         *page = new_page;
-                        return operation::scroll_to(
-                            SCROLL_ID,
-                            operation::AbsoluteOffset { x: 0., y: 0. },
-                        );
+                        return Task::batch([
+                            operation::scroll_to(
+                                SCROLL_ID,
+                                operation::AbsoluteOffset { x: 0., y: 0. },
+                            ),
+                            operation::focus("docker-read-text"),
+                        ]);
                     }
                 }
             }

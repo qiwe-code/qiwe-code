@@ -46,6 +46,15 @@ connection status beside its name. QIWE shows the full connection message in pla
 Docker is unavailable. Choose **Retry** to check the same connection immediately. QIWE restores the
 current list and filters after a successful check.
 
+Press Command+5 on macOS or Ctrl+5 on Windows and Linux to toggle Docker. Use F6 to reach the panel.
+Tab and Shift+Tab move between controls. Left and Right switch connections in the selector. Use Up
+and Down to browse resource types. Press Enter to select one.
+
+From the filter, press Down for the first result or Up for the last loaded result. Navigate
+resources with the arrows, Home, End, Page Up and Page Down. Enter opens properties. Escape returns
+to the list. Shift+F10 opens the resource menu. On a container, press Tab and Enter to open its
+logs. Use arrows and page keys to scroll within a log page. Tab to the page buttons to change pages.
+
 Choose a resource type on the left. A wide Docker panel shows icons and labels. A narrow panel shows
 icons and tooltips. Clicking the active resource type preserves its current view. A slow load shows
 a message at the bottom of the list. Revisiting a section displays its last results while Docker

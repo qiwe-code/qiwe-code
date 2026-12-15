@@ -121,7 +121,19 @@ pub(crate) fn rows<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a,
     Element::new(Input {
         navigation: None,
         content: content.into(),
-        scope: Scope::Rows,
+        scope: Scope::Rows(None),
+    })
+}
+
+/// Keep the filter and its results within a larger panel's Tab order.
+pub(crate) fn filtered_rows<'a, M: 'a>(
+    content: Element<'a, M>,
+    filter: &'static str,
+) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content,
+        scope: Scope::Rows(Some(filter)),
     })
 }
 
@@ -230,7 +242,7 @@ enum Scope {
     Panel,
     Primary(&'static str),
     Filtered(&'static str),
-    Rows,
+    Rows(Option<&'static str>),
     InlineStrip,
     Strip { header: bool },
     Inactive,
@@ -441,7 +453,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     panels.next(modifiers.shift())
                 }
                 (
-                    Scope::Tree { .. } | Scope::Menu | Scope::Filtered(_) | Scope::Rows,
+                    Scope::Tree { .. } | Scope::Menu | Scope::Filtered(_) | Scope::Rows(_),
                     Named::ArrowUp
                     | Named::ArrowDown
                     | Named::ArrowLeft
@@ -455,7 +467,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                         paging: matches!(key, Named::PageUp | Named::PageDown),
                         menu: self.scope == Scope::Menu,
                         filter: match self.scope {
-                            Scope::Filtered(id) => Some(iced::widget::Id::new(id)),
+                            Scope::Filtered(id) | Scope::Rows(Some(id)) => {
+                                Some(iced::widget::Id::new(id))
+                            }
                             _ => None,
                         },
                         ..Default::default()

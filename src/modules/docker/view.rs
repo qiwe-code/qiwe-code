@@ -10,7 +10,9 @@ use super::{Action, Error, Event, Filter, Item, Kind, PAGE, State, model};
 use crate::{
     i18n::{I18n, Key},
     ui::{
-        context_menu, ellipsis, hover_action,
+        context_menu, ellipsis,
+        focus::{self, KeyboardButton},
+        hover_action,
         icons::{Icon, sized_icon},
         modal,
         presentation::{IconButton, vertical_divider},
@@ -45,10 +47,14 @@ const COMPACT_WIDTH: f32 = 720.;
 const LABELED_WIDTH: f32 = 1024.;
 const ROW_MENU_WIDTH: f32 = 28.;
 pub(super) const ROWS: &str = "docker-rows";
-pub(super) const FILTER: &str = "docker-filter";
+pub(crate) const FILTER: &str = "docker-filter";
 
-pub(super) fn row_id(id: &str) -> Id {
-    Id::from(format!("docker-resource-{id}"))
+pub(super) fn row_id(id: &str) -> String {
+    format!("docker-resource-{id}")
+}
+
+pub(super) fn operation_id(action: Action) -> Id {
+    Id::from(format!("docker-operation-{}", action as u8))
 }
 
 pub(super) use services::log_id as service_log_id;
@@ -112,8 +118,13 @@ fn heading<'a>(state: &'a State, i18n: &I18n, width: f32) -> Element<'a, Event> 
     } else {
         (Key::DockerCheckingConnection, theme::MUTED)
     };
+    let index = state
+        .contexts
+        .iter()
+        .position(|name| Some(name) == state.context.as_ref());
     let mut heading = heading
-        .push(
+        .push(focus::adjustable(
+            "docker-context",
             theme::Select::Compact
                 .view(
                     state.contexts.as_slice(),
@@ -122,7 +133,15 @@ fn heading<'a>(state: &'a State, i18n: &I18n, width: f32) -> Element<'a, Event> 
                 )
                 .placeholder(i18n.text(Key::DockerConnection))
                 .width((width - 330.).clamp(63., 174.)),
-        )
+            move |next| {
+                let target = match index {
+                    None => 0,
+                    Some(i) if next => i + 1,
+                    Some(i) => i.checked_sub(1)?,
+                };
+                state.contexts.get(target).cloned().map(Event::Context)
+            },
+        ))
         .push(
             if state.context.is_some() || state.connection_error.is_some() || !ready {
                 container(status(i18n.text(connection_key), color)).width(Length::Fill)
@@ -134,19 +153,27 @@ fn heading<'a>(state: &'a State, i18n: &I18n, width: f32) -> Element<'a, Event> 
         heading = heading.push(retry(state, i18n));
     }
     heading
-        .push(IconButton::Compact.view(
+        .push(IconButton::Compact.keyboard_view(
+            "docker-add-context",
             i18n,
             Icon::Plus,
             Key::DockerAddContext,
             ready.then_some(Event::Act(Action::AddContext)),
         ))
-        .push(IconButton::Compact.view(
+        .push(IconButton::Compact.keyboard_view(
+            "docker-connections",
             i18n,
             Icon::Refresh,
             Key::DockerRefreshConnections,
             ready.then_some(Event::Connections),
         ))
-        .push(IconButton::Compact.view(i18n, Icon::Close, Key::DockerClose, Some(Event::Hide)))
+        .push(IconButton::Compact.keyboard_view(
+            "docker-hide",
+            i18n,
+            Icon::Close,
+            Key::DockerClose,
+            Some(Event::Hide),
+        ))
         .into()
 }
 
@@ -159,14 +186,17 @@ fn navigation<'a>(state: &State, i18n: &I18n, labeled: bool) -> Element<'a, Even
         "docker-kind-volumes",
         "docker-kind-compose",
     ]) {
-        links = links.push(tool_rail::item_with_label(
+        let event =
+            (state.busy.is_none() || state.loading_inventory()).then_some(Event::Kind(kind));
+        let link = tool_rail::item_with_label(
             id,
             glyph(kind),
             i18n.text(kind.key()),
             !state.registry_open && kind == state.kind,
-            (state.busy.is_none() || state.loading_inventory()).then_some(Event::Kind(kind)),
+            event.clone(),
             labeled,
-        ));
+        );
+        links = links.push(resource_row(format!("docker-rail-{id}"), link, event));
     }
     if super::registry::VISIBLE {
         links = links.push(tool_rail::item_with_label(
@@ -178,12 +208,23 @@ fn navigation<'a>(state: &State, i18n: &I18n, labeled: bool) -> Element<'a, Even
             labeled,
         ));
     }
-    tool_rail::view_with_width(
+    focus::rows(tool_rail::view_with_width(
         "docker-navigation",
         "docker-navigation-scroll",
         links,
         rail_width(labeled),
-    )
+    ))
+}
+
+fn resource_row<'a>(
+    id: String,
+    content: Element<'a, Event>,
+    action: Option<Event>,
+) -> Element<'a, Event> {
+    match action {
+        Some(action) => focus::tree_row(id, content, action.clone(), 0, None, Some(action)),
+        None => content,
+    }
 }
 
 fn rail_width(labeled: bool) -> f32 {
@@ -232,8 +273,9 @@ fn inventory<'a>(
         } else {
             action.key()
         };
+        let id = format!("docker-create-{}", action as u8);
         if width < 440. {
-            IconButton::Compact.view(i18n, symbol, key, event)
+            IconButton::Compact.keyboard_view(id, i18n, symbol, key, event)
         } else {
             button(
                 row![
@@ -243,10 +285,9 @@ fn inventory<'a>(
                 .align_y(Alignment::Center)
                 .spacing(4),
             )
-            .on_press_maybe(event)
             .padding([3, 6])
             .style(theme::secondary)
-            .into()
+            .keyboard_action(id, event)
         }
     };
     let symbol = if create == Action::Pull {
@@ -258,7 +299,8 @@ fn inventory<'a>(
     if state.kind == Kind::Images {
         header = header.push(command(Action::Build, Icon::Cube));
     }
-    header = header.push(IconButton::Compact.view(
+    header = header.push(IconButton::Compact.keyboard_view(
+        "docker-refresh",
         i18n,
         Icon::Refresh,
         Key::DockerRefresh,
@@ -292,8 +334,11 @@ fn inventory<'a>(
             .fold(row![].spacing(4), |row, filter| {
                 row.push(
                     theme::compact_button(i18n.text(filter.key()))
-                        .on_press(Event::Filter(filter))
-                        .style(theme::action(filter == state.filter)),
+                        .style(theme::action(filter == state.filter))
+                        .keyboard_action(
+                            format!("docker-status-{}", filter as u8),
+                            Event::Filter(filter),
+                        ),
                 )
             });
         content = content.push(container(filters.wrap()).padding([3, 8]));
@@ -342,7 +387,7 @@ fn inventory<'a>(
             .padding([4, 8])
             .on_press_maybe(select.clone())
             .style(theme::tree_item(selected));
-        let row = control::view(row_id(id), row, select, state.list_scroll);
+        let row = resource_row(row_id(id), row.into(), select);
         let row = if containers {
             let actions = quick_actions(state, item, i18n, quick_width, width < 465.);
             let more = ready.then(|| Event::Menu(id.clone(), Point::ORIGIN));
@@ -390,12 +435,12 @@ fn inventory<'a>(
         let action = if filtered {
             Some(
                 theme::compact_button(i18n.text(Key::DockerClearFilters))
-                    .on_press(Event::ClearFilters),
+                    .keyboard_action("docker-reset", Event::ClearFilters),
             )
         } else if containers && state.context.is_some() {
             Some(
                 theme::compact_button(i18n.text(Key::DockerCreateContainer))
-                    .on_press(Event::Act(Action::Create)),
+                    .keyboard_action("docker-empty-create", Event::Act(Action::Create)),
             )
         } else {
             None
@@ -432,14 +477,14 @@ fn inventory<'a>(
     )
 }
 
-fn retry<'a>(state: &State, i18n: &I18n) -> iced::widget::Button<'a, Event> {
+fn retry<'a>(state: &State, i18n: &I18n) -> Element<'a, Event> {
     let checking = state.loading_inventory() || state.busy.is_some();
     theme::compact_button(i18n.text(if checking {
         Key::DockerCheckingConnection
     } else {
         Key::Retry
     }))
-    .on_press_maybe((!checking).then_some(Event::Refresh))
+    .keyboard_action("docker-retry", (!checking).then_some(Event::Refresh))
 }
 
 fn status<'a>(label: String, color: theme::Tone) -> Element<'a, Event> {
@@ -581,14 +626,16 @@ fn pagination<'a>(
 ) -> Element<'a, Event> {
     row![
         space().width(Length::Fill),
-        IconButton::Compact.view(
+        IconButton::Compact.keyboard_view(
+            "docker-previous",
             i18n,
             Icon::Back,
             Key::PreviousFilePart,
             (page > 0).then(|| event(false))
         ),
         text(format!("{} / {}", page + 1, pages)).size(12),
-        IconButton::Compact.view(
+        IconButton::Compact.keyboard_view(
+            "docker-next",
             i18n,
             Icon::Right,
             Key::NextFilePart,
@@ -609,17 +656,16 @@ fn running_list<'a>(state: &'a State, i18n: &I18n) -> Element<'a, Event> {
     {
         let mut buttons =
             iced::widget::Column::with_children(rows.iter().take(shown).map(|item| {
-                button(ellipsis::text(&item.name, 13.))
+                let open = state
+                    .busy
+                    .is_none()
+                    .then(|| Event::OpenContainer(item.id.clone()));
+                let link = button(ellipsis::text(&item.name, 13.))
                     .width(Length::Fill)
                     .padding([5, 8])
-                    .on_press_maybe(
-                        state
-                            .busy
-                            .is_none()
-                            .then(|| Event::OpenContainer(item.id.clone())),
-                    )
-                    .style(theme::tree_item(false))
-                    .into()
+                    .on_press_maybe(open.clone())
+                    .style(theme::tree_item(false));
+                resource_row(format!("docker-running-{}", item.id), link.into(), open)
             }));
         if rows.len() > shown {
             buttons = buttons.push(load_more(shown, Event::MoreRunningRows(shown)));
@@ -650,36 +696,35 @@ fn properties<'a>(
     item: &'a super::Item,
     i18n: &I18n,
     terminal: bool,
-    compact: bool,
 ) -> Element<'a, Event> {
     let mut header = row![].spacing(6).align_y(Alignment::Center);
-    if compact {
-        header = header.push(
-            container(IconButton::Compact.view(
-                i18n,
-                Icon::Back,
-                Key::DockerBack,
-                state.busy.is_none().then_some(Event::BackToList),
-            ))
-            .id("docker-back"),
-        );
-    }
+    header = header.push(
+        container(IconButton::Compact.keyboard_view(
+            "docker-back-action",
+            i18n,
+            Icon::Back,
+            Key::DockerBack,
+            state.busy.is_none().then_some(Event::BackToList),
+        ))
+        .id("docker-back"),
+    );
     if state.kind == Kind::Images {
         for (linked, key) in [(false, Key::DockerDetails), (true, Key::DockerContainers)] {
             header = header.push(
                 theme::compact_button(i18n.text(key))
-                    .on_press_maybe(
+                    .style(theme::action(linked == state.show_running))
+                    .keyboard_action(
+                        format!("docker-linked-{linked}"),
                         (linked != state.show_running && (!linked || state.busy.is_none()))
                             .then_some(Event::ShowRunning(linked)),
-                    )
-                    .style(theme::action(linked == state.show_running)),
+                    ),
             );
         }
         if state.show_running {
             return section(
                 "docker-properties",
                 header.into(),
-                running_list(state, i18n),
+                focus::rows(running_list(state, i18n)),
                 Length::Fill,
             );
         }
@@ -724,8 +769,11 @@ fn properties<'a>(
                             .wrapping(text::Wrapping::WordOrGlyph),
                     )
                     .padding(0)
-                    .on_press_maybe(state.busy.is_none().then_some(Event::OpenImage))
-                    .style(theme::action(false)),
+                    .style(theme::action(false))
+                    .keyboard_action(
+                        "docker-image-link",
+                        state.busy.is_none().then_some(Event::OpenImage),
+                    ),
                 )
                 .id("docker-open-image")
                 .into()
@@ -757,7 +805,8 @@ fn properties<'a>(
     }
     if state.kind == Kind::Compose {
         buttons = buttons.push(
-            theme::compact_button(i18n.text(Key::DockerGraph)).on_press_maybe(
+            theme::compact_button(i18n.text(Key::DockerGraph)).keyboard_action(
+                "docker-graph",
                 state
                     .busy
                     .is_none()
@@ -768,12 +817,15 @@ fn properties<'a>(
     for action in Action::actions(state.kind, item, terminal) {
         buttons = buttons.push(
             theme::compact_button(i18n.text(action.key()))
-                .on_press_maybe(state.busy.is_none().then_some(Event::Act(action)))
                 .style(if action == Action::Remove {
                     theme::danger
                 } else {
                     theme::secondary
-                }),
+                })
+                .keyboard_action(
+                    operation_id(action),
+                    state.busy.is_none().then_some(Event::Act(action)),
+                ),
         );
     }
     let mut details = column![summary.padding(GUTTER), context_menu::separator()];
@@ -841,10 +893,13 @@ pub(crate) fn panel<'a>(
                 } else {
                     available
                 };
-                body = body.push(inventory(state, i18n, width, size.width >= 520.));
+                body = body.push(focus::filtered_rows(
+                    inventory(state, i18n, width, size.width >= 520.),
+                    FILTER,
+                ));
             }
             if let Some(item) = selected {
-                let properties = properties(state, item, i18n, terminal, compact);
+                let properties = properties(state, item, i18n, terminal);
                 if split {
                     body = body
                         .push(vertical_divider())
@@ -900,13 +955,37 @@ pub(crate) fn panel<'a>(
                     .padding([3., GUTTER]),
             );
         }
-        crate::ui::focus::form(
+        let panel = focus::primary_field(
             container(panel)
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .style(theme::surface)
-                .into(),
-        )
+                .style(theme::surface),
+            if compact && selected.is_some() {
+                "docker-back-action"
+            } else {
+                FILTER
+            },
+        );
+        context_menu::on_focused_key(panel, move |key| {
+            if selected.is_none()
+                || state.busy.is_some()
+                || state.has_dialog()
+                || state.menu.is_some()
+            {
+                return None;
+            }
+            use iced::keyboard::{Event as Input, Key as Pressed, Modifiers, key::Named};
+            matches!(
+                key,
+                Input::KeyPressed {
+                    key: Pressed::Named(Named::Escape),
+                    modifiers: Modifiers::NONE,
+                    repeat: false,
+                    ..
+                }
+            )
+            .then_some(Event::BackToList)
+        })
     })
     .into()
 }

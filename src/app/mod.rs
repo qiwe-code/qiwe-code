@@ -755,6 +755,7 @@ impl App {
         } else {
             task
         };
+        let task = self.focus_bottom_when_visible(task);
         let task = self.focus_commit_when_visible(task);
         let task = self.sync_file_recommendations(task);
         let task = self.sync_outline(task);
@@ -762,12 +763,8 @@ impl App {
         self.focus_panel_filter(task)
     }
 
-    fn focus_panel_filter(&mut self, task: Task<Message>) -> Task<Message> {
-        let Some(panel) = self.pending_filter.take() else {
-            return task;
-        };
-        if !self.file_panel_visible
-            || self.navigation == Navigation::Settings
+    fn panel_focus_blocked(&self) -> bool {
+        self.navigation == Navigation::Settings
             || self.search_everywhere.dialog.is_some()
             || self.auth_dialog.is_some()
             || self.editor.pending.is_some()
@@ -777,7 +774,14 @@ impl App {
             || self.project_add.is_some()
             || self.space_draft.is_some()
             || self.modules.git.git_actions.has_dialog()
-        {
+            || self.modules.docker.has_dialog()
+    }
+
+    fn focus_panel_filter(&mut self, task: Task<Message>) -> Task<Message> {
+        let Some(panel) = self.pending_filter.take() else {
+            return task;
+        };
+        if !self.file_panel_visible || self.panel_focus_blocked() {
             return task;
         }
         let (target, field, browser) = match panel {
@@ -2262,16 +2266,14 @@ impl App {
                 };
                 let focus = if id != ModuleId::Pipelines {
                     Task::none()
-                } else if !open {
-                    iced::widget::operation::focus(format!("text-editor-{}", self.preview().id))
                 } else if self
                     .active_repository()
                     .and_then(|repo| repo.remote.as_ref())
                     .is_some_and(|remote| remote.provider.is_none())
                 {
-                    iced::widget::operation::focus("pipeline-provider-github")
+                    self.focus_bottom_panel(id, open, "pipeline-provider-github")
                 } else {
-                    iced::widget::operation::focus("pipeline-search")
+                    self.focus_bottom_panel(id, open, "pipeline-search")
                 };
                 return Task::batch([pipelines, jobs, self.save(), focus]);
             }

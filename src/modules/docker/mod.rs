@@ -18,7 +18,7 @@ use std::{
     path::Path,
     sync::Arc,
 };
-pub(crate) use view::{overlay, panel};
+pub(crate) use view::{FILTER, overlay, panel};
 
 const PAGE: usize = 40;
 
@@ -632,7 +632,10 @@ impl State {
             Event::ClearFilters => {
                 self.query.clear();
                 self.filter = Filter::All;
-                return self.apply_filters();
+                return Task::batch([
+                    self.apply_filters(),
+                    iced::widget::operation::focus(view::FILTER),
+                ]);
             }
             Event::ScrollList(y) => {
                 self.list_scroll = y;
@@ -780,7 +783,13 @@ impl State {
                     || self.menu.is_some()
                     || self.draft.is_some() => {}
             Event::Connections => return self.connections(root),
-            Event::Tick | Event::Refresh => return self.list(root),
+            Event::Tick => return self.list(root),
+            Event::Refresh => {
+                return Task::batch([
+                    self.list(root),
+                    iced::widget::operation::focus(view::FILTER),
+                ]);
+            }
             Event::Context(name)
                 if self.context.as_ref() != Some(&name) && self.contexts.contains(&name) =>
             {
@@ -842,15 +851,19 @@ impl State {
             {
                 self.clear_selection();
                 self.selected = Some(id);
-                return self.load_services(root);
+                return Task::batch([
+                    self.load_services(root),
+                    iced::widget::operation::focus("docker-back-action"),
+                ]);
             }
             Event::Act(action) => {
+                let from_properties = self.menu.is_none();
                 let target = self
                     .menu
                     .take()
                     .map(|(id, _)| id)
                     .or_else(|| self.selected.clone());
-                return self.act(action, target, root, terminal);
+                return self.act(action, target, root, terminal, from_properties);
             }
             Event::RowAction(id, action)
                 if self.kind == Kind::Containers
@@ -860,7 +873,7 @@ impl State {
                     }) =>
             {
                 self.menu = None;
-                let task = self.act(action, Some(id.clone()), root, terminal);
+                let task = self.act(action, Some(id.clone()), root, terminal, false);
                 if self.pending_form.as_ref().is_some_and(|form| {
                     form.action == action && form.target.as_deref() == Some(id.as_str())
                 }) {
@@ -1010,7 +1023,7 @@ impl State {
                 action: Action::Logs,
                 name: member.map_or_else(|| name.to_owned(), |member| member.name.clone()),
                 args: compose::log_args(project, name, member),
-                origin: Some(output::Origin::Control(view::service_log_id(name, id))),
+                origin: output::Origin::Control(view::service_log_id(name, id)),
             },
             root,
         )
@@ -1022,6 +1035,7 @@ impl State {
         target: Option<String>,
         root: &Path,
         terminal: bool,
+        from_properties: bool,
     ) -> Task<Event> {
         let available = self
             .find(target.as_deref())
@@ -1036,7 +1050,7 @@ impl State {
             return Task::none();
         }
         if matches!(action, Action::Inspect | Action::Logs) {
-            return self.open_output(action, target.as_deref(), root);
+            return self.open_output(action, target.as_deref(), root, from_properties);
         }
         self.error = None;
         self.row_operation = None;

@@ -7,7 +7,7 @@ use crate::{
         Action, Event,
         output::{Content, Dialog, SCROLL_ID},
     },
-    ui::{context_menu, ellipsis, icons::Icon, modal, theme},
+    ui::{context_menu, ellipsis, focus, icons::Icon, modal, theme},
 };
 use iced::{
     Alignment, Element, Length,
@@ -24,7 +24,8 @@ pub(super) fn contents<'a>(dialog: &'a Dialog, i18n: &'a I18n) -> Element<'a, Ev
     .align_y(Alignment::Center);
     let header = modal::header(heading)
         .push(
-            container(IconButton::Compact.view(
+            container(IconButton::Compact.keyboard_view(
+                "docker-read-refresh",
                 i18n,
                 Icon::Refresh,
                 Key::DockerRefresh,
@@ -33,7 +34,8 @@ pub(super) fn contents<'a>(dialog: &'a Dialog, i18n: &'a I18n) -> Element<'a, Ev
             .id("docker-output-refresh"),
         )
         .push(
-            container(IconButton::Compact.view(
+            container(IconButton::Compact.keyboard_view(
+                "docker-read-close",
                 i18n,
                 Icon::Close,
                 Key::Dismiss,
@@ -46,7 +48,8 @@ pub(super) fn contents<'a>(dialog: &'a Dialog, i18n: &'a I18n) -> Element<'a, Ev
         Content::Loading { .. } => Key::Loading,
         Content::Failed(error) => error_key(*error),
         Content::Ready { output, page } if !output.text.is_empty() => {
-            contents = contents.push(
+            contents = contents.push(focus::reading(
+                "docker-read-text",
                 scrollable(
                     text(output.page(*page).unwrap_or_default())
                         .font(iced::Font::MONOSPACE)
@@ -57,7 +60,7 @@ pub(super) fn contents<'a>(dialog: &'a Dialog, i18n: &'a I18n) -> Element<'a, Ev
                 .id(SCROLL_ID)
                 .style(theme::scroll)
                 .height(Length::Fill),
-            );
+            ));
             if output.offsets.len() > 1 {
                 contents = contents.push(context_menu::separator()).push(pagination(
                     *page,

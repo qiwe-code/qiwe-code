@@ -16,6 +16,7 @@ pub(crate) struct State {
     pub pipelines: crate::modules::pipelines::State,
     pub terminal: terminal::State,
     pub kubernetes: kubernetes::State,
+    pub(super) pending_focus: Option<(ModuleId, &'static str)>,
     pub docker: crate::modules::docker::State,
     pub deployment: crate::modules::deployment::State,
     pub external: external::State,
@@ -75,7 +76,12 @@ impl App {
                             Task::none()
                         };
                         self.sync_panels();
-                        task
+                        let focus = self.focus_bottom_panel(
+                            id,
+                            self.modules.docker.open,
+                            crate::modules::docker::FILTER,
+                        );
+                        Task::batch([task, focus])
                     }
                     ModuleId::Deployment => {
                         self.update_deployment(crate::modules::deployment::Event::Toggle)
@@ -166,7 +172,7 @@ impl App {
                     Docker::Hide => {
                         self.modules.docker.open = false;
                         self.sync_panels();
-                        Task::none()
+                        iced::widget::operation::focus(format!("text-editor-{}", self.preview().id))
                     }
                     Docker::Shell(id) if terminal => {
                         let Some((title, args)) = self.modules.docker.take_shell(id) else {

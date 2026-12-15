@@ -452,6 +452,9 @@ fn properties_open_localized_scrollable_output_with_bounded_pages() {
             for e in properties.into_messages() {
                 let _ = state.update(e, root, true);
             }
+            assert!(
+                matches!(&state.output.as_ref().unwrap().request.origin, output::Origin::Control(id) if *id == view::operation_id(action))
+            );
             let id = state.request;
             let _ = state.update(
                 Event::OutputLoaded(id, Ok(Arc::new(Output::new(String::new())))),
@@ -498,6 +501,33 @@ fn properties_open_localized_scrollable_output_with_bounded_pages() {
             for _ in 0..2 {
                 let _ = state.update(Event::OutputPage(true), root, true);
             }
+            let mut window = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (410., 280.),
+                overlay(
+                    &state,
+                    &i18n,
+                    true,
+                    space()
+                        .width(iced::Length::Fill)
+                        .height(iced::Length::Fill)
+                        .into(),
+                    |e| e,
+                    None,
+                ),
+            );
+            use iced::keyboard::key::Named;
+            window.tap_key(Named::Tab);
+            window.tap_key(Named::Tab);
+            window.tap_key(Named::Tab);
+            window.tap_key(Named::PageDown);
+            window.tap_key(Named::Tab);
+            window.tap_key(Named::Enter);
+            assert!(
+                window
+                    .into_messages()
+                    .any(|e| matches!(e, Event::OutputPage(false)))
+            );
             let mut window = iced_test::Simulator::with_size(
                 iced::Settings::default(),
                 (410., 280.),
@@ -843,21 +873,31 @@ fn keyboard_reaches_row_logs_from_the_search_field() {
     };
     state.filter();
     let i18n = I18n::new(Language::English);
-    let mut ui = iced_test::Simulator::with_size(
-        iced::Settings::default(),
-        (920., 350.),
-        panel(&state, &i18n, false, None),
-    );
-    ui.click(iced::widget::Id::new("docker-filter")).unwrap();
-    ui.simulate(
-        [Named::Tab, Named::Tab, Named::Enter]
-            .map(|key| iced_test::simulator::press_key(Key::Named(key), None)),
-    );
-    assert!(
-        ui.into_messages().any(|event| {
+    // Tab visits Create, Refresh, the three status filters, the row and Logs.
+    for keys in [vec![Named::Tab; 7], vec![Named::ArrowDown, Named::Tab]] {
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (920., 350.),
+            panel(&state, &i18n, false, None),
+        );
+        ui.click(iced::widget::Id::new("docker-filter")).unwrap();
+        ui.simulate(
+            keys.into_iter()
+                .chain([Named::Enter])
+                .map(|key| iced_test::simulator::press_key(Key::Named(key), None)),
+        );
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e, Event::RowAction(_, _) | Event::Act(_) | Event::Select(_)))
+                .count(),
+            1
+        );
+        assert!(events.into_iter().any(|event| {
             matches!(event, Event::RowAction(id, Action::Logs) if id == "worker-id")
-        })
-    );
+        }));
+    }
 }
 
 #[test]
@@ -1772,5 +1812,87 @@ async fn resource_menu_and_confirmation_preserve_the_inventory_scroll() {
         ui.operate(&renderer, &mut scroll);
         assert_eq!(scroll.0, Some(320.), "Docker step {step}");
         cache = ui.into_cache();
+    }
+}
+
+#[test]
+fn docker_arrows_skip_secondary_actions_and_keep_resource_groups_separate() {
+    use crate::i18n::{I18n, Language};
+    use iced::keyboard::key::Named::*;
+    let rows = (0..40)
+        .map(|i| format!(r#"{{"ID":"id{i}","Names":"worker{i:02}","State":"exited"}}"#))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut state = State {
+        open: true,
+        context: Some("local".into()),
+        items: Arc::new(adapter::parse(Kind::Containers, &rows).unwrap()),
+        ..State::default()
+    };
+    state.filter();
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let i18n = I18n::new(language);
+        for width in [390., 1100.] {
+            let actions = |keys: &[iced::keyboard::key::Named]| {
+                let mut ui = iced_test::Simulator::with_size(
+                    iced::Settings::default(),
+                    (width, 330.),
+                    panel(&state, &i18n, false, None),
+                );
+                ui.click(iced::widget::Id::new(FILTER)).unwrap();
+                for key in keys {
+                    ui.tap_key(*key);
+                }
+                ui.into_messages()
+                    .filter(|e| {
+                        matches!(
+                            e,
+                            Event::Select(_)
+                                | Event::Act(_)
+                                | Event::RowAction(_, _)
+                                | Event::Filter(_)
+                                | Event::Refresh
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            };
+            for (keys, expected) in [
+                (&[ArrowDown, ArrowDown, Enter][..], "id1"),
+                (&[ArrowUp, Enter], "id39"),
+                (&[ArrowDown, End, Home, Enter], "id0"),
+                (&[ArrowDown, End, ArrowUp, Space], "id38"),
+            ] {
+                let actual = actions(keys);
+                assert!(
+                    matches!(actual.as_slice(),[Event::Select(id)] if id == expected),
+                    "{width} {keys:?}: {actual:?}"
+                );
+            }
+            assert!(
+                matches!(actions(&[ArrowDown,PageDown,Enter]).as_slice(),[Event::Select(id)] if id != "id0" && id != "id1")
+            );
+            assert!(matches!(
+                actions(&[Tab, Tab, Enter]).as_slice(),
+                [Event::Refresh]
+            ));
+            assert!(matches!(
+                actions(&[Tab, Tab, Tab, Tab, Enter]).as_slice(),
+                [Event::Filter(Filter::Running)]
+            ));
+            assert!(actions(&[ArrowUp, ArrowDown, Home, End]).is_empty());
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (width, 330.),
+                panel(&state, &i18n, false, None),
+            );
+            ui.click(iced::widget::Id::new("docker-kind-containers"))
+                .unwrap();
+            ui.tap_key(ArrowDown);
+            ui.tap_key(Enter);
+            assert!(
+                ui.into_messages()
+                    .any(|event| matches!(event, Event::Kind(Kind::Images)))
+            );
+        }
     }
 }

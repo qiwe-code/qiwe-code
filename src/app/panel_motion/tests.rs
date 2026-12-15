@@ -407,3 +407,37 @@ async fn commit_editor_focus_waits_until_the_outgoing_project_tree_is_replaced()
         );
     }
 }
+
+#[test]
+fn switching_bottom_panels_waits_for_the_new_field_and_cancels_stale_focus() {
+    use iced::Task;
+    for cancel in [false, true] {
+        let mut app = App::new(Rc::new(I18n::new(Language::English)));
+        app.workspace
+            .create_space("Work".into(), vec!["project".into()]);
+        app.modules.docker.open = true;
+        let start = Instant::now();
+        app.panel_motion.bottom = Some(Slide {
+            item: ModuleId::Pipelines,
+            start,
+            from: 1.,
+            opening: false,
+        });
+        let request =
+            app.focus_bottom_panel(ModuleId::Docker, true, crate::modules::docker::FILTER);
+        assert_eq!(app.focus_bottom_when_visible(request).units(), 0);
+        assert!(app.modules.pending_focus.is_some());
+        advance(
+            &mut app.panel_motion.bottom,
+            Some(ModuleId::Docker),
+            start + theme::PANEL_SLIDE_TRANSITION,
+        );
+        app.modules.docker.open = !cancel;
+        assert_eq!(
+            app.focus_bottom_when_visible(Task::none()).units(),
+            usize::from(!cancel)
+        );
+        assert!(app.modules.pending_focus.is_none());
+        assert_eq!(app.focus_bottom_when_visible(Task::none()).units(), 0);
+    }
+}
