@@ -2,6 +2,7 @@ mod archive;
 mod language_servers;
 mod syntax_preview;
 
+use crate::ui::focus::KeyboardButton;
 use crate::ui::modal;
 use crate::ui::presentation::{divider, vertical_divider};
 use crate::ui::theme::iced;
@@ -13,7 +14,7 @@ use crate::{
         workspace::{Appearance, TerminalProfile},
     },
     i18n::{Key, Language},
-    ui::theme,
+    ui::{focus, theme},
 };
 use iced::{
     Alignment, Element, Length,
@@ -32,6 +33,63 @@ impl<T> std::fmt::Display for SelectOption<T> {
     }
 }
 
+fn setting_switch<'a>(value: bool, change: impl Fn(bool) -> Message + 'a) -> Element<'a, Message> {
+    let action = change(!value);
+    focus::setting(
+        "setting-switch",
+        theme::switch(value).on_toggle(change),
+        action,
+    )
+}
+
+fn choice<'a, T: Clone + Eq + 'a>(
+    id: &'static str,
+    choices: impl Into<Vec<SelectOption<T>>>,
+    selected: Option<SelectOption<T>>,
+    width: u32,
+    change: impl Fn(T) -> Message + Copy + 'a,
+) -> Element<'a, Message> {
+    let choices = choices.into();
+    let Some(current) = selected
+        .as_ref()
+        .and_then(|value| choices.iter().position(|item| item == value))
+    else {
+        return theme::Select::Standard
+            .view(choices, selected, move |option| change(option.value))
+            .width(width)
+            .into();
+    };
+    let prev = choices[current.saturating_sub(1)].value.clone();
+    let next = choices[(current + 1).min(choices.len() - 1)].value.clone();
+    focus::adjustable(
+        id,
+        theme::Select::Standard
+            .view(choices, selected, move |option| change(option.value))
+            .width(width),
+        move |forward| change(if forward { next.clone() } else { prev.clone() }),
+    )
+}
+
+fn size_slider<'a>(
+    id: &'static str,
+    value: u16,
+    change: fn(u16) -> Message,
+) -> Element<'a, Message> {
+    focus::adjustable(
+        id,
+        slider(10..=32, value, change)
+            .width(180)
+            .style(theme::font_slider),
+        move |increase| {
+            change(if increase {
+                (value + 1).min(32)
+            } else {
+                value.saturating_sub(1).max(10)
+            })
+        },
+    )
+}
+
 fn editor_tabs(app: &App) -> Element<'_, Message> {
     use crate::domain::workspace::EditorTabs;
     let options = app.workspace.preferences.editor_tabs;
@@ -40,9 +98,7 @@ fn editor_tabs(app: &App) -> Element<'_, Message> {
         setting(
             t(title),
             hint.map(t).unwrap_or_default(),
-            theme::switch(value)
-                .on_toggle(move |v| Message::SetEditorTabs(change(options, v)))
-                .into(),
+            setting_switch(value, move |v| Message::SetEditorTabs(change(options, v))),
         )
     };
     column![
@@ -90,16 +146,17 @@ fn editor_tabs(app: &App) -> Element<'_, Message> {
         setting(
             t(Key::PreviewTab),
             t(Key::TabPreviewHint),
-            theme::switch(app.workspace.preferences.preview_tab)
-                .on_toggle(|_| Message::Files(crate::app::files::Event::TogglePreview))
-                .into()
+            setting_switch(app.workspace.preferences.preview_tab, |_| Message::Files(
+                crate::app::files::Event::TogglePreview
+            ))
         ),
         setting(
             t(Key::RestoreProjectTabs),
             t(Key::RestoreProjectTabsDescription),
-            theme::switch(app.workspace.preferences.restore_project_tabs)
-                .on_toggle(Message::SetRestoreProjectTabs)
-                .into()
+            setting_switch(
+                app.workspace.preferences.restore_project_tabs,
+                Message::SetRestoreProjectTabs
+            )
         )
     ]
     .into()
@@ -171,7 +228,8 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 ),
             );
         }
-        tabs = tabs.push(
+        tabs = tabs.push(crate::ui::focus::tree_row(
+            format!("settings:{id}"),
             container(
                 theme::text_button(t(key))
                     .width(Length::Fill)
@@ -179,10 +237,15 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                     .style(theme::action(selected == tab)),
             )
             .id(format!("settings-tab-{id}")),
-        );
+            Message::SelectSettingsTab(tab),
+            0,
+            None,
+            None,
+        ));
     }
     let section: Element<'_, Message> = match selected {
         SettingsTab::General => {
+            let zoom = app.window_zoom_preview();
             let languages = [
                 (Language::English, Key::LanguageEnglish),
                 (Language::Russian, Key::LanguageRussian),
@@ -201,13 +264,13 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 setting(
                     t(Key::Language),
                     t(Key::LanguageDescription),
-                    container(
-                        theme::Select::Standard
-                            .view(languages, selected, |option| Message::SetLanguage(
-                                option.value
-                            ))
-                            .width(180)
-                    )
+                    container(choice(
+                        "language",
+                        languages,
+                        selected,
+                        180,
+                        Message::SetLanguage
+                    ))
                     .id("settings-language-select")
                     .into()
                 ),
@@ -215,7 +278,8 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                     t(Key::WindowZoom),
                     t(Key::WindowZoomDescription),
                     row![
-                        container(
+                        container(focus::adjustable(
+                            "window-zoom",
                             slider(
                                 75..=200,
                                 app.window_zoom_preview(),
@@ -225,8 +289,13 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                             .scroll_with_wheel(false)
                             .step(5_u16)
                             .width(180)
-                            .style(theme::font_slider)
-                        )
+                            .style(theme::font_slider),
+                            move |increase| Message::SetWindowZoom(if increase {
+                                (zoom + 5).min(200)
+                            } else {
+                                zoom.saturating_sub(5).max(75)
+                            })
+                        ))
                         .id("settings-window-zoom"),
                         text(app.window_zoom_text(app.window_zoom_preview()))
                             .size(13)
@@ -240,20 +309,20 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 setting(
                     t(Key::SpacesSidebarRight),
                     t(Key::SpacesSidebarRightDescription),
-                    container(
-                        theme::switch(preferences.spaces_sidebar_right)
-                            .on_toggle(Message::SetSpacesSidebarRight),
-                    )
+                    container(setting_switch(
+                        preferences.spaces_sidebar_right,
+                        Message::SetSpacesSidebarRight
+                    ))
                     .id("settings-spaces-sidebar-right")
                     .into(),
                 ),
                 setting(
                     t(Key::InterfaceAnimations),
                     t(Key::InterfaceAnimationsDescription),
-                    container(
-                        theme::switch(preferences.interface_animations)
-                            .on_toggle(Message::SetInterfaceAnimations),
-                    )
+                    container(setting_switch(
+                        preferences.interface_animations,
+                        Message::SetInterfaceAnimations
+                    ))
                     .id("settings-interface-animations")
                     .into(),
                 ),
@@ -261,13 +330,16 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                     t(Key::Appearance),
                     t(Key::AppearanceDescription),
                     row([Appearance::Dark, Appearance::Light].map(|appearance| {
-                        theme::text_button(t(match appearance {
-                            Appearance::Dark => Key::Dark,
-                            Appearance::Light => Key::Light,
-                        }))
-                        .on_press(Message::SetAppearance(appearance))
-                        .style(theme::action(preferences.appearance == appearance))
-                        .into()
+                        focus::setting(
+                            format!("appearance-{appearance:?}"),
+                            theme::text_button(t(match appearance {
+                                Appearance::Dark => Key::Dark,
+                                Appearance::Light => Key::Light,
+                            }))
+                            .on_press(Message::SetAppearance(appearance))
+                            .style(theme::action(preferences.appearance == appearance)),
+                            Message::SetAppearance(appearance),
+                        )
                     }))
                     .spacing(6)
                     .into()
@@ -276,7 +348,8 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                     t(Key::ResetConfirmations),
                     t(Key::ResetConfirmationsDescription),
                     container(
-                        theme::text_button(t(Key::ResetConfirmationsAction)).on_press_maybe(
+                        theme::text_button(t(Key::ResetConfirmationsAction)).keyboard_action(
+                            "reset-confirmations",
                             (!preferences.confirmations.is_empty()).then_some(
                                 Message::Confirmation(crate::domain::confirmation::Choice::Reset)
                             )
@@ -298,9 +371,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 t(Key::FontSize),
                 t(Key::FontSizeDescription),
                 row![
-                    slider(10..=32, preferences.code_size, Message::SetCodeSize)
-                        .width(180)
-                        .style(theme::font_slider),
+                    size_slider("code-size", preferences.code_size, Message::SetCodeSize),
                     text(format!("{} px", preferences.code_size))
                         .size(13)
                         .width(48),
@@ -313,49 +384,50 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             setting(
                 t(Key::TypeHints),
                 t(Key::TypeHintsDescription),
-                container(theme::switch(preferences.type_hints).on_toggle(Message::SetTypeHints))
-                    .id("settings-type-hints")
-                    .into()
+                container(setting_switch(
+                    preferences.type_hints,
+                    Message::SetTypeHints
+                ))
+                .id("settings-type-hints")
+                .into()
             ),
             setting(
                 t(Key::ParameterHints),
                 t(Key::ParameterHintsDescription),
-                container(
-                    theme::switch(preferences.parameter_hints)
-                        .on_toggle(Message::SetParameterHints)
-                )
+                container(setting_switch(
+                    preferences.parameter_hints,
+                    Message::SetParameterHints
+                ))
                 .id("settings-parameter-hints")
                 .into()
             ),
             setting(
                 t(Key::LineNumbers),
                 t(Key::LineNumbersDescription),
-                theme::switch(preferences.line_numbers)
-                    .on_toggle(Message::SetLineNumbers)
-                    .into()
+                setting_switch(preferences.line_numbers, Message::SetLineNumbers)
             ),
             setting(
                 t(Key::RestoreProjectTabs),
                 t(Key::RestoreProjectTabsDescription),
-                theme::switch(preferences.restore_project_tabs)
-                    .on_toggle(Message::SetRestoreProjectTabs)
-                    .into()
+                setting_switch(
+                    preferences.restore_project_tabs,
+                    Message::SetRestoreProjectTabs
+                )
             ),
             syntax_preview::view(app),
             group_heading(t(Key::NestSettings)),
             setting(
                 t(Key::NestCheckboxSettings),
                 t(Key::NestCheckboxDescription),
-                theme::switch(preferences.nestjs_generator_checkboxes)
-                    .on_toggle(Message::SetNestjsGeneratorCheckboxes)
-                    .into()
+                setting_switch(
+                    preferences.nestjs_generator_checkboxes,
+                    Message::SetNestjsGeneratorCheckboxes
+                )
             ),
             setting(
                 t(Key::NestIconSettings),
                 t(Key::NestIconDescription),
-                theme::switch(preferences.nestjs_file_icons)
-                    .on_toggle(Message::SetNestjsFileIcons)
-                    .into()
+                setting_switch(preferences.nestjs_file_icons, Message::SetNestjsFileIcons)
             ),
         ]
         .spacing(0)
@@ -368,9 +440,11 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 t(Key::FontSize),
                 t(Key::FontSizeDescription),
                 row![
-                    slider(10..=32, preferences.terminal_size, Message::SetTerminalSize)
-                        .width(180)
-                        .style(theme::font_slider),
+                    size_slider(
+                        "terminal-size",
+                        preferences.terminal_size,
+                        Message::SetTerminalSize
+                    ),
                     text(format!("{} px", preferences.terminal_size))
                         .size(13)
                         .width(48),
@@ -646,11 +720,13 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
         .iter()
         .find(|(tab, _, _)| *tab == selected)
         .map_or(Key::General, |(_, key, _)| *key);
-    let navigation = container(
+    let navigation = container(crate::ui::focus::file_list(
         scrollable(tabs.padding(12))
             .style(theme::scroll)
-            .height(Length::Fill),
-    )
+            .height(Length::Fill)
+            .into(),
+        false,
+    ))
     .id("settings-navigation")
     .width(theme::SETTINGS_SIDEBAR_WIDTH)
     .height(Length::Fill)
@@ -708,6 +784,11 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 .into(),
             app.windows.settings,
         ),
+    };
+    let base = if deployment.is_none() && app.shortcuts.recording.is_none() {
+        crate::ui::focus::settings(base)
+    } else {
+        base
     };
     let base = if deployment.is_some() || app.shortcuts.recording.is_none() {
         let dismiss = window.map_or(Message::Navigate(crate::app::Navigation::Projects), |id| {
@@ -794,8 +875,8 @@ fn terminal_profiles(app: &App) -> Element<'_, Message> {
             .style(theme::validated_input(shell.custom_executable().is_none()))
             .id("settings-terminal-executable");
         let choose = theme::compact_button(t(Key::TerminalChooseExecutable))
-            .on_press(Message::ChooseTerminalExecutable)
-            .style(theme::action(false));
+            .style(theme::action(false))
+            .keyboard_action("terminal-picker", Message::ChooseTerminalExecutable);
         let arguments = theme::text_field("", &shell.arguments)
             .on_input(Message::SetTerminalArguments)
             .style(theme::validated_input(shell.custom_arguments().is_none()))
@@ -820,13 +901,13 @@ fn terminal_profiles(app: &App) -> Element<'_, Message> {
         setting(
             t(Key::TerminalProfile),
             t(description),
-            container(
-                theme::Select::Standard
-                    .view(choices, selected, |option| Message::SetTerminalProfile(
-                        option.value
-                    ))
-                    .width(180)
-            )
+            container(choice(
+                "terminal-profile",
+                choices,
+                selected,
+                180,
+                Message::SetTerminalProfile
+            ))
             .id("settings-terminal-profile")
             .into()
         ),
@@ -854,14 +935,13 @@ fn typography(app: &App, terminal: bool) -> Element<'_, Message> {
         setting(
             app.i18n.text(Key::FontFamily),
             app.i18n.text(Key::FontFamilyDescription),
-            container(
-                theme::Select::Standard
-                    .view(choices, selected, move |option| Message::SetFont(
-                        terminal,
-                        option.value
-                    ))
-                    .width(180)
-            )
+            container(choice(
+                "font-family",
+                choices,
+                selected,
+                180,
+                move |value| Message::SetFont(terminal, value)
+            ))
             .id("settings-font-family-select")
             .into()
         ),
@@ -869,12 +949,23 @@ fn typography(app: &App, terminal: bool) -> Element<'_, Message> {
             app.i18n.text(Key::LineSpacing),
             app.i18n.text(Key::LineSpacingDescription),
             row![
-                slider(110..=220, height, move |height| Message::SetLineHeight(
-                    terminal, height
-                ))
-                .step(5_u16)
-                .width(180)
-                .style(theme::font_slider),
+                focus::adjustable(
+                    "line-height",
+                    slider(110..=220, height, move |height| Message::SetLineHeight(
+                        terminal, height
+                    ))
+                    .step(5_u16)
+                    .width(180)
+                    .style(theme::font_slider),
+                    move |increase| Message::SetLineHeight(
+                        terminal,
+                        if increase {
+                            (height + 5).min(220)
+                        } else {
+                            height.saturating_sub(5).max(110)
+                        }
+                    )
+                ),
                 text(format!("{:.2}", f32::from(height) / 100.))
                     .size(13)
                     .width(48),
@@ -907,11 +998,13 @@ fn shortcut_group<'a>(
 fn shortcut_control(app: &App, command: Command) -> Element<'_, Message> {
     use crate::app::shortcuts::Event;
     let label = app.workspace.preferences.shortcuts.binding(command).label();
-    let mut content = column![
+    let mut content = column![focus::setting(
+        format!("record-{command:?}"),
         theme::text_button(label)
             .on_press(Message::Shortcut(Event::Record(command)))
             .style(theme::action(false)),
-    ]
+        Message::Shortcut(Event::Record(command))
+    ),]
     .spacing(8);
     if app.workspace.preferences.shortcuts.conflict(command) {
         content = content.push(text(app.i18n.text(Key::ShortcutConflict)).size(13));
@@ -975,18 +1068,14 @@ fn theme_setting(app: &App) -> Element<'_, Message> {
         .clone();
     let ready = app.loaded && app.themes.ready && !app.themes.importing;
     let controls = row![
-        container(
-            theme::Select::Standard
-                .view(options, Some(selected), |option| {
-                    Message::Themes(ThemeEvent::Select(option.value))
-                })
-                .width(168)
-        )
+        container(choice("theme", options, Some(selected), 168, |value| {
+            Message::Themes(ThemeEvent::Select(value))
+        }))
         .id("settings-theme-select"),
-        container(
-            theme::text_button(t(Key::ThemeImport))
-                .on_press_maybe(ready.then_some(Message::Themes(ThemeEvent::Import)))
-        )
+        container(theme::text_button(t(Key::ThemeImport)).keyboard_action(
+            "theme-import",
+            ready.then_some(Message::Themes(ThemeEvent::Import))
+        ))
         .id("settings-theme-import"),
     ]
     .spacing(8)

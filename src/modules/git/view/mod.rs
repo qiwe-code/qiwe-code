@@ -13,7 +13,7 @@ use crate::{
     domain::repository::{Branch, ReferenceKind, project::BranchKey},
     i18n::Key,
     ui::{
-        changed_tree, context_menu, ellipsis, file_icons, graph,
+        changed_tree, context_menu, ellipsis, file_icons, focus, graph,
         icons::{Icon, icon},
         theme, tool_rail,
     },
@@ -153,8 +153,20 @@ fn header<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
 fn selectable_group<'a>(
     app: View<'_>,
     target: SelectionTarget,
-    content: impl Into<Element<'a, Message>>,
+    path: String,
+    depth: usize,
+    expanded: bool,
+    content: iced::widget::Button<'a, Message>,
 ) -> Element<'a, Message> {
+    let action = Message::ToggleBranchFolder(path.clone());
+    let content = focus::tree_row(
+        format!("branch-group:{path}"),
+        content.on_press(action.clone()),
+        action,
+        depth,
+        Some(expanded),
+        None,
+    );
     let menu_target = target.clone();
     let selectable = app
         .repository
@@ -196,12 +208,17 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
     if let Some(repos) = &app.repository {
         let multiple = repos.repositories.len() > 1;
         if multiple {
-            items = items.push(
+            items = items.push(focus::tree_row(
+                "all-repositories".into(),
                 theme::compact_button(app.i18n.text(Key::AllRepositories))
                     .on_press(Message::AllRepositories)
                     .width(Length::Fill)
                     .style(theme::action(app.state.branch.is_none())),
-            );
+                Message::AllRepositories,
+                0,
+                None,
+                None,
+            ));
         }
         for (index, repo) in repos.repositories.iter().enumerate() {
             let indent = if multiple { 10. } else { 0. };
@@ -231,6 +248,9 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                 items = items.push(selectable_group(
                     app,
                     target,
+                    group,
+                    0,
+                    expanded,
                     button(
                         row![
                             file_icons::chevron(expanded),
@@ -250,8 +270,7 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                     .height(22)
                     .padding([1, 4])
                     .width(Length::Fill)
-                    .style(theme::action(selected))
-                    .on_press(Message::ToggleBranchFolder(group)),
+                    .style(theme::action(selected)),
                 ));
                 if !expanded {
                     continue;
@@ -284,6 +303,9 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                 items = items.push(selectable_group(
                     app,
                     target,
+                    group.clone(),
+                    usize::from(multiple),
+                    !collapsed,
                     button(
                         row![
                             space().width(indent),
@@ -298,7 +320,6 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                         .spacing(4)
                         .align_y(Alignment::Center),
                     )
-                    .on_press(Message::ToggleBranchFolder(group.clone()))
                     .width(Length::Fill)
                     .height(22)
                     .padding([1, 4])
@@ -341,6 +362,9 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                             items = items.push(selectable_group(
                                 app,
                                 target,
+                                path,
+                                usize::from(multiple) + depth + 1,
+                                !collapsed,
                                 button(
                                     row![
                                         space().width(indent + 12. + (visual_depth * 10) as f32),
@@ -355,7 +379,6 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                                     .spacing(3)
                                     .align_y(Alignment::Center),
                                 )
-                                .on_press(Message::ToggleBranchFolder(path))
                                 .width(Length::Fill)
                                 .height(22)
                                 .padding([2, 0])
@@ -402,28 +425,34 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                     ]
                     .spacing(7)
                     .align_y(Alignment::Center);
+                    let action = if pane.navigate {
+                        Message::BranchSelection(SelectionEvent::Tip(key.clone()))
+                    } else {
+                        Message::SelectBranch(key.clone())
+                    };
+                    let id = if multiple {
+                        format!("branch-{}-{}", repo.root.display(), branch.reference)
+                    } else {
+                        format!("branch-{}", branch.reference)
+                    };
+                    let branch_row = button(line)
+                        .width(Length::Fill)
+                        .height(22)
+                        .padding([3, 6])
+                        .style(theme::action(active))
+                        .on_press(action.clone());
                     items = items.push(tooltip::view(
                         context_menu::trigger(
                             crate::ui::branch_selection::target(
-                                container(
-                                    button(line)
-                                        .width(Length::Fill)
-                                        .height(22)
-                                        .padding([3, 6])
-                                        .style(theme::action(active))
-                                        .on_press(if pane.navigate {
-                                            Message::BranchSelection(SelectionEvent::Tip(
-                                                key.clone(),
-                                            ))
-                                        } else {
-                                            Message::SelectBranch(key.clone())
-                                        }),
-                                )
-                                .id(if multiple {
-                                    format!("branch-{}-{}", repo.root.display(), branch.reference)
-                                } else {
-                                    format!("branch-{}", branch.reference)
-                                })
+                                container(focus::tree_row(
+                                    id.clone(),
+                                    branch_row,
+                                    action,
+                                    usize::from(multiple) + folders.len() + 1,
+                                    None,
+                                    None,
+                                ))
+                                .id(id)
                                 .width(Length::Fill),
                                 app.state.branch_selection.command() && kind != ReferenceKind::Tag,
                                 SelectionTarget::Branch(key.clone()),
@@ -481,7 +510,7 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
     .width(Length::Fill)
     .height(Length::Fill)
     .style(theme::scroll);
-    let mut contents = column![header, list];
+    let mut contents = column![header, focus::file_list(list.into(), false)];
     if !app.state.branch_selection.selected.is_empty() {
         contents = contents.push(column![
             divider(),
@@ -674,8 +703,8 @@ fn commit_table<'a>(
         .min(matching.len());
     let end = (start + (available_height / theme::COMMIT_ROW_HEIGHT).ceil() as usize + 16)
         .min(matching.len());
-    let mut rows = Column::new().push(space().height(start as f32 * theme::COMMIT_ROW_HEIGHT));
-    for entry in &matching[start..end] {
+    let mut rows = Vec::with_capacity(end - start);
+    for (index, entry) in matching[start..end].iter().enumerate() {
         let commit = &entry.commit;
         let key = entry.key();
         let selected = app.state.selected_commit.as_ref() == Some(&key);
@@ -917,28 +946,38 @@ fn commit_table<'a>(
             .align_y(Alignment::Center)
             .height(theme::COMMIT_ROW_HEIGHT);
         let target = key.clone();
-        rows = rows.push(context_menu::trigger(
-            container(
-                button(item)
-                    .on_press(Message::SelectCommit(key))
-                    .width(Length::Fill)
-                    .padding([0, 6])
-                    .style(theme::action(selected)),
-            )
-            .id(format!("git-commit-{}", target.id)),
-            move |point| {
-                history::event(crate::modules::git::actions::history::Event::Menu(
-                    target.clone(),
-                    point,
+        let action = Message::SelectCommit(key);
+        rows.push((
+            start + index,
+            context_menu::trigger(
+                container(focus::tree_row(
+                    format!("commit:{}:{}", target.root.display(), target.id),
+                    button(item)
+                        .on_press(action.clone())
+                        .width(Length::Fill)
+                        .padding([0, 6])
+                        .style(theme::action(selected)),
+                    action,
+                    0,
+                    None,
+                    None,
                 ))
-            },
+                .id(format!("git-commit-{}", target.id)),
+                move |point| {
+                    history::event(crate::modules::git::actions::history::Event::Menu(
+                        target.clone(),
+                        point,
+                    ))
+                },
+            ),
         ));
     }
-    rows = rows.push(space().height((matching.len() - end) as f32 * theme::COMMIT_ROW_HEIGHT));
-    container(
+    container(focus::file_list(
         scrollable(
             column![
-                rows,
+                space().height(start as f32 * theme::COMMIT_ROW_HEIGHT),
+                iced::widget::keyed_column(rows),
+                space().height((matching.len() - end) as f32 * theme::COMMIT_ROW_HEIGHT),
                 container(history_footer(app)).width(available_width),
                 space().height(16),
             ]
@@ -955,8 +994,10 @@ fn commit_table<'a>(
             horizontal: scrollable::Scrollbar::default(),
         })
         .height(Length::Fill)
-        .width(Length::Fill),
-    )
+        .width(Length::Fill)
+        .into(),
+        false,
+    ))
     .width(Length::Fill)
     .height(Length::Fill)
     .style(theme::surface)
@@ -1103,14 +1144,18 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
     let mut content = column![
         heading,
         divider(),
-        scrollable(files)
-            .direction(scrollable::Direction::Both {
-                vertical: scrollable::Scrollbar::default(),
-                horizontal: scrollable::Scrollbar::default()
-            })
-            .style(theme::scroll)
-            .height(Length::Fill)
-            .width(Length::Fill)
+        crate::ui::focus::file_list(
+            scrollable(files)
+                .direction(scrollable::Direction::Both {
+                    vertical: scrollable::Scrollbar::default(),
+                    horizontal: scrollable::Scrollbar::default()
+                })
+                .style(theme::scroll)
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .into(),
+            false
+        )
     ]
     .spacing(6);
     if state.preview && selected.is_some() {

@@ -128,6 +128,7 @@ fn rows<'a, Message: Clone + 'a>(
     (on_toggle, working): (&impl Fn(String) -> Message, Option<&Working<'_, Message>>),
     (mut result, mut width): (Column<'a, Message>, f32),
 ) -> (Column<'a, Message>, f32) {
+    let prefix = working.map_or("commit:", |options| options.prefix);
     for (mut name, mut child) in node.folders {
         while child.files.is_empty() && child.folders.len() == 1 {
             let (next, descendant) = child.folders.pop_first().unwrap();
@@ -199,18 +200,14 @@ fn rows<'a, Message: Clone + 'a>(
             )
             .style(theme::project_item(false, false))
             .width(Length::Fill);
-        result = result.push(if let Some(options) = working {
-            super::focus::tree_row(
-                format!("folder:{}{path}", options.prefix),
-                folder,
-                action,
-                depth,
-                Some(expanded),
-                inclusion.map(|(_, _, toggle)| toggle),
-            )
-        } else {
-            folder.into()
-        });
+        result = result.push(super::focus::tree_row(
+            format!("folder:{prefix}{path}"),
+            folder,
+            action,
+            depth,
+            Some(expanded),
+            inclusion.map(|(_, _, toggle)| toggle),
+        ));
         if expanded {
             (result, width) = rows(
                 child,
@@ -301,18 +298,14 @@ fn rows<'a, Message: Clone + 'a>(
             text(format!("{}\n{}", entry.path, i18n.text(key))).size(12),
             tooltip::Position::FollowCursor,
         );
-        result = result.push(if let Some(options) = working {
-            super::focus::tree_row(
-                format!("file:{}{}", options.prefix, entry.path),
-                file,
-                entry.open,
-                depth,
-                None,
-                entry.inclusion.map(|(_, toggle, _)| toggle),
-            )
-        } else {
-            file.into()
-        });
+        result = result.push(super::focus::tree_row(
+            format!("file:{prefix}{}", entry.path),
+            file,
+            entry.open,
+            depth,
+            None,
+            entry.inclusion.map(|(_, toggle, _)| toggle),
+        ));
     }
     (result, width)
 }

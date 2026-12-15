@@ -1,7 +1,7 @@
 //! Move focus between form fields or tree rows and keep the focused item visible.
 
 mod control;
-pub(crate) use control::{control, tree_row};
+pub(crate) use control::{adjustable, control, menu_row, setting, tree_row};
 
 use crate::ui::theme::iced;
 use iced::{
@@ -15,6 +15,20 @@ use iced::{
     },
     keyboard::{self, key::Named},
 };
+
+/// Give enabled buttons the same action for a click, Enter, and Space.
+pub(crate) trait KeyboardButton<'a, M> {
+    fn keyboard_action(self, id: &'static str, action: impl Into<Option<M>>) -> Element<'a, M>;
+}
+
+impl<'a, M: Clone + 'a> KeyboardButton<'a, M> for iced::widget::Button<'a, M> {
+    fn keyboard_action(self, id: &'static str, action: impl Into<Option<M>>) -> Element<'a, M> {
+        match action.into() {
+            Some(message) => setting(id, self.on_press(message.clone()), message),
+            None => self.into(),
+        }
+    }
+}
 
 pub(crate) fn modal_scope<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     Element::new(Input {
@@ -44,17 +58,48 @@ pub(crate) fn focus_after_preview<M: Send + 'static>(editor: String) -> iced::Ta
 }
 
 pub(crate) fn tree<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+    file_list(iced::widget::container(content).id(FILE_TREE).into(), false)
+}
+
+pub(crate) fn file_list<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    popup: bool,
+) -> Element<'a, Message> {
     Element::new(Input {
-        content: iced::widget::container(content).id(FILE_TREE).into(),
-        scope: Scope::Tree,
+        content,
+        scope: Scope::Tree { popup },
+    })
+}
+
+pub(crate) fn panels<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+    Element::new(Input {
+        content,
+        scope: Scope::Panels,
+    })
+}
+
+pub(crate) fn settings<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+    Element::new(Input {
+        content,
+        scope: Scope::Settings,
+    })
+}
+
+pub(crate) fn menu<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+    Element::new(Input {
+        content,
+        scope: Scope::Menu,
     })
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Scope {
     Modal,
+    Panels,
+    Settings,
+    Menu,
     Form,
-    Tree,
+    Tree { popup: bool },
 }
 
 struct Input<'a, Message> {
@@ -89,9 +134,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        let panel = matches!(self.scope, Scope::Tree { popup: false });
+        if panel {
+            operation.custom(None, layout.bounds(), &mut PanelBoundary::Start);
+        }
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
+        if panel {
+            operation.custom(None, layout.bounds(), &mut PanelBoundary::End);
+        }
     }
     fn update(
         &mut self,
@@ -111,15 +163,38 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
         }) = event
         {
             let target = match (self.scope, key) {
+                (Scope::Panels | Scope::Settings, Named::F6)
+                    if modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT =>
+                {
+                    let mut panels = Panels::default();
+                    self.operate(tree, layout, renderer, &mut panels);
+                    panels.next(modifiers.shift())
+                }
                 (
-                    Scope::Tree,
+                    Scope::Tree { .. } | Scope::Menu,
                     Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight,
                 ) if modifiers.is_empty() => {
-                    let mut rows = TreeRows::default();
+                    let mut rows = TreeRows {
+                        menu: self.scope == Scope::Menu,
+                        ..Default::default()
+                    };
                     self.operate(tree, layout, renderer, &mut rows);
-                    rows.target(*key)
+                    let target = if matches!(self.scope, Scope::Menu | Scope::Tree { popup: true })
+                        && rows.focused.is_none()
+                        && !rows.depths.is_empty()
+                        && !rows.other_focus
+                    {
+                        match key {
+                            Named::ArrowDown => Some(0),
+                            Named::ArrowUp => Some(rows.depths.len() - 1),
+                            _ => None,
+                        }
+                    } else {
+                        rows.target(*key)
+                    };
+                    target.map(|index| rows.indices[index])
                 }
-                (Scope::Form | Scope::Modal, Named::Tab)
+                (Scope::Form | Scope::Modal | Scope::Settings | Scope::Menu, Named::Tab)
                     if modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT =>
                 {
                     let mut count = focusable::count();
@@ -132,7 +207,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     match count.finish() {
                         Outcome::Some(count)
                             if count.total > 0
-                                && (self.scope == Scope::Modal || count.focused.is_some()) =>
+                                && (self.scope != Scope::Form || count.focused.is_some()) =>
                         {
                             Some(if modifiers.shift() {
                                 (count.focused.unwrap_or(0) + count.total - 1) % count.total
@@ -235,7 +310,73 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
     }
 }
 
+enum PanelBoundary {
+    Start,
+    End,
+}
+
+#[derive(Default)]
+struct Panels {
+    index: usize,
+    start: Option<usize>,
+    targets: Vec<usize>,
+    active: Option<usize>,
+}
+
+impl Operation for Panels {
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        visit(self);
+    }
+
+    fn custom(
+        &mut self,
+        _: Option<&iced::widget::Id>,
+        _: Rectangle,
+        state: &mut dyn std::any::Any,
+    ) {
+        match state.downcast_ref::<PanelBoundary>() {
+            Some(PanelBoundary::Start) => self.start = Some(self.index),
+            Some(PanelBoundary::End) => {
+                if let Some(start) = self.start.take()
+                    && self.index > start
+                {
+                    self.targets.push(start);
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn focusable(
+        &mut self,
+        _: Option<&iced::widget::Id>,
+        _: Rectangle,
+        field: &mut dyn focusable::Focusable,
+    ) {
+        if self.start.is_some() && field.is_focused() {
+            self.active = Some(self.targets.len());
+        }
+        self.index += 1;
+    }
+}
+
+impl Panels {
+    fn next(&self, reverse: bool) -> Option<usize> {
+        let count = self.targets.len();
+        if count == 0 {
+            return None;
+        }
+        let index = if reverse {
+            (self.active.unwrap_or(0) + count - 1) % count
+        } else {
+            self.active.map_or(0, |index| (index + 1) % count)
+        };
+        Some(self.targets[index])
+    }
+}
+
 struct RowInfo {
+    menu: bool,
     depth: usize,
     expanded: Option<bool>,
     focused: bool,
@@ -243,6 +384,10 @@ struct RowInfo {
 
 #[derive(Default)]
 struct TreeRows {
+    menu: bool,
+    fields: usize,
+    other_focus: bool,
+    indices: Vec<usize>,
     depths: Vec<usize>,
     focused: Option<(usize, Option<bool>)>,
 }
@@ -258,12 +403,24 @@ impl Operation for TreeRows {
         _: Rectangle,
         state: &mut dyn std::any::Any,
     ) {
-        if let Some(row) = state.downcast_ref::<RowInfo>() {
+        if let Some(row) = state.downcast_ref::<RowInfo>()
+            && row.menu == self.menu
+        {
+            self.indices.push(self.fields);
             if row.focused {
                 self.focused = Some((self.depths.len(), row.expanded));
             }
             self.depths.push(row.depth);
         }
+    }
+    fn focusable(
+        &mut self,
+        _: Option<&iced::widget::Id>,
+        _: Rectangle,
+        field: &mut dyn focusable::Focusable,
+    ) {
+        self.other_focus |= field.is_focused() && self.indices.last() != Some(&self.fields);
+        self.fields += 1;
     }
 }
 

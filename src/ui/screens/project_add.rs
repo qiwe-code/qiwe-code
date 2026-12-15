@@ -1,4 +1,5 @@
 use super::modal;
+use crate::ui::focus::KeyboardButton;
 use crate::ui::theme::iced;
 use crate::{
     app::{
@@ -59,7 +60,8 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 )
                 .push(
                     container(
-                        theme::text_button(app.i18n.text(Key::ChooseCloneParent)).on_press_maybe(
+                        theme::text_button(app.i18n.text(Key::ChooseCloneParent)).keyboard_action(
+                            "project_add-parent",
                             available.then_some(Message::ProjectAdd(Event::PickParent)),
                         ),
                     )
@@ -113,11 +115,11 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                     )
                     .center(Length::Fill),
                 )
-                .on_press(Message::ProjectAdd(event))
                 .padding(12)
                 .width(Length::Fill)
                 .height(80)
-                .style(theme::secondary),
+                .style(theme::secondary)
+                .keyboard_action("project_add-local-or-remote", Message::ProjectAdd(event)),
             )
             .id(id)
             .into()
@@ -126,8 +128,10 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     }
     let mut actions = modal::actions().push(
         container(
-            theme::text_button(app.i18n.text(Key::Cancel))
-                .on_press_maybe((!draft.pending).then_some(Message::ProjectAdd(Event::Cancel))),
+            theme::text_button(app.i18n.text(Key::Cancel)).keyboard_action(
+                "project_add-cancel",
+                (!draft.pending).then_some(Message::ProjectAdd(Event::Cancel)),
+            ),
         )
         .id("add-project-cancel"),
     );
@@ -135,13 +139,14 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         actions = actions.push(
             container(
                 theme::text_button(app.i18n.text(Key::CloneRepository))
-                    .on_press_maybe(
+                    .style(theme::primary)
+                    .keyboard_action(
+                        "project_add-clone",
                         (available
                             && !draft.remote.trim().is_empty()
                             && !draft.destination.trim().is_empty())
                         .then_some(Message::ProjectAdd(Event::Clone)),
-                    )
-                    .style(theme::primary),
+                    ),
             )
             .id("clone-submit"),
         );

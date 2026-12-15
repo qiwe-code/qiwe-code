@@ -206,3 +206,69 @@ fn destructive_menu_actions_keep_red_text_when_hovered_or_selected() {
         }
     }
 }
+
+#[test]
+fn arrows_skip_disabled_actions_and_enter_runs_only_the_focused_item() {
+    use keyboard::key::Named;
+    let view = overlay(
+        button("Background").on_press(Message::Background).into(),
+        Point::new(20., 20.),
+        Size::new(300., 180.),
+        || {
+            column![
+                text_row("First".into()).on_press(Message::Edit("first".into())),
+                text_row("Disabled".into()).on_press_maybe(None),
+                text_row("Last".into()).on_press(Message::Edit("last".into())),
+            ]
+            .into()
+        },
+        Message::Close,
+    );
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (520., 400.), view);
+    for key in [
+        Named::ArrowDown,
+        Named::ArrowDown,
+        Named::Enter,
+        Named::ArrowUp,
+        Named::Space,
+        Named::Escape,
+    ] {
+        ui.tap_key(key);
+    }
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [
+            Message::Edit("last".into()),
+            Message::Edit("first".into()),
+            Message::Close
+        ]
+    );
+}
+
+#[test]
+fn shift_f10_opens_the_focused_rows_menu_without_a_pointer() {
+    use keyboard::key::{Code, Named, Physical};
+    let item = crate::ui::focus::tree_row(
+        "test".into(),
+        button("File").on_press(Message::Background),
+        Message::Background,
+        0,
+        None,
+        None,
+    );
+    let mut ui = iced_test::simulator(crate::ui::focus::panels(crate::ui::focus::file_list(
+        trigger(item, |_| Message::Close),
+        false,
+    )));
+    ui.tap_key(Named::F6);
+    ui.simulate([Event::Keyboard(keyboard::Event::KeyPressed {
+        key: keyboard::Key::Named(Named::F10),
+        modified_key: keyboard::Key::Named(Named::F10),
+        physical_key: Physical::Code(Code::F10),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::SHIFT,
+        repeat: false,
+        text: None,
+    })]);
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::Close]);
+}

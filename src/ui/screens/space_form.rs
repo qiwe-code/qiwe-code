@@ -1,4 +1,5 @@
 use super::{modal, workspace::short_path};
+use crate::ui::focus::KeyboardButton;
 use crate::ui::presentation::{IconButton, short};
 use crate::ui::theme::iced;
 use crate::ui::tooltip;
@@ -152,9 +153,12 @@ fn form<'a>(
             .width(Length::Fill)
             .padding([10, 14])
             .style(theme::secondary)
-            .on_press_maybe((!app.picking).then_some(Message::ProjectAdd(
-                crate::app::project_add::Message::Open(None),
-            ))),
+            .keyboard_action(
+                "space_form-attach",
+                (!app.picking).then_some(Message::ProjectAdd(
+                    crate::app::project_add::Message::Open(None),
+                )),
+            ),
         )
         .id("space-add-project"),
     );
@@ -166,14 +170,16 @@ fn form<'a>(
                 container(
                     theme::text_button(app.i18n.text(Key::DeleteSpace))
                         .style(theme::danger)
-                        .on_press_maybe(
+                        .keyboard_action(
+                            "space_form-delete",
                             can_edit
                                 .then_some(Message::Space(spaces::Message::RequestDelete(index)))
                         ),
                 )
                 .id("space-delete"),
                 container(
-                    theme::text_button(app.i18n.text(Key::ArchiveSpace)).on_press_maybe(
+                    theme::text_button(app.i18n.text(Key::ArchiveSpace)).keyboard_action(
+                        "space_form-archive",
                         can_edit.then_some(Message::Space(spaces::Message::ArchiveSpace(index)))
                     ),
                 )
@@ -185,7 +191,7 @@ fn form<'a>(
     let actions = actions.push(space().width(Length::Fill)).extend([
         container(
             theme::text_button(app.i18n.text(Key::Cancel))
-                .on_press(Message::Space(spaces::Message::Cancel)),
+                .keyboard_action("space_form-cancel", Message::Space(spaces::Message::Cancel)),
         )
         .id("space-cancel")
         .into(),
@@ -196,7 +202,8 @@ fn form<'a>(
                 Key::CreateSpace
             }))
             .style(theme::primary)
-            .on_press_maybe(
+            .keyboard_action(
+                "space_form-save",
                 (!app.picking && !draft.name.trim().is_empty())
                     .then_some(Message::Space(spaces::Message::Create)),
             ),
@@ -240,13 +247,17 @@ fn confirm_delete<'a>(app: &'a App, name: &'a str) -> Element<'a, Message> {
         .push(
             row![
                 space().width(Length::Fill),
-                theme::text_button(app.i18n.text(Key::Cancel)).on_press(cancel.clone()),
+                theme::text_button(app.i18n.text(Key::Cancel))
+                    .keyboard_action("space_form-cancel-delete", cancel.clone()),
                 container(
                     theme::text_button(app.i18n.text(Key::DeleteSpace))
                         .style(theme::danger)
-                        .on_press_maybe(ready.then(|| {
-                            confirmation.accept(Message::Space(spaces::Message::ConfirmDelete))
-                        })),
+                        .keyboard_action(
+                            "space_form-confirm-delete",
+                            ready.then(|| {
+                                confirmation.accept(Message::Space(spaces::Message::ConfirmDelete))
+                            })
+                        ),
                 )
                 .id("space-confirm-delete"),
             ]

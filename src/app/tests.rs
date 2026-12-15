@@ -317,6 +317,138 @@ fn commit_history_starts_with_author_and_time_on_the_first_row() {
 }
 
 #[test]
+fn keyboard_navigation_reaches_projects_branches_and_commits() {
+    use iced::keyboard::key::Named;
+    let app = history_state(3, false);
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+    for key in [Named::F6, Named::ArrowRight, Named::Enter] {
+        ui.tap_key(key);
+    }
+    let messages = ui
+        .into_messages()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(), [Message::SelectProject(0, 0)]),
+        "{messages:?}"
+    );
+
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+    ui.click(iced::widget::Id::new("branch-refs/heads/main"))
+        .unwrap();
+    for key in [
+        Named::ArrowLeft,
+        Named::ArrowRight,
+        Named::Enter,
+        Named::F6,
+        Named::ArrowDown,
+        Named::Enter,
+    ] {
+        ui.tap_key(key);
+    }
+    let messages = ui
+        .into_messages()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(), [Message::SelectBranch(_), Message::SelectBranch(_), Message::SelectCommit(id)] if id == &app.repository.as_ref().unwrap().commits[1].key()),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn settings_keyboard_selects_sections_and_switches_without_a_mouse() {
+    use iced::keyboard::key::Named;
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.navigation = Navigation::Settings;
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1080., 920.), app.view());
+    for key in [Named::Tab, Named::ArrowDown, Named::Enter] {
+        ui.tap_key(key);
+    }
+    let messages = ui
+        .into_messages()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::SelectSettingsTab(SettingsTab::Code)]
+        ),
+        "{messages:?}"
+    );
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1080., 920.), app.view());
+    ui.click(iced::widget::Id::new("settings-tab-about"))
+        .unwrap();
+    ui.tap_key(Named::Tab);
+    ui.tap_key(Named::ArrowRight);
+    for _ in 0..3 {
+        ui.tap_key(Named::Tab);
+    }
+    ui.tap_key(Named::Space);
+    let messages = ui
+        .into_messages()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [
+                Message::SelectSettingsTab(SettingsTab::About),
+                Message::SetLanguage(Language::Russian),
+                Message::SetSpacesSidebarRight(_)
+            ]
+        ),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn commit_tree_arrows_follow_display_order_and_open_the_original_file_index() {
+    use iced::keyboard::key::Named;
+    let mut app = history_state(3, false);
+    let id = app.repository.as_ref().unwrap().commits[0].key();
+    let _ = app.update(Message::SelectCommit(id));
+    let files = ["src/z.rs", "src/a.rs"]
+        .into_iter()
+        .map(|path| ChangedFile {
+            original: None,
+            path: path.into(),
+            status: 'M',
+        })
+        .collect();
+    let _ = app.update(Message::ChangesLoaded(
+        app.generation,
+        app.modules.git.commit_request,
+        Ok(files),
+    ));
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+    ui.click("z.rs").unwrap();
+    for key in [
+        Named::ArrowLeft,
+        Named::ArrowRight,
+        Named::Enter,
+        Named::ArrowDown,
+        Named::Enter,
+        Named::ArrowUp,
+        Named::ArrowLeft,
+        Named::ArrowLeft,
+    ] {
+        ui.tap_key(key);
+    }
+    let messages = ui
+        .into_messages()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(), [
+        Message::OpenCommitFile(0), Message::OpenCommitFile(1),
+        Message::OpenCommitFile(0), Message::ToggleCommitFolder(path)
+    ] if path == "src"),
+        "{messages:?}"
+    );
+}
+
+#[test]
 fn closing_commit_files_clears_selection_and_rejects_pending_changes() {
     let mut app = history_state(3, false);
     let capture = |app: &App, name: &str| {

@@ -302,6 +302,34 @@ impl<Message> Widget<Message, Theme, Renderer> for Trigger<'_, Message> {
                 shell.publish((exit.dismiss)());
             }
         }
+        if !self.anchored
+            && !self.fallback
+            && self.on_open.is_some()
+            && matches!(event, Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::F10), modifiers, ..
+            }) if *modifiers == keyboard::Modifiers::SHIFT)
+        {
+            use iced::advanced::widget::operation::{self, Outcome, focusable};
+            let mut count = focusable::count();
+            self.operate(
+                tree,
+                layout,
+                renderer,
+                &mut operation::black_box(&mut count),
+            );
+            if let Some(open) = &self.on_open
+                && matches!(count.finish(), Outcome::Some(count) if count.focused.is_some())
+            {
+                let bounds = layout.bounds();
+                let point = bounds.intersection(viewport).unwrap_or(bounds).center();
+                shell.publish(open(
+                    point,
+                    Point::new(point.x - bounds.x, point.y - bounds.y),
+                ));
+                shell.capture_event();
+                return;
+            }
+        }
         if let Event::Keyboard(event) = event
             && let Some((focused_only, handler)) = &self.on_key
             && let Some(message) = handler(event)
@@ -463,18 +491,63 @@ pub(crate) const ROW_PADDING: [u16; 2] = [5, 8];
 pub(crate) const TEXT_SIZE: f32 = 13.;
 pub(crate) const SURFACE_PADDING: u16 = 6;
 
-pub(crate) fn row<'a, Message: Clone + 'a>(
-    content: impl Into<Element<'a, Message>>,
-) -> iced::widget::Button<'a, Message> {
-    iced::widget::button(content)
-        .padding(ROW_PADDING)
-        .width(Length::Fill)
-        .style(super::theme::action(false))
+pub(crate) struct MenuButton<'a, M> {
+    button: iced::widget::Button<'a, M>,
+    action: Option<M>,
+    submenu: Option<M>,
 }
 
-pub(crate) fn text_row<'a, Message: Clone + 'a>(
-    label: String,
-) -> iced::widget::Button<'a, Message> {
+impl<'a, M: Clone + 'a> MenuButton<'a, M> {
+    pub(crate) fn on_press(self, action: M) -> Self {
+        self.on_press_maybe(Some(action))
+    }
+
+    pub(crate) fn on_press_maybe(mut self, action: Option<M>) -> Self {
+        self.action = action;
+        self
+    }
+
+    pub(crate) fn height(mut self, height: impl Into<Length>) -> Self {
+        self.button = self.button.height(height);
+        self
+    }
+
+    pub(crate) fn style(
+        mut self,
+        style: impl Fn(&Theme, iced::widget::button::Status) -> iced::widget::button::Style + 'a,
+    ) -> Self {
+        self.button = self.button.style(style);
+        self
+    }
+}
+
+impl<'a, M: Clone + 'a> From<MenuButton<'a, M>> for Element<'a, M> {
+    fn from(item: MenuButton<'a, M>) -> Self {
+        let Some(action) = item.action else {
+            return item.button.into();
+        };
+        super::focus::menu_row(
+            item.button.on_press(action.clone()).into(),
+            action,
+            item.submenu,
+        )
+    }
+}
+
+pub(crate) fn row<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> MenuButton<'a, Message> {
+    MenuButton {
+        button: iced::widget::button(content)
+            .padding(ROW_PADDING)
+            .width(Length::Fill)
+            .style(super::theme::action(false)),
+        action: None,
+        submenu: None,
+    }
+}
+
+pub(crate) fn text_row<'a, Message: Clone + 'a>(label: String) -> MenuButton<'a, Message> {
     row(iced::widget::text(label)
         .size(TEXT_SIZE)
         .wrapping(iced::widget::text::Wrapping::None))
@@ -488,13 +561,14 @@ pub(crate) fn branch<'a, Message: Clone + 'a>(
     hover: Option<Message>,
     press: Option<Message>,
 ) -> Element<'a, Message> {
-    let control = row(label(key, title).push(super::icons::sized_icon(
+    let mut control = row(label(key, title).push(super::icons::sized_icon(
         super::icons::Icon::Right,
         super::theme::MUTED,
         12.,
     )))
     .style(super::theme::action(selected))
     .on_press_maybe(press);
+    control.submenu = hover.clone();
     let area = mouse_area(container(control).id(id));
     match hover {
         Some(message) => area.on_enter(message).into(),
@@ -676,7 +750,9 @@ pub(crate) fn beside<'a, Message: Clone + 'a>(
         if matches!(
             event,
             keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                key: keyboard::Key::Named(
+                    keyboard::key::Named::Escape | keyboard::key::Named::ArrowLeft
+                ),
                 ..
             }
         ) {
@@ -698,7 +774,7 @@ fn panel<'a, Message: Clone + 'a>(
     responsive(move |available| {
         let (placement, content) = place(available.width);
         Element::new(Trigger {
-            content,
+            content: super::focus::menu(content),
             on_open: None,
             on_key: None,
             window_anchor: None,

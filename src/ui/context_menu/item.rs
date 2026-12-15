@@ -12,7 +12,7 @@ use crate::{
 };
 use iced::{
     Alignment, Element, Theme,
-    widget::{Button, Row, button, space},
+    widget::{Row, button, space},
 };
 
 const ICON_SIZE: f32 = 16.;
@@ -98,6 +98,6 @@ pub(crate) fn action_style(
     }
 }
 
-pub(crate) fn action<'a, M: Clone + 'a>(key: Key, value: String) -> Button<'a, M> {
+pub(crate) fn action<'a, M: Clone + 'a>(key: Key, value: String) -> super::MenuButton<'a, M> {
     row(label(key, value)).style(action_style(key, false))
 }

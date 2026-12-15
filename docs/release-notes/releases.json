@@ -5952,6 +5952,36 @@
     "source": null,
     "items": [
       {
+        "id": "workspace-keyboard-navigation",
+        "category": "added",
+        "text": {
+          "en": "Use F6 to move between panels. Navigate spaces, projects, branches, commits, menus, and settings with the keyboard.",
+          "ru": "Нажимайте F6 для перехода между панелями. Управляйте пространствами, проектами, ветками, коммитами, меню и настройками с клавиатуры.",
+          "es": "Pulsa F6 para cambiar de panel. Navega por espacios, proyectos, ramas, commits, menús y ajustes con el teclado."
+        },
+        "sources": [
+          "src/ui/focus/mod.rs",
+          "src/ui/context_menu/mod.rs",
+          "src/ui/screens/workspace.rs",
+          "src/ui/screens/settings.rs",
+          "src/modules/git/view/mod.rs"
+        ]
+      },
+      {
+        "id": "commit-file-tree-navigation",
+        "category": "added",
+        "text": {
+          "en": "Use the arrow keys to navigate files in commit history and in the comparison file menu.",
+          "ru": "Перемещайтесь стрелками по файлам в истории коммитов и в меню сравнения.",
+          "es": "Usa las flechas para recorrer los archivos del historial de commits y del menú de comparación."
+        },
+        "sources": [
+          "src/modules/git/view/mod.rs",
+          "src/ui/screens/diff/toolbar.rs",
+          "src/ui/changed_tree/mod.rs"
+        ]
+      },
+      {
         "id": "working-tree-folder-selection",
         "category": "added",
         "text": {

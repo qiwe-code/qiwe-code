@@ -650,10 +650,15 @@ widths remain available during the current application session. Commit titles an
 their truncation marker on one line. Branch names fit the available width, including folder names.
 Hover over a branch to see its full name.
 
-Selecting a commit opens its changed files. The tree uses the row layout and colors from Project
-Files. The horizontal scrollbar has its own space. Commit details fit their content and scroll when
-space runs out. When Git detects a rename, one row shows both names. Moves across directories show
-the previous path. The comparison uses the previous path in the parent commit.
+Selecting a commit opens its changed files. Click a row to navigate with the same arrow keys as in
+Project Files. Press Enter to open the focused file or preview its changes when preview is enabled.
+In the comparison file menu, Down starts at the first row and Up starts at the last row. Press Enter
+to switch files within the same commit.
+
+The tree uses the row layout and colors from Project Files. The horizontal scrollbar has its own
+space. Commit details fit their content and scroll when space runs out. When Git detects a rename,
+one row shows both names. Moves across directories show the previous path. The comparison uses the
+previous path in the parent commit.
 
 Changing the branch filter clears the selection. Hover over the author below the file tree to see
 their email. The details list branches containing the commit. Use **View options** to group files by
@@ -927,6 +932,19 @@ the Terminal, Docker, Git, and Pipelines panels and lists only available panels.
 appears while the module is enabled and opens the connections and servers windows. **Help** opens
 the settings window on its **About** section. Modal dialogs disable workspace actions in these
 menus, and any other interaction closes an open menu. Linux retains its existing sidebar controls.
+
+Press F6 to move between visible navigation lists. Shift+F6 moves in reverse order. These lists
+include spaces, projects, files, branches, commits, and files in a commit. Up and Down move focus
+without opening the item. Enter activates the focused item. Right expands a group or moves to its
+first child. Left collapses a group or moves to its parent.
+
+Press Shift+F10 on a row with a context menu. Up and Down skip disabled menu items. Enter or Space
+runs the focused command. Right opens a submenu. Left returns to the parent menu.
+
+In Settings, Tab and Shift+Tab move between sections and keyboard controls. Use Up and Down in the
+section list and Enter to open a section. Use Left and Right to adjust language, theme, zoom,
+terminal profile, font, and line spacing. Space toggles a focused switch. Enter starts recording a
+focused shortcut.
 
 Escape dismisses dialogs and context menus, including forms with focused text fields. Escape closes
 the focused settings or deployment window. If a nested dialog is open, Escape dismisses that dialog

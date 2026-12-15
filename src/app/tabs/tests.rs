@@ -3894,7 +3894,17 @@ fn diff_toolbar_commit_files_stay_bound_to_the_original_commit() {
     assert!(app.preview().commit_menu.is_some());
     let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
     assert!(ui.find(app.i18n.text(crate::i18n::Key::DiffFiles)).is_ok());
-    drop(ui);
+    ui.tap_key(Named::ArrowDown);
+    ui.tap_key(Named::ArrowRight);
+    ui.tap_key(Named::Enter);
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Comparison(comparison::Event::File(1))]
+        ),
+        "{messages:?}"
+    );
     assert!(
         app.comparison_shortcut(&Key::Named(Named::ArrowLeft), Modifiers::ALT)
             .is_none()

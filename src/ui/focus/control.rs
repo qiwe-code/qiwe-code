@@ -23,10 +23,7 @@ pub(crate) fn control<'a, M: Clone + 'a>(
         id: id.into(),
         content: content.into(),
         action,
-        focus: Some(focus),
-        depth: 0,
-        expanded: None,
-        toggle: None,
+        role: Role::Control(focus),
         activate,
     })
 }
@@ -43,12 +40,67 @@ pub(crate) fn tree_row<'a, M: Clone + 'a>(
         id: id.into(),
         content: content.into(),
         action: Some(action),
-        focus: None,
-        depth,
-        expanded,
-        toggle,
+        role: Role::Tree {
+            depth,
+            expanded,
+            toggle,
+        },
         activate: |message, _| message,
     })
+}
+
+pub(crate) fn menu_row<'a, M: Clone + 'a>(
+    content: Element<'a, M>,
+    action: M,
+    submenu: Option<M>,
+) -> Element<'a, M> {
+    Element::new(Control {
+        id: "menu-item".into(),
+        content,
+        action: Some(action),
+        role: Role::Menu(submenu),
+        activate: |message, _| message,
+    })
+}
+
+pub(crate) fn setting<'a, M: Clone + 'a>(
+    id: impl Into<Id>,
+    content: impl Into<Element<'a, M>>,
+    action: M,
+) -> Element<'a, M> {
+    Element::new(Control {
+        id: id.into(),
+        content: content.into(),
+        action: Some(action),
+        role: Role::Setting,
+        activate: |message, _| message,
+    })
+}
+
+pub(crate) fn adjustable<'a, M: Clone + 'a>(
+    id: impl Into<Id>,
+    content: impl Into<Element<'a, M>>,
+    step: impl Fn(bool) -> M + 'a,
+) -> Element<'a, M> {
+    Element::new(Control {
+        id: id.into(),
+        content: content.into(),
+        action: None,
+        role: Role::Adjust(Box::new(step)),
+        activate: |message, _| message,
+    })
+}
+
+enum Role<'a, M> {
+    Control(fn(Id) -> M),
+    Setting,
+    Adjust(Box<dyn Fn(bool) -> M + 'a>),
+    Menu(Option<M>),
+    Tree {
+        depth: usize,
+        expanded: Option<bool>,
+        toggle: Option<M>,
+    },
 }
 
 struct Focus {
@@ -72,10 +124,7 @@ struct Control<'a, M, F> {
     id: Id,
     content: Element<'a, M>,
     action: Option<M>,
-    focus: Option<fn(Id) -> M>,
-    depth: usize,
-    expanded: Option<bool>,
-    toggle: Option<M>,
+    role: Role<'a, M>,
     activate: F,
 }
 
@@ -120,18 +169,29 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        if self.focus.is_none() {
+        let row = match self.role {
+            Role::Tree {
+                depth, expanded, ..
+            } => Some((depth, expanded, false)),
+            Role::Menu(_) => Some((0, None, true)),
+            _ => None,
+        };
+        if let Some((depth, expanded, menu)) = row {
             operation.custom(
                 Some(&self.id),
                 layout.bounds(),
                 &mut super::RowInfo {
-                    depth: self.depth,
-                    expanded: self.expanded,
+                    menu,
+                    depth,
+                    expanded,
                     focused: tree.state.downcast_ref::<Focus>().active,
                 },
             );
         }
-        if self.action.is_some() || tree.state.downcast_ref::<Focus>().active {
+        if self.action.is_some()
+            || matches!(self.role, Role::Adjust(_))
+            || tree.state.downcast_ref::<Focus>().active
+        {
             operation.focusable(
                 Some(&self.id),
                 layout.bounds(),
@@ -160,12 +220,12 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
         ) {
-            if self.action.is_some()
+            if (self.action.is_some() || matches!(self.role, Role::Adjust(_)))
                 && bounds
                     .intersection(viewport)
                     .is_some_and(|visible| cursor.is_over(visible))
             {
-                if let Some(focus) = self.focus {
+                if let Role::Control(focus) = self.role {
                     shell.publish(focus(self.id.clone()));
                 } else {
                     focused.focus();
@@ -185,15 +245,31 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             && modifiers.is_empty()
         {
             use keyboard::key::Named;
-            let action = match key {
-                Named::Space if self.focus.is_none() => &self.toggle,
-                Named::Space | Named::Enter => &self.action,
-                Named::ArrowLeft if self.expanded == Some(true) => &self.action,
-                Named::ArrowRight if self.expanded == Some(false) => &self.action,
-                _ => &None,
+            let action = match (&self.role, key) {
+                (Role::Adjust(step), Named::ArrowRight | Named::ArrowLeft) => {
+                    Some(step(*key == Named::ArrowRight))
+                }
+                (Role::Menu(submenu), Named::ArrowRight) => submenu.clone(),
+                (Role::Tree { toggle, .. }, Named::Space) => toggle.clone(),
+                (_, Named::Space | Named::Enter)
+                | (
+                    Role::Tree {
+                        expanded: Some(true),
+                        ..
+                    },
+                    Named::ArrowLeft,
+                )
+                | (
+                    Role::Tree {
+                        expanded: Some(false),
+                        ..
+                    },
+                    Named::ArrowRight,
+                ) => self.action.clone(),
+                _ => None,
             };
             if let Some(action) = action {
-                shell.publish((self.activate)(action.clone(), bounds));
+                shell.publish((self.activate)(action, bounds));
                 shell.capture_event();
                 return;
             }

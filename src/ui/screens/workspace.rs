@@ -138,7 +138,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         .height(Length::Fill)
         .style(theme::surface)
         .into();
-    let base = super::text_search::file_overlay(app, base);
+    let base = super::text_search::file_overlay(app, crate::ui::focus::panels(base));
     let base = crate::modules::deployment::overlay(
         &app.modules.deployment,
         &app.i18n,
@@ -616,7 +616,11 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     let browser = context_menu::fallback(browser, |point| {
         Message::Space(spaces::Message::SidebarMenu(Some(point)))
     });
-    let sidebar = column![navigation, space().height(8), browser,];
+    let sidebar = column![
+        navigation,
+        space().height(8),
+        crate::ui::focus::file_list(browser, false)
+    ];
     container(sidebar)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -763,16 +767,23 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
             .style(theme::action(false));
         let chevron = container(chevron).id(format!("space-chevron-{space_index}"));
         group_body = group_body.push(context_menu::trigger(
-            container(hover_action::sides(
-                heading,
-                chevron,
-                settings,
-                animate_actions,
-            ))
-            .id(format!("space-group-{space_index}"))
-            .padding([1, 0])
-            .width(Length::Fill)
-            .style(theme::space_heading),
+            crate::ui::focus::tree_row(
+                format!("space:{space_index}"),
+                container(hover_action::sides(
+                    heading,
+                    chevron,
+                    settings,
+                    animate_actions,
+                ))
+                .id(format!("space-group-{space_index}"))
+                .padding([1, 0])
+                .width(Length::Fill)
+                .style(theme::space_heading),
+                Message::ToggleSpace(space_index),
+                0,
+                Some(!collapsed),
+                None,
+            ),
             move |point| Message::SpaceMenu(space_index, point),
         ));
         if slide.is_none() && collapsed {
@@ -1386,6 +1397,14 @@ fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element
             format!("space-project-{space_index}-{project_index}")
         });
     let path = project.directory.clone();
+    let entry = crate::ui::focus::tree_row(
+        format!("space:{space_index}:project:{project_index}"),
+        entry,
+        Message::SelectProject(space_index, project_index),
+        usize::from(!app.show_all_projects && !project.pinned),
+        None,
+        None,
+    );
     context_menu::trigger(entry, move |point| {
         Message::ProjectMenu(space_index, path.clone(), point)
     })

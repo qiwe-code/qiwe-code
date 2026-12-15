@@ -357,13 +357,17 @@ pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
             column![
                 text(app.i18n.text(Key::DiffFiles)).size(13),
                 divider(),
-                scrollable(tree)
-                    .height(340)
-                    .direction(scrollable::Direction::Both {
-                        vertical: Default::default(),
-                        horizontal: Default::default()
-                    })
-                    .style(theme::scroll)
+                crate::ui::focus::file_list(
+                    scrollable(tree)
+                        .height(340)
+                        .direction(scrollable::Direction::Both {
+                            vertical: Default::default(),
+                            horizontal: Default::default()
+                        })
+                        .style(theme::scroll)
+                        .into(),
+                    true
+                )
             ]
             .spacing(5)
             .into()
