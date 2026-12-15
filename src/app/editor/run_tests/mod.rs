@@ -281,7 +281,7 @@ impl App {
             }
             Event::Close => {
                 self.editor.test = None;
-                Task::none()
+                self.focus_source()
             }
             Event::Stop => {
                 if let Some(s) = &mut self.editor.test {

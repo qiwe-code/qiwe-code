@@ -254,6 +254,9 @@ impl App {
             });
             return self.prepare_debugger();
         }
+        if matches!(e, Event::Move(_)) && !self.editor_navigation_enabled() {
+            return Task::none();
+        }
         let Some(s) = self.editor.debugger.as_mut() else {
             return Task::none();
         };
@@ -436,7 +439,10 @@ impl App {
                     Phase::Stopped
                 };
             }
-            Event::Close => self.editor.debugger = None,
+            Event::Close => {
+                self.editor.debugger = None;
+                return self.focus_source();
+            }
             _ => {}
         }
         Task::none()

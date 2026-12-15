@@ -35,6 +35,11 @@ pub(crate) enum Command {
     CodeActions,
     SymbolPackage,
     DebugAtCaret,
+    DebugContinue,
+    DebugNext,
+    DebugInto,
+    DebugOut,
+
     RunTest,
     Search,
     FindInFiles,
@@ -71,7 +76,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 63] = [
+    pub(crate) const ALL: [Self; 67] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -103,6 +108,10 @@ impl Command {
         Self::SymbolPackage,
         Self::RunTest,
         Self::DebugAtCaret,
+        Self::DebugContinue,
+        Self::DebugNext,
+        Self::DebugInto,
+        Self::DebugOut,
         Self::Search,
         Self::FindInFiles,
         Self::ReplaceInFile,
@@ -197,6 +206,8 @@ impl Command {
                 Self::ProjectSymbols => "O",
                 Self::RunTest => "R",
                 Self::DebugAtCaret => "F5",
+                Self::DebugNext | Self::DebugOut => "F8",
+                Self::DebugContinue | Self::DebugInto => "F9",
                 Self::Dependencies => "D",
                 Self::Search | Self::FindInFiles => "F",
                 Self::Copy | Self::DeploymentCompare => "C",
@@ -227,6 +238,10 @@ impl Command {
                             | Self::NextChange
                             | Self::NextProblem
                             | Self::PreviousProblem
+                            | Self::DebugContinue
+                            | Self::DebugNext
+                            | Self::DebugInto
+                            | Self::DebugOut
                     )),
             super_key: !commit_tool
                 && !matches!(
@@ -242,6 +257,10 @@ impl Command {
                         | Self::NextChange
                         | Self::NextProblem
                         | Self::PreviousProblem
+                        | Self::DebugContinue
+                        | Self::DebugNext
+                        | Self::DebugInto
+                        | Self::DebugOut
                 )
                 && cfg!(target_os = "macos"),
             alt: commit_tool
@@ -270,6 +289,8 @@ impl Command {
                     | Self::RunTest
                     | Self::Problems
                     | Self::PreviousProblem
+                    | Self::DebugOut
+                    | Self::DebugInto
                     | Self::Dependencies
                     | Self::PreviousMatch
                     | Self::FindInFiles
@@ -442,6 +463,10 @@ impl Shortcuts {
                 | Command::PreviousChange
                 | Command::NextChange
                 | Command::DebugAtCaret
+                | Command::DebugContinue
+                | Command::DebugNext
+                | Command::DebugInto
+                | Command::DebugOut
                 | Command::RunTest
                 | Command::FileStructure
                 | Command::ProjectSymbols

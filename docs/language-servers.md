@@ -640,6 +640,11 @@ test, choose **Run package tests** or **Check for data races**. Select a fuzz ta
 cases. **Fuzz for 10 seconds** generates inputs for a bounded run. **Run again** repeats the
 selected mode. **Stop** cancels the running process group.
 
+Press F6 or Shift+F6 to reach the test, build or debug panel. Tab and Shift+Tab move between
+controls. Press Enter or Space to activate the focused button. Use the arrows, Page Up, Page Down,
+Home and End to scroll output or local variables. Escape returns to the editor and leaves the
+process running. Closing a panel cancels its active process.
+
 ## Build and run a launch configuration
 
 Open a source file and choose **Build project target** in its menu or command search. Choose **Run
@@ -708,6 +713,11 @@ The panel distinguishes pending and active breakpoints. A stop opens the source 
 frames and local variables. Select a frame to inspect its variables. Enter an expression and press
 Enter to watch its value through subsequent steps. Choose **Step over**, **Step into**, **Step
 out**, or **Continue**. Closing the debugger stops its launched program.
+
+Use Up and Down to browse configurations or stack frames. Press Enter to select one. While paused,
+press F9 to continue or F8 to step over. Shift+F9 steps into a call. Shift+F8 steps out. Action
+search lists these commands during a pause. The buttons show your current shortcuts. You can change
+them in Settings.
 
 ### Debug PHP scripts and web requests
 

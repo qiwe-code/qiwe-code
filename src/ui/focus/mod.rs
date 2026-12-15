@@ -116,6 +116,15 @@ pub(crate) fn file_list<'a, Message: 'a>(
     })
 }
 
+/// Navigate rows within a form without creating another F6 stop.
+pub(crate) fn rows<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content: content.into(),
+        scope: Scope::Rows,
+    })
+}
+
 /// Tab includes secondary actions. Arrows move between results or enter from the filter.
 pub(crate) fn filtered_list<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
@@ -212,6 +221,7 @@ enum Scope {
     Panel,
     Primary(&'static str),
     Filtered(&'static str),
+    Rows,
     Strip { header: bool },
     Inactive,
     Panels([bool; 2]),
@@ -421,7 +431,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     panels.next(modifiers.shift())
                 }
                 (
-                    Scope::Tree { .. } | Scope::Menu | Scope::Filtered(_),
+                    Scope::Tree { .. } | Scope::Menu | Scope::Filtered(_) | Scope::Rows,
                     Named::ArrowUp
                     | Named::ArrowDown
                     | Named::ArrowLeft

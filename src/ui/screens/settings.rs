@@ -584,6 +584,10 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                         Some(Key::SymbolPackageDescription)
                     ),
                     shortcut_setting(app, Command::DebugAtCaret, Some(Key::DebugShortcut)),
+                    shortcut_setting(app, Command::DebugContinue, None),
+                    shortcut_setting(app, Command::DebugNext, None),
+                    shortcut_setting(app, Command::DebugInto, None),
+                    shortcut_setting(app, Command::DebugOut, None),
                     shortcut_setting(app, Command::RunTest, Some(Key::RunTestDescription)),
                 ],
             ),

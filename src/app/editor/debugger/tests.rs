@@ -13,6 +13,119 @@ use std::{process, rc::Rc, time::Duration};
 #[path = "project/tests.rs"]
 mod project;
 
+#[test]
+fn keyboard_selects_configurations_frames_and_steps_without_stopping_on_entry() {
+    use crate::domain::debugger::Frame;
+    use iced::keyboard::key::Named::*;
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    let root = PathBuf::from("project");
+    let file = root.join("main.rs");
+    app.workspace
+        .create_space("Test".into(), vec![root.clone()]);
+    app.loaded = true;
+    let _ = app.open_file(file.clone());
+    let _ = app.finish_preview(
+        app.preview().id,
+        Ok(crate::ui::code::Document::new("fn main() {}".into(), "rs")),
+    );
+    app.editor.packs_loading = false;
+    app.editor.debugger = Some(Session {
+        project_action: None, report: None, phase: Phase::Choosing,
+        configs: (0..30).map(|i| serde_json::from_value(serde_json::json!({
+            "name":format!("Target {i}"),"type":"example"
+        })).unwrap()).collect(),
+        expression: "value".into(), watched:None, watch:None, verified:true, paused_once:false,
+        name:"Test".into(), file, line:0, root, source: app.editor_buffer().unwrap().document.text.clone(),
+        adapter: serde_json::from_value(serde_json::json!({
+            "id":"example","exampleProgram":"main","program":"example","args":[],"transport":"stdio","languages":["rust"]
+        })).unwrap(),
+        id:1,generation:app.generation,commands:None,cancel:CancellationToken::new(),
+    });
+    let send = |app: &App, keys: &[iced::keyboard::key::Named]| {
+        let editor = crate::ui::editor::view(app, app.editor_buffer().unwrap(), false);
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (1100., 700.),
+            crate::ui::focus::panels(editor, &app.workspace.preferences.shortcuts),
+        );
+        ui.tap_key(F6);
+        ui.tap_key(F6);
+        for key in keys {
+            ui.tap_key(*key);
+        }
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    let messages = send(&app, &[End, ArrowUp, Enter]);
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Editor(editor::Event::Debugger(Event::Choose(28)))]
+        ),
+        "{messages:?}"
+    );
+    app.editor.debugger.as_mut().unwrap().phase = Phase::Paused(Paused {
+        frames: (0..24)
+            .map(|id| Frame {
+                id,
+                name: format!("frame {id}"),
+                source: None,
+            })
+            .collect(),
+        selected: 0,
+        locals: vec![("value".into(), "42".into())],
+    });
+    let messages = send(&app, &[Enter, Escape]);
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Editor(editor::Event::FocusSource)]
+        ),
+        "{messages:?}"
+    );
+    let messages = send(&app, &[Tab, Tab, Tab, Tab, Space]);
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Editor(editor::Event::Debugger(Event::Move(
+                Movement::Next
+            )))]
+        ),
+        "{messages:?}"
+    );
+    let mut keys = vec![Tab; 7];
+    keys.extend([End, Enter]);
+    let messages = send(&app, &keys);
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Editor(editor::Event::Debugger(
+                Event::SelectFrame(23)
+            ))]
+        ),
+        "{messages:?}"
+    );
+    keys.pop();
+    keys.extend([Tab, PageDown, Tab, Enter]);
+    let messages = send(&app, &keys);
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Editor(editor::Event::Debugger(Event::Evaluate))]
+        ),
+        "{messages:?}"
+    );
+    let (tx, mut rx) = mpsc::channel(4);
+    app.editor.debugger.as_mut().unwrap().commands = Some(tx);
+    app.notifications.open = true;
+    let _ = app.update(message(Event::Move(Movement::Next)));
+    assert!(rx.try_recv().is_err());
+    app.notifications.open = false;
+    let _ = app.update(message(Event::Move(Movement::Next)));
+    let _ = app.update(message(Event::Move(Movement::Continue)));
+    assert!(matches!(rx.try_recv(), Ok(Command::Move(Movement::Next))));
+    assert!(rx.try_recv().is_err());
+}
+
 #[tokio::test]
 #[ignore = "requires installed Rust and Go debug adapters and compilers"]
 async fn project_debugger_stops_inspects_steps_and_finishes_from_the_editor() {

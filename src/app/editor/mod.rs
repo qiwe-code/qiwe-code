@@ -205,6 +205,7 @@ pub(crate) enum Event {
     Actions(actions::Event),
     Hierarchy(hierarchy::Event),
     Tests(run_tests::Event),
+    FocusSource,
     Debugger(debugger::Event),
     Menu(menu::Event),
     Documentation(documentation::Event),
@@ -665,7 +666,26 @@ impl App {
         Task::none()
     }
 
+    fn editor_navigation_enabled(&self) -> bool {
+        self.menu_actions_enabled()
+            && self.search_everywhere.dialog.is_none()
+            && self.files.operations.draft.is_none()
+            && self.editor.actions.is_none()
+            && self.editor.hierarchy.is_none()
+            && self.text_search.project.is_none()
+            && !self.notifications.open
+            && !self.update_prompt_visible()
+            && self.navigation != crate::app::Navigation::Settings
+    }
+
+    fn focus_source(&self) -> Task<Message> {
+        iced::widget::operation::focus(format!("text-editor-{}", self.preview().id))
+    }
+
     pub(super) fn update_editor(&mut self, event: Event) -> Task<Message> {
+        if let Event::FocusSource = event {
+            return self.focus_source();
+        }
         if let Event::Debugger(e) = event {
             return self.update_debugger(e);
         }

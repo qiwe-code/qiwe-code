@@ -5952,6 +5952,32 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-recording-focus",
+        "category": "fixed",
+        "text": {
+          "en": "After you save or cancel a shortcut, Settings returns focus to the same command.",
+          "ru": "После сохранения или отмены сочетания клавиш настройки возвращают фокус к выбранной команде.",
+          "es": "Al guardar o cancelar un atajo, Ajustes devuelve el foco al mismo comando."
+        },
+        "sources": [
+          "src/app/shortcuts/mod.rs"
+        ]
+      },
+      {
+        "id": "keyboard-debug-test-sessions",
+        "category": "added",
+        "text": {
+          "en": "Control the debugger and test runs from the keyboard. Use F6 to reach the panel and Escape to return to the editor.",
+          "ru": "Управляйте отладчиком и тестами с клавиатуры. F6 переводит фокус на панель, Escape возвращает его в редактор.",
+          "es": "Controla el depurador y las pruebas con el teclado. Pulsa F6 para llegar al panel y Esc para volver al editor."
+        },
+        "sources": [
+          "src/ui/editor/debugger.rs",
+          "src/ui/editor/run_tests.rs",
+          "src/domain/shortcuts/mod.rs"
+        ]
+      },
+      {
         "id": "keyboard-problem-jumps",
         "category": "added",
         "text": {

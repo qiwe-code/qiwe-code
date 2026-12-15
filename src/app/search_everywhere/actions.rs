@@ -19,6 +19,9 @@ impl App {
             Docker => self.panel_available(ModuleId::Docker),
             Pipelines => self.panel_available(ModuleId::Pipelines),
             DebugAtCaret => self.can_debug(),
+            DebugContinue | DebugNext | DebugInto | DebugOut => self
+                .current_debugger()
+                .is_some_and(|s| matches!(s.phase, crate::app::editor::debugger::Phase::Paused(_))),
             RunTest => self.can_run_test_at_caret(),
             CodeActions => self.can_request_code_actions(),
             Problems => self.can_view_file_problems(),
@@ -69,6 +72,10 @@ impl App {
                 || matches!(
                     command,
                     Command::DebugAtCaret
+                        | Command::DebugContinue
+                        | Command::DebugNext
+                        | Command::DebugInto
+                        | Command::DebugOut
                         | Command::RunTest
                         | Command::CodeActions
                         | Command::Problems

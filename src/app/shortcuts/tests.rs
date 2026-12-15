@@ -250,20 +250,52 @@ async fn escape_closes_only_the_focused_secondary_window() {
     }
 }
 
-#[test]
-fn escape_dismisses_nested_dialogs_and_shortcut_recording_before_closing_windows() {
+#[tokio::test]
+async fn escape_dismisses_nested_dialogs_and_shortcut_recording_before_closing_windows() {
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
     let mut app = App::new(Rc::new(I18n::new(Language::English)));
     let settings = window::Id::unique();
     let connections = window::Id::unique();
     app.windows.settings = Some(settings);
     app.windows.connections = Some(connections);
     app.settings_tab = SettingsTab::Shortcuts;
-    let _ = app.update_shortcuts(Event::Record(Command::CloseTab));
-    assert_eq!(
-        app.update_shortcuts(escape(settings, Status::Ignored))
-            .units(),
-        0
+    let _ = app.update_shortcuts(Event::Record(Command::DebugOut));
+    let restore = app.update_shortcuts(escape(settings, Status::Ignored));
+    let mut renderer =
+        iced_test::renderer::Renderer::new(crate::ui::theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut ui = UserInterface::build(
+        app.view_window(settings),
+        iced::Size::new(1080., 720.),
+        user_interface::Cache::default(),
+        &mut renderer,
     );
+    let mut actions = task::into_stream(restore).unwrap();
+    let Some(Action::Widget(mut op)) = actions.next().await else {
+        panic!("Expected focus restoration")
+    };
+    ui.operate(&renderer, op.as_mut());
+    let operation::Outcome::Chain(mut reveal) = op.finish() else {
+        panic!("Expected scroll to shortcut")
+    };
+    ui.operate(&renderer, reveal.as_mut());
+    let mut focused = operation::focusable::find_focused();
+    ui.operate(&renderer, &mut operation::black_box(&mut focused));
+    assert!(
+        matches!(focused.finish(),operation::Outcome::Some(id) if id==iced::widget::Id::new("record-DebugOut"))
+    );
+    drop(reveal);
+    drop(op);
+    assert!(actions.next().await.is_none());
+    drop(ui);
     assert!(app.shortcuts.recording.is_none());
     assert_eq!(app.windows.settings, Some(settings));
     let _ = app.update(super::super::modules::deployment_message(
@@ -434,6 +466,67 @@ fn recent_and_navigation_keys_dispatch_on_physical_keys() {
         assert!(
             matches!(message,Some(Message::SearchEverywhere(search_everywhere::Event::Open(value))) if scope==value)
         );
+    }
+}
+
+#[test]
+fn debugger_keys_route_steps_and_respect_saved_assignments() {
+    use crate::app::editor::{self, debugger};
+    use crate::domain::{debugger::Movement, shortcuts::Shortcuts};
+    for (cmd, name, code, mods) in [
+        (
+            Command::DebugContinue,
+            key::Named::F9,
+            key::Code::F9,
+            Modifiers::empty(),
+        ),
+        (
+            Command::DebugNext,
+            key::Named::F8,
+            key::Code::F8,
+            Modifiers::empty(),
+        ),
+        (
+            Command::DebugInto,
+            key::Named::F9,
+            key::Code::F9,
+            Modifiers::SHIFT,
+        ),
+        (
+            Command::DebugOut,
+            key::Named::F8,
+            key::Code::F8,
+            Modifiers::SHIFT,
+        ),
+    ] {
+        let press = |bindings: &Shortcuts| {
+            key_message(
+                &KeyboardKey::Named(name),
+                key::Physical::Code(code),
+                mods,
+                bindings,
+            )
+        };
+        let Some(Message::Editor(editor::Event::Debugger(debugger::Event::Move(step)))) =
+            press(&Shortcuts::default())
+        else {
+            panic!("Missing {cmd:?}")
+        };
+        assert!(matches!(
+            (cmd, step),
+            (Command::DebugContinue, Movement::Continue)
+                | (Command::DebugNext, Movement::Next)
+                | (Command::DebugInto, Movement::Into)
+                | (Command::DebugOut, Movement::Out)
+        ));
+        let mut saved: Shortcuts =
+            serde_json::from_value(serde_json::json!({"SaveFile":cmd.default_binding()})).unwrap();
+        saved.normalize();
+        assert!(saved.conflict(cmd));
+        assert!(matches!(
+            press(&saved),
+            Some(Message::Editor(editor::Event::Save))
+        ));
     }
 }
 

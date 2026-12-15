@@ -1012,17 +1012,18 @@ replace the previous configuration atomically. A damaged configuration is preser
 automatic overwriting. Set `QIWE_DATA_DIR` to use a separate configuration directory for
 development.
 
-In **Keyboard shortcuts**, click a shortcut button to open the recording dialog. The dialog dims the
-settings window and shows instructions and errors. Escape or **Cancel** keeps the previous shortcut.
-Press Backspace during recording to restore the default. If another action owns the combination, the
-dialog identifies that action. Reassign it before restoring the default. Use a function key or
-combine Ctrl, Command, Super, or Alt with a letter, digit, or function key. Shift can supplement
-these modifiers. QIWE Code rejects combinations assigned to another listed action or reserved
-application commands. A rejected combination keeps recording open and preserves the previous
-shortcut. Valid changes apply immediately and persist with workspace preferences. Shortcuts follow
-physical key positions across keyboard layouts. Text fields and the terminal retain their own
-keyboard controls. The settings-opening shortcut remains fixed. macOS also reserves its hide and
-quit shortcuts. The table lists the defaults.
+In **Keyboard shortcuts**, select a shortcut with Tab and press Enter to open the recording dialog.
+Saving or cancelling returns focus to the same command. The dialog dims the settings window and
+shows instructions and errors. Escape or **Cancel** keeps the previous shortcut. Press Backspace
+during recording to restore the default. If another action owns the combination, the dialog
+identifies that action. Reassign it before restoring the default. Use a function key or combine
+Ctrl, Command, Super, or Alt with a letter, digit, or function key. Shift can supplement these
+modifiers. QIWE Code rejects combinations assigned to another listed action or reserved application
+commands. A rejected combination keeps recording open and preserves the previous shortcut. Valid
+changes apply immediately and persist with workspace preferences. Shortcuts follow physical key
+positions across keyboard layouts. Text fields and the terminal retain their own keyboard controls.
+The settings-opening shortcut remains fixed. macOS also reserves its hide and quit shortcuts. The
+table lists the defaults.
 
 | Group   | macOS                 | Windows and Linux  | Action                           |
 | ------- | --------------------- | ------------------ | -------------------------------- |
@@ -1046,6 +1047,13 @@ quit shortcuts. The table lists the defaults.
 | Code    | Command + Shift + G   | Shift + F3         | Select the previous match        |
 | Code    | Command + Shift + F   | Ctrl + Shift + F   | Find text in project files       |
 | Code    | Shift + Command + O   | Ctrl + Shift + N   | Open search with files only      |
+| Code    | F2                    | F2                 | Next problem                     |
+| Code    | Shift + F2            | Shift + F2         | Previous problem                 |
+| Debug   | Command + F5          | Ctrl + F5          | Debug to cursor                  |
+| Debug   | F9                    | F9                 | Continue                         |
+| Debug   | F8                    | F8                 | Step over                        |
+| Debug   | Shift + F9            | Shift + F9         | Step into                        |
+| Debug   | Shift + F8            | Shift + F8         | Step out                         |
 | Code    | F4                    | F4                 | Open the working file from Git   |
 | Code    | Command + C           | Ctrl + C           | Copy selected source text        |
 | Code    | Command + A           | Ctrl + A           | Select all source text           |

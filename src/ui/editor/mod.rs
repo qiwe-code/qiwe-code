@@ -20,6 +20,7 @@ mod menu;
 mod run_tests;
 mod scrollbar;
 mod search;
+mod session;
 pub(crate) mod syntax;
 
 use crate::ui::modal;

@@ -105,16 +105,7 @@ impl App {
     }
 
     pub(super) fn step_problem(&mut self, forward: bool) -> Task<Message> {
-        if !self.menu_actions_enabled()
-            || self.search_everywhere.dialog.is_some()
-            || self.files.operations.draft.is_some()
-            || self.editor.actions.is_some()
-            || self.editor.hierarchy.is_some()
-            || self.text_search.project.is_some()
-            || self.notifications.open
-            || self.update_prompt_visible()
-            || self.navigation == crate::app::Navigation::Settings
-        {
+        if !self.editor_navigation_enabled() {
             return Task::none();
         }
         let (Some(report), Some(caret), Some((path, text))) = (

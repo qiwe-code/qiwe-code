@@ -74,6 +74,10 @@ pub(crate) fn title(command: Command) -> Key {
         Command::Dependencies => Key::Dependencies,
         Command::SymbolPackage => Key::SymbolPackage,
         Command::DebugAtCaret => Key::DebugAtCaret,
+        Command::DebugContinue => Key::DebugContinue,
+        Command::DebugNext => Key::DebugNext,
+        Command::DebugInto => Key::DebugInto,
+        Command::DebugOut => Key::DebugOut,
         Command::RunTest => Key::RunTest,
         Command::OpenWorkingSource => Key::OpenWorkingSource,
         Command::PreviousChange => Key::DiffPreviousChange,
@@ -98,6 +102,7 @@ pub(crate) fn title(command: Command) -> Key {
 }
 
 pub(crate) fn command_message(command: Command) -> Option<Message> {
+    use crate::{app::editor::debugger, domain::debugger::Movement};
     match command {
         Command::FileHistory => Some(Message::Log(crate::modules::git::log::Action::History)),
         Command::NotificationHistory => {
@@ -132,6 +137,12 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
         Command::DebugAtCaret => Some(super::editor::debugger::message(
             super::editor::debugger::Event::Start,
         )),
+        Command::DebugContinue => {
+            Some(debugger::message(debugger::Event::Move(Movement::Continue)))
+        }
+        Command::DebugNext => Some(debugger::message(debugger::Event::Move(Movement::Next))),
+        Command::DebugInto => Some(debugger::message(debugger::Event::Move(Movement::Into))),
+        Command::DebugOut => Some(debugger::message(debugger::Event::Move(Movement::Out))),
         Command::RunTest => Some(super::editor::run_tests::message(
             super::editor::run_tests::Event::AtCaret,
         )),
@@ -343,6 +354,14 @@ impl App {
         })
     }
 
+    fn finish_shortcut_recording(&mut self) -> Task<Message> {
+        let command = self.shortcuts.recording;
+        self.shortcuts = State::default();
+        command.map_or_else(Task::none, |command| {
+            crate::ui::focus::focus_and_reveal(format!("record-{command:?}"))
+        })
+    }
+
     pub(super) fn update_shortcuts(&mut self, event: Event) -> Task<Message> {
         match event {
             Event::Commit(command) => {
@@ -368,7 +387,7 @@ impl App {
                 self.shortcuts.error = None;
                 self.shortcuts.owner = None;
             }
-            Event::Cancel => self.shortcuts = State::default(),
+            Event::Cancel => return self.finish_shortcut_recording(),
             Event::Key(
                 id,
                 keyboard::Event::KeyPressed {
@@ -394,8 +413,7 @@ impl App {
                     && let Some(command) = self.shortcuts.recording
                 {
                     if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
-                        self.shortcuts = State::default();
-                        return Task::none();
+                        return self.finish_shortcut_recording();
                     }
                     if shortcuts::modifier(&key) {
                         return Task::none();
@@ -416,8 +434,7 @@ impl App {
                         .and_then(|binding| bindings.assign(command, binding));
                     match result {
                         Ok(()) => {
-                            self.shortcuts = State::default();
-                            return self.save();
+                            return Task::batch([self.finish_shortcut_recording(), self.save()]);
                         }
                         Err(reason) => {
                             self.shortcuts.error = Some(match reason {
