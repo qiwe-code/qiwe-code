@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-sidebar-navigation",
+        "category": "added",
+        "text": {
+          "en": "Use arrow keys to browse problems, dependencies, bookmarks and code structure. Press Enter to open a result.",
+          "ru": "Перемещайтесь стрелками по проблемам, зависимостям, закладкам и структуре кода. Нажмите Enter, чтобы открыть результат.",
+          "es": "Usa las flechas para recorrer problemas, dependencias, marcadores y la estructura del código. Pulsa Intro para abrir un resultado."
+        },
+        "sources": [
+          "src/ui/screens/problems.rs",
+          "src/ui/screens/workspace/outline.rs",
+          "src/ui/screens/dependencies.rs"
+        ]
+      },
+      {
         "id": "keyboard-file-history",
         "category": "added",
         "text": {

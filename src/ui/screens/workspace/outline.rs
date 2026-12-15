@@ -1,6 +1,7 @@
 //! Project bookmarks and active document structure share the resizable file panel.
 use super::column;
 use super::*;
+use crate::ui::focus::{self, KeyboardButton};
 use crate::{
     app::outline::Event,
     domain::{
@@ -14,7 +15,8 @@ use std::collections::BTreeMap;
 pub(super) fn controls(app: &App, panel: FilePanel) -> Element<'_, Message> {
     let mut bar = row![].align_y(Alignment::Center);
     if panel == FilePanel::Bookmarks {
-        bar = bar.push(IconButton::Small.view(
+        bar = bar.push(IconButton::Small.keyboard_view(
+            "outline-add",
             &app.i18n,
             Icon::Bookmark,
             Key::ToggleBookmark,
@@ -25,23 +27,35 @@ pub(super) fn controls(app: &App, panel: FilePanel) -> Element<'_, Message> {
         (Icon::ExpandLines, Key::OutlineExpand, true),
         (Icon::CollapseLines, Key::OutlineCollapse, false),
     ] {
-        bar = bar.push(IconButton::Small.view(
+        bar = bar.push(IconButton::Small.keyboard_view(
+            if expand {
+                "outline-expand"
+            } else {
+                "outline-collapse"
+            },
             &app.i18n,
             icon,
             key,
             Some(send(Event::Expand(expand))),
         ));
     }
-    bar.push(tooltip::view(
-        context_menu::anchored(
-            container(sized_icon(Icon::Eye, theme::MUTED, 16.)).padding(4),
-            |p| send(Event::Menu(Some(p))),
+    focus::strip(
+        bar.push(tooltip::view(
+            focus::menu_trigger(
+                "outline-options",
+                container(sized_icon(Icon::Eye, theme::MUTED, 16.)).padding(4),
+                |p| send(Event::Menu(Some(p))),
+            ),
+            text(app.i18n.text(Key::OutlineOptions)),
+            tooltip::Position::Bottom,
+        ))
+        .push(
+            IconButton::Small
+                .button(Icon::Minus, None, false)
+                .keyboard_action("outline-hide", Message::ToggleFilePanel(panel)),
         ),
-        text(app.i18n.text(Key::OutlineOptions)),
-        tooltip::Position::Bottom,
-    ))
-    .push(IconButton::Small.button(Icon::Minus, Some(Message::ToggleFilePanel(panel)), false))
-    .into()
+        true,
+    )
 }
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
@@ -89,6 +103,7 @@ pub(super) fn view(app: &App, panel: FilePanel) -> Element<'_, Message> {
     let query = state.query.to_lowercase();
     let mut list = column![
         theme::text_field(&app.i18n.text(Key::OutlineFilter), &state.query)
+            .id("outline-filter")
             .on_input(|q| send(Event::Filter(q)))
     ]
     .spacing(2);
@@ -110,7 +125,8 @@ pub(super) fn view(app: &App, panel: FilePanel) -> Element<'_, Message> {
             count += 1;
             if let Some(path) = path {
                 let closed = state.folded.contains(path) && query.is_empty();
-                list = list.push(
+                list = list.push(focus::tree_row(
+                    format!("bookmark-group-{}", path.display()),
                     row![
                         arrow(closed, Event::Folder(path.clone())),
                         button(ellipsis::text(path.to_string_lossy(), 13.))
@@ -120,7 +136,11 @@ pub(super) fn view(app: &App, panel: FilePanel) -> Element<'_, Message> {
                             .on_press(send(Event::Folder(path.clone())))
                     ]
                     .align_y(Alignment::Center),
-                );
+                    send(Event::Folder(path.clone())),
+                    0,
+                    Some(!closed),
+                    None,
+                ));
                 if closed {
                     continue;
                 }
@@ -130,13 +150,22 @@ pub(super) fn view(app: &App, panel: FilePanel) -> Element<'_, Message> {
                 if let Some((index, label)) = &state.editing
                     && *index == i
                 {
-                    list = list.push(row![
+                    let edit = row![
                         theme::text_field(&app.i18n.text(Key::BookmarkLabel), label)
+                            .id("bookmark-label")
                             .on_input(|s| send(Event::Label(s)))
                             .on_submit(send(Event::Apply)),
-                        IconButton::Small.button(Icon::Check, Some(send(Event::Apply)), false),
-                        IconButton::Small.button(Icon::Close, Some(send(Event::Cancel)), false)
-                    ]);
+                        IconButton::Small
+                            .button(Icon::Check, None, false)
+                            .keyboard_action("bookmark-apply", send(Event::Apply)),
+                        IconButton::Small
+                            .button(Icon::Close, None, false)
+                            .keyboard_action("bookmark-cancel", send(Event::Cancel))
+                    ];
+                    list = list.push(context_menu::on_focused_key(edit,|event|{
+                        use super::iced::keyboard::{Event as Input, Key, key::Named};
+                        matches!(event,Input::KeyPressed{key:Key::Named(Named::Escape),modifiers,..} if modifiers.is_empty()).then(||send(Event::Cancel))
+                    }));
                     continue;
                 }
                 let active = current
@@ -155,26 +184,35 @@ pub(super) fn view(app: &App, panel: FilePanel) -> Element<'_, Message> {
                 };
                 list = list.push(
                     row![
-                        button(
-                            row![
-                                sized_icon(Icon::Bookmark, theme::BLUE, 14.),
-                                text((u64::from(mark.line) + 1).to_string()).size(13),
-                                ellipsis::text(title, 13.)
-                            ]
-                            .spacing(6)
-                            .align_y(Alignment::Center)
-                        )
-                        .padding([3, 6])
-                        .width(Length::Fill)
-                        .style(theme::search_result(active))
-                        .on_press(send(Event::Go(i))),
-                        IconButton::Small.view(
+                        focus::tree_row(
+                            format!("bookmark-{i}"),
+                            button(
+                                row![
+                                    sized_icon(Icon::Bookmark, theme::BLUE, 14.),
+                                    text((u64::from(mark.line) + 1).to_string()).size(13),
+                                    ellipsis::text(title, 13.)
+                                ]
+                                .spacing(6)
+                                .align_y(Alignment::Center)
+                            )
+                            .padding([3, 6])
+                            .width(Length::Fill)
+                            .style(theme::search_result(active))
+                            .on_press(send(Event::Go(i))),
+                            send(Event::Go(i)),
+                            usize::from(!state.flat),
+                            None,
+                            Some(send(Event::Rename(i)))
+                        ),
+                        IconButton::Small.keyboard_view(
+                            format!("bookmark-rename-{i}"),
                             &app.i18n,
                             Icon::Rename,
                             Key::BookmarkLabel,
                             Some(send(Event::Rename(i)))
                         ),
-                        IconButton::Small.view(
+                        IconButton::Small.keyboard_view(
+                            format!("bookmark-remove-{i}"),
                             &app.i18n,
                             Icon::Trash,
                             Key::BookmarkRemove,
@@ -223,15 +261,28 @@ pub(super) fn view(app: &App, panel: FilePanel) -> Element<'_, Message> {
             ]
             .align_y(Alignment::Center)
             .spacing(6);
-            list = list.push(
-                line.push(
-                    button(label)
-                        .padding([3, 4])
-                        .width(Length::Fill)
-                        .style(theme::search_result(active == Some(i)))
-                        .on_press(send(Event::Go(i))),
-                ),
+            let line = line.push(
+                button(label)
+                    .padding([3, 4])
+                    .width(Length::Fill)
+                    .style(theme::search_result(active == Some(i)))
+                    .on_press(send(Event::Go(i))),
             );
+            let id = format!("symbol-{i}");
+            let depth = if query.is_empty() { item.depth } else { 0 };
+            let open = send(Event::Go(i));
+            list = list.push(if children && query.is_empty() {
+                focus::tree_link(
+                    id,
+                    line,
+                    open,
+                    depth,
+                    !state.collapsed.contains(&i),
+                    send(Event::Fold(i)),
+                )
+            } else {
+                focus::tree_row(id, line, open, depth, None, None)
+            });
         }
     }
     if count == 0 {

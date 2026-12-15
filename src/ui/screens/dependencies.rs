@@ -49,6 +49,15 @@ fn control<'a>(
         event,
         Event::Manage(Edit::Start(Action::Add, _) | Edit::Confirm | Edit::Prepare)
     );
+    let result = matches!(
+        event,
+        Event::Member(_)
+            | Event::Select(_)
+            | Event::Open(_)
+            | Event::Archive(_)
+            | Event::More
+            | Event::Members
+    );
     let message = Message::Dependencies(event);
     let button = button(content)
         .height(Length::Shrink)
@@ -62,6 +71,9 @@ fn control<'a>(
             }
         })
         .on_press(message.clone());
+    if result {
+        return crate::ui::focus::tree_row(id, button, message, 0, None, None);
+    }
     crate::ui::focus::control(
         id,
         button,

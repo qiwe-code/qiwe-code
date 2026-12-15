@@ -295,6 +295,9 @@ impl App {
                 }
             }
             Event::Refresh => {
+                if self.file_panel == FilePanel::Dependencies {
+                    self.pending_filter = Some(FilePanel::Dependencies);
+                }
                 state.root = None;
             }
             Event::Loaded(request, file, result) if request == state.request => {
@@ -341,9 +344,6 @@ impl App {
                             state.parents.clear();
                         }
                         state.match_paths();
-                        if state.graph.is_some() && self.dependency_operation.session.is_none() {
-                            return iced::widget::operation::focus("dependency-search");
-                        }
                     }
                     Err(err) => state.error = Some(err),
                 }
@@ -355,12 +355,12 @@ impl App {
                 state.selected = None;
                 state.parents.clear();
                 state.query.clear();
-                return iced::widget::operation::focus("dependency-search");
+                self.pending_filter = Some(FilePanel::Dependencies);
             }
             Event::Member(id) => {
                 state.cancel_lookup();
                 state.choose_member(id);
-                return iced::widget::operation::focus("dependency-search");
+                self.pending_filter = Some(FilePanel::Dependencies);
             }
             Event::Select(id)
                 if state
@@ -369,15 +369,27 @@ impl App {
                     .is_some_and(|g| g.packages.contains_key(&id)) =>
             {
                 state.select_package(id);
-                return iced::widget::operation::focus("dependency-search");
+                self.pending_filter = Some(FilePanel::Dependencies);
             }
             Event::Select(_) => {}
             Event::Search(query) => {
                 state.cancel_lookup();
                 state.query = query.chars().take(200).collect();
+                if state.query.is_empty() {
+                    self.pending_filter = Some(FilePanel::Dependencies);
+                }
                 state.shown = 100;
             }
-            Event::More => state.shown = state.shown.saturating_add(100),
+            Event::More => {
+                let start = state.shown;
+                state.shown = start.saturating_add(100);
+                if let Some(id) = state.results().get(start) {
+                    return crate::ui::focus::focus_and_reveal(format!(
+                        "dependency-result-{:?}",
+                        Event::Select((*id).to_owned())
+                    ));
+                }
+            }
             Event::FirstResult if !state.query.is_empty() => {
                 if let Some(id) = state.results().first().map(|id| id.to_string()) {
                     state.select_package(id);

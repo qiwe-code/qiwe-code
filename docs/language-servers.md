@@ -42,7 +42,9 @@ Open **Dependencies** below **Uncommitted files** at the top of the left toolbar
 Command+Option+Shift+D on macOS and Ctrl+Alt+Shift+D on Windows and Linux. Choose a workspace member
 to see its direct dependencies. Select a package to inspect its version, consumers, and a path from
 the selected member. Package rows show versions beside names. Each section shows its dependency
-count. Use the search field to find a reachable package by name or version.
+count. Use the search field to find a reachable package by name or version. Press Down or Up in the
+search field to reach the first or last result. Press Enter to open a row. Use Tab to reach the
+package controls.
 
 Use **Show package for symbol** in the editor to inspect an imported symbol's package. Its default
 shortcut is Command+Option+P on macOS and Ctrl+Alt+P on Windows and Linux. The editor asks the
@@ -272,11 +274,12 @@ and point at a symbol. A link underline and hand cursor appear when QIWE finds i
 the symbol while holding the key to open the definition. Multiple definitions appear in a selection
 list. Diagnostic underlines use the color of their severity. Hover over one to see its severity and
 message. The card shows the source and code below the message when the tool provides them. Open
-**Problems** to see the current file’s diagnostics. Select a row to open its source location. The
-panel discards results after a change to the open file. Open it from the sidebar, the editor menu,
-or command search. Its default shortcut is Command+Shift+M on macOS and Ctrl+Shift+M on Windows and
-Linux. Long messages wrap within the editor. The tooltip opens above or below the underline,
-depending on the available space.
+**Problems** to see the current file’s diagnostics. Filter by message, severity, location, source or
+code. Press Down or Up to select a result. Press Enter to open its source location. Press Space to
+show available fixes. The panel discards results after a change to the open file. Open it from the
+sidebar, the editor menu, or command search. Its default shortcut is Command+Shift+M on macOS and
+Ctrl+Shift+M on Windows and Linux. Long messages wrap within the editor. The tooltip opens above or
+below the underline, depending on the available space.
 
 For JavaScript, TypeScript and React, use **Go to type definition** to open the symbol's type. Use
 **Go to implementation** to find its implementations. On macOS, use Command+Shift+B and

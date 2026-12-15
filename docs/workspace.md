@@ -331,8 +331,10 @@ names. Moving files or inserting lines can change where a bookmark points.
 
 Press Command+7 to open **Structure**. Both panel shortcuts use Ctrl on Windows and Linux. Change
 the shortcuts under **Settings**. Filter either tree by name and use the arrows to fold branches.
-Click a declaration or heading to open its source. The eye menu controls alphabetical sorting and
-field visibility.
+Press Down or Up in the filter to reach the first or last result. Press Enter to open the source.
+Space folds a declaration or starts renaming a bookmark. Press Enter to save the name or Escape to
+cancel. Use Tab to reach the bookmark buttons. The eye menu controls alphabetical sorting and field
+visibility.
 
 Structure reads the current local draft in the background. It lists up to 3,000 entries. Bundled
 grammars cover Rust, Go, PHP, JavaScript, TypeScript, JSX, TSX, HTML, JSON and JSON with comments.

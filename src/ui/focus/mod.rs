@@ -1,7 +1,9 @@
 //! Move focus between form fields or tree rows and keep the focused item visible.
 
 mod control;
-pub(crate) use control::{adjustable, control, menu_row, menu_trigger, reading, setting, tree_row};
+pub(crate) use control::{
+    adjustable, control, menu_row, menu_trigger, reading, setting, tree_link, tree_row,
+};
 
 use crate::ui::theme::iced;
 use iced::{
@@ -114,6 +116,18 @@ pub(crate) fn file_list<'a, Message: 'a>(
     })
 }
 
+/// Tab includes secondary actions. Arrows move between results or enter from the filter.
+pub(crate) fn filtered_list<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    filter: &'static str,
+) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content: form(content.into()),
+        scope: Scope::Filtered(filter),
+    })
+}
+
 /// Include a region in F6 traversal without intercepting its own editing keys.
 pub(crate) fn panel<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Element::new(Input {
@@ -197,6 +211,7 @@ enum Scope {
     Modal,
     Panel,
     Primary(&'static str),
+    Filtered(&'static str),
     Strip { header: bool },
     Inactive,
     Panels([bool; 2]),
@@ -350,7 +365,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
     ) {
         let panel = matches!(
             self.scope,
-            Scope::Tree { popup: false } | Scope::Panel | Scope::Primary(_) | Scope::Strip { .. }
+            Scope::Tree { popup: false }
+                | Scope::Filtered(_)
+                | Scope::Panel
+                | Scope::Primary(_)
+                | Scope::Strip { .. }
         );
         if panel {
             let preferred = match self.scope {
@@ -402,7 +421,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     panels.next(modifiers.shift())
                 }
                 (
-                    Scope::Tree { .. } | Scope::Menu,
+                    Scope::Tree { .. } | Scope::Menu | Scope::Filtered(_),
                     Named::ArrowUp
                     | Named::ArrowDown
                     | Named::ArrowLeft
@@ -414,6 +433,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                 ) if modifiers.is_empty() => {
                     let mut rows = TreeRows {
                         menu: self.scope == Scope::Menu,
+                        filter: match self.scope {
+                            Scope::Filtered(id) => Some(iced::widget::Id::new(id)),
+                            _ => None,
+                        },
                         ..Default::default()
                     };
                     self.operate(tree, layout, renderer, &mut rows);
@@ -682,6 +705,8 @@ struct RowInfo {
 struct TreeRows {
     menu: bool,
     fields: usize,
+    filter: Option<iced::widget::Id>,
+    filter_focused: bool,
     other_focus: bool,
     indices: Vec<usize>,
     depths: Vec<usize>,
@@ -711,10 +736,11 @@ impl Operation for TreeRows {
     }
     fn focusable(
         &mut self,
-        _: Option<&iced::widget::Id>,
+        id: Option<&iced::widget::Id>,
         _: Rectangle,
         field: &mut dyn focusable::Focusable,
     ) {
+        self.filter_focused |= field.is_focused() && id.is_some() && id == self.filter.as_ref();
         self.other_focus |= field.is_focused() && self.indices.last() != Some(&self.fields);
         self.fields += 1;
     }
@@ -722,6 +748,13 @@ impl Operation for TreeRows {
 
 impl TreeRows {
     fn target(&self, key: Named) -> Option<usize> {
+        if self.filter_focused && !self.indices.is_empty() {
+            return match key {
+                Named::ArrowDown => Some(0),
+                Named::ArrowUp => Some(self.indices.len() - 1),
+                _ => None,
+            };
+        }
         let (index, expanded) = self.focused?;
         let depth = self.depths[index];
         match key {
@@ -743,8 +776,20 @@ impl TreeRows {
     }
 }
 
+/// Restore keyboard focus to a replacement control and reveal it inside its scrollers.
+pub(crate) fn focus_and_reveal<M: Send + 'static>(
+    id: impl Into<iced::widget::Id>,
+) -> iced::Task<M> {
+    iced::advanced::widget::operate(FocusField {
+        id: Some(id.into()),
+        ..Default::default()
+    })
+    .discard()
+}
+
 #[derive(Default)]
 struct FocusField {
+    id: Option<iced::widget::Id>,
     index: usize,
     target: usize,
     next_scroll: usize,
@@ -761,6 +806,17 @@ struct ScrollArea {
 }
 
 impl Operation for FocusField {
+    fn finish(&self) -> Outcome<()> {
+        if self.offsets.is_empty() {
+            Outcome::None
+        } else {
+            Outcome::Chain(Box::new(Reveal {
+                next: 0,
+                offsets: self.offsets.clone(),
+            }))
+        }
+    }
+
     fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
         if let Some(scroll) = self.entering.take() {
             self.ancestors.push(scroll);
@@ -793,11 +849,15 @@ impl Operation for FocusField {
 
     fn focusable(
         &mut self,
-        _: Option<&iced::widget::Id>,
+        id: Option<&iced::widget::Id>,
         mut bounds: Rectangle,
         field: &mut dyn focusable::Focusable,
     ) {
-        if self.index == self.target {
+        if self
+            .id
+            .as_ref()
+            .map_or(self.index == self.target, |target| Some(target) == id)
+        {
             field.focus();
             for scroll in self.ancestors.iter().rev() {
                 let left = bounds.x - scroll.bounds.x;

@@ -91,6 +91,20 @@ async fn the_toolbar_loads_local_dependencies_and_follows_project_switches() {
         assert!(name.x >= panel.x && name.x < version.x);
         assert!(version.x + version.width <= panel.x + panel.width);
     }
+    {
+        use iced::keyboard::key::Named;
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 820.), app.view());
+        ui.click(Id::new("dependency-search")).unwrap();
+        ui.tap_key(Named::ArrowDown);
+        ui.tap_key(Named::Enter);
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(messages.iter().any(|m|matches!(m,Message::Dependencies(Event::Select(id)) if app.dependencies.graph.as_ref().unwrap().packages[id].name=="svelte")), "{messages:?}");
+        assert!(!messages.iter().any(|m| matches!(
+            m,
+            Message::Dependencies(Event::Manage(_) | Event::FirstResult)
+        )));
+    }
     let mut ui =
         iced_test::Simulator::with_size(iced::Settings::default(), (1080., 820.), app.view());
     ui.click(Id::new("dependency-search-clear")).unwrap();

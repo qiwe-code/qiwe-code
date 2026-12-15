@@ -154,6 +154,7 @@ pub(crate) struct State {
     pub renames: menu::workspace::State,
     pub server_checks: std::collections::BTreeMap<String, bool>,
     pub diagnostics: Option<diagnostics::Report>,
+    pub problem_filter: String,
     pub documentation: Option<documentation::Request>,
     documentation_revision: u64,
     diagnostics_busy: bool,
@@ -238,6 +239,7 @@ pub(crate) enum Event {
         semantic_source::Snapshot,
         Option<Vec<Option<definition::Excerpt>>>,
     ),
+    FilterProblems(String),
     OpenProblem(u64, Arc<String>, crate::domain::language::Diagnostic),
     RefreshDiagnostics,
     Diagnostics(diagnostics::Report),
@@ -813,6 +815,13 @@ impl App {
             Event::ClearLocationNotice(revision) => self.clear_location_notice(revision),
             Event::LocationPreviews(tab, revision, source, excerpts) => {
                 self.receive_location_previews(tab, revision, source, excerpts)
+            }
+            Event::FilterProblems(value) => {
+                self.editor.problem_filter = value;
+                return iced::widget::operation::scroll_to(
+                    "project-files-browser",
+                    iced::widget::operation::AbsoluteOffset { x: 0., y: 0. },
+                );
             }
             Event::OpenProblem(tab, text, diagnostic) => {
                 return self.open_file_problem(tab, &text, &diagnostic);

@@ -1173,12 +1173,16 @@ fn file_panel_content(
         heading = heading.push(outline::controls(app, file_panel));
     }
     if file_panel == FilePanel::Dependencies {
-        heading = heading.push(icon_button(
-            &app.i18n,
-            Icon::Refresh,
-            Key::Refresh,
-            Message::Dependencies(crate::app::dependencies::Event::Refresh),
-            false,
+        heading = heading.push(crate::ui::focus::panel(
+            IconButton::Inline(26.).keyboard_view(
+                "dependency-refresh",
+                &app.i18n,
+                Icon::Refresh,
+                Key::Refresh,
+                Some(Message::Dependencies(
+                    crate::app::dependencies::Event::Refresh,
+                )),
+            ),
         ));
     }
     if file_panel == FilePanel::Project {
@@ -1245,7 +1249,11 @@ fn file_panel_content(
     } else if file_panel == FilePanel::Changes {
         crate::ui::focus::tree(browser.into())
     } else if file_panel == FilePanel::Dependencies {
-        crate::ui::focus::form(browser.into())
+        crate::ui::focus::filtered_list(browser, "dependency-search")
+    } else if lower {
+        crate::ui::focus::filtered_list(browser, "outline-filter")
+    } else if file_panel == FilePanel::Problems {
+        crate::ui::focus::filtered_list(browser, "problem-filter")
     } else {
         browser.into()
     };

@@ -1440,6 +1440,81 @@ fn problems_panel_distinguishes_pending_clean_and_failed_reports_for_the_current
 }
 
 #[test]
+fn problem_filter_and_arrows_preserve_the_diagnostic_for_navigation_and_fixes() {
+    use crate::domain::{
+        language::{Diagnostic, Position, Range},
+        workspace::FilePanel,
+    };
+    use iced::keyboard::key::Named;
+    let mut app = app();
+    app.workspace.preferences.interface_animations = false;
+    let _ = app.open_file("project/source.rs".into());
+    let _ = app.finish_preview(
+        app.preview().id,
+        Ok(Document::new("fn main() {}".into(), "rs")),
+    );
+    app.editor.packs_loading = false;
+    let _ = app.update(Message::SelectFilePanel(FilePanel::Problems));
+    let mut report = diagnostics::Report {
+        navigation: Default::default(),
+        hints: None,
+        tokens: None,
+        generation: app.generation,
+        tab: app.preview().id,
+        text: app.editor_buffer().unwrap().document.text.clone(),
+        diagnostics: (0..80)
+            .map(|i| Diagnostic {
+                source: Some("rustc".into()),
+                code: None,
+                range: Range {
+                    start: Position {
+                        line: 0,
+                        character: 0,
+                    },
+                    end: Position {
+                        line: 0,
+                        character: 2,
+                    },
+                },
+                severity: Some(1),
+                message: format!("problem {i}"),
+            })
+            .collect(),
+        failed: false,
+        issue: None,
+    };
+    report.navigation.actions = true;
+    app.editor.diagnostics = Some(report);
+    assert!(app.can_view_file_problems());
+    let _ = app.update(Message::Editor(Event::FilterProblems("PROBLEM 7".into())));
+    let run = |keys: &[Named]| {
+        let mut ui = screen(&app);
+        ui.click(iced::widget::Id::new("problem-filter")).unwrap();
+        for key in keys {
+            ui.tap_key(*key);
+        }
+        ui.into_messages()
+            .filter(|m| !matches!(m, Message::PaneClicked(_)))
+            .collect::<Vec<_>>()
+    };
+    let messages = run(&[
+        Named::Home,
+        Named::ArrowDown,
+        Named::ArrowDown,
+        Named::Enter,
+    ]);
+    assert!(
+        matches!(messages.as_slice(), [Message::Editor(Event::OpenProblem(_,_,d))] if d.message=="problem 70"),
+        "{messages:?}"
+    );
+    let messages = run(&[Named::ArrowUp, Named::Space]);
+    assert!(
+        matches!(messages.as_slice(), [Message::Editor(Event::Actions(actions::Event::ForProblem(_,_,d)))] if d.message=="problem 79"),
+        "{messages:?}"
+    );
+}
+
+#[test]
 fn language_overlays_preserve_editor_widget_state() {
     use crate::domain::language::{Diagnostic, Position, Range};
     use iced::advanced::widget::{Tree, tree};

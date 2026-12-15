@@ -288,6 +288,7 @@ pub(crate) struct App {
     pub expanded: BTreeSet<PathBuf>,
     pub files: files::State,
     pub file_panel: FilePanel,
+    pending_filter: Option<FilePanel>,
     pub dependencies: dependencies::State,
     pub dependency_operation: dependencies::management::State,
     pub file_panel_visible: bool,
@@ -634,6 +635,7 @@ impl App {
             expanded: BTreeSet::new(),
             files: files::State::default(),
             file_panel: FilePanel::Project,
+            pending_filter: None,
             dependencies: dependencies::State::default(),
             dependency_operation: Default::default(),
             file_panel_visible: true,
@@ -730,7 +732,11 @@ impl App {
         if before.is_some() {
             self.retain_outgoing_zone(&message);
         }
+        let document = (self.generation, self.preview().id);
         let task = self.handle_message(message);
+        if document != (self.generation, self.preview().id) {
+            self.editor.problem_filter.clear();
+        }
         let task = self.apply_remembered_confirmations(&previous_confirmations, task);
         if let Some(before) = before {
             self.sync_panel_motion(before);
@@ -752,7 +758,61 @@ impl App {
         let task = self.focus_commit_when_visible(task);
         let task = self.sync_file_recommendations(task);
         let task = self.sync_outline(task);
-        self.sync_dependencies(task)
+        let task = self.sync_dependencies(task);
+        self.focus_panel_filter(task)
+    }
+
+    fn focus_panel_filter(&mut self, task: Task<Message>) -> Task<Message> {
+        let Some(panel) = self.pending_filter.take() else {
+            return task;
+        };
+        if !self.file_panel_visible
+            || self.navigation == Navigation::Settings
+            || self.search_everywhere.dialog.is_some()
+            || self.auth_dialog.is_some()
+            || self.editor.pending.is_some()
+            || self.notifications.open
+            || self.update_prompt_visible()
+            || self.text_search.project.is_some()
+            || self.project_add.is_some()
+            || self.space_draft.is_some()
+            || self.modules.git.git_actions.has_dialog()
+        {
+            return task;
+        }
+        let (target, field, browser) = match panel {
+            FilePanel::Structure | FilePanel::Bookmarks
+                if self.lower_file_panel() == Some(panel) =>
+            {
+                (FilePanel::Project, "outline-filter", "outline-browser")
+            }
+            FilePanel::Problems if self.file_panel == panel => {
+                (panel, "problem-filter", "project-files-browser")
+            }
+            FilePanel::Dependencies
+                if self.file_panel == panel && self.dependency_session().is_none() =>
+            {
+                (panel, "dependency-search", "project-files-browser")
+            }
+            _ => return task,
+        };
+        if self.file_panel_slide().0 != target
+            || (panel == FilePanel::Dependencies && self.dependencies.loading)
+        {
+            self.pending_filter = Some(panel);
+            return task;
+        }
+        use iced::widget::operation;
+        let field = if panel == FilePanel::Dependencies && self.dependencies.graph.is_none() {
+            "dependency-refresh"
+        } else {
+            field
+        };
+        Task::batch([
+            task,
+            operation::scroll_to(browser, operation::AbsoluteOffset { x: 0., y: 0. }),
+            operation::focus(field),
+        ])
     }
 
     fn handle_message(&mut self, message: Message) -> Task<Message> {
@@ -1748,14 +1808,17 @@ impl App {
                     self.file_panel = FilePanel::Project;
                     self.file_panel_visible = true;
                     self.outline.dock.show(panel);
+                    self.pending_filter = Some(panel);
                 }
             }
             Message::SelectFilePanel(panel) => {
+                self.pending_filter = Some(panel);
                 self.changes.commit.popup = None;
                 self.file_panel = panel;
                 self.file_panel_visible = true;
             }
             Message::ToggleFilePanel(panel) => {
+                self.pending_filter = Some(panel);
                 self.changes.commit.popup = None;
                 self.file_panel_visible = !self.file_panel_visible || self.file_panel != panel;
                 self.file_panel = panel;

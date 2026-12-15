@@ -216,7 +216,13 @@ impl App {
                 }
             }
             Event::Menu(point) => self.outline.menu = point,
-            Event::Filter(s) => self.outline.query = s,
+            Event::Filter(s) => {
+                self.outline.query = s;
+                return iced::widget::operation::scroll_to(
+                    "outline-browser",
+                    iced::widget::operation::AbsoluteOffset { x: 0., y: 0. },
+                );
+            }
             Event::Fields => self.outline.hide_fields ^= true,
             Event::Group => self.outline.flat ^= true,
             Event::Sort => self.outline.alphabetical ^= true,
@@ -282,17 +288,33 @@ impl App {
                 return Task::batch([mode, self.jump_to_symbol(path, position)]);
             }
             Event::Rename(i) => {
-                self.outline.editing = self.bookmarks().get(i).map(|b| (i, b.label.clone()))
+                self.outline.editing = self.bookmarks().get(i).map(|b| (i, b.label.clone()));
+                if self.outline.editing.is_some() {
+                    return crate::ui::focus::focus_and_reveal("bookmark-label");
+                }
             }
             Event::Label(label) => {
                 if let Some((_, s)) = &mut self.outline.editing {
                     *s = label.chars().take(160).collect()
                 }
             }
-            Event::Cancel => self.outline.editing = None,
+            Event::Cancel => {
+                if let Some((i, _)) = self.outline.editing.take() {
+                    return crate::ui::focus::focus_and_reveal(format!("bookmark-{i}"));
+                }
+            }
             Event::Apply | Event::Remove(_) | Event::Toggle => {
                 let Some(root) = self.workspace.directory().cloned() else {
                     return Task::none();
+                };
+                let restore = match event {
+                    Event::Apply if self.outline.query.is_empty() => self
+                        .outline
+                        .editing
+                        .as_ref()
+                        .map(|(i, _)| format!("bookmark-{i}")),
+                    Event::Apply | Event::Remove(_) => Some("outline-filter".into()),
+                    _ => None,
                 };
                 let target = self.bookmark_target();
                 let marks = self.workspace.bookmarks.entry(root).or_default();
@@ -325,7 +347,11 @@ impl App {
                     _ => return Task::none(),
                 }
                 self.outline.editing = None;
-                return self.save();
+                let saved = self.save();
+                if let Some(id) = restore {
+                    return Task::batch([saved, crate::ui::focus::focus_and_reveal(id)]);
+                }
+                return saved;
             }
         }
         Task::none()

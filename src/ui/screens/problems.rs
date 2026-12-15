@@ -1,5 +1,6 @@
 //! List diagnostics from the current revision and navigate to their source ranges.
 
+use crate::ui::focus::{self, KeyboardButton};
 use crate::{
     app::{App, Message, editor::Event},
     i18n::Key,
@@ -12,17 +13,24 @@ use iced::{
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
     let t = |key| app.i18n.text(key);
-    let hint = |key| text(t(key)).size(13).style(theme::MUTED.text()).into();
+    let hint = |key| text(t(key)).size(13).style(theme::MUTED.text());
+    let filter = &app.editor.problem_filter;
+    let mut rows = column![
+        theme::compact_field(&t(Key::OutlineFilter), filter)
+            .id("problem-filter")
+            .on_input(|value| Message::Editor(Event::FilterProblems(value)))
+    ]
+    .spacing(6);
     if !app.can_view_file_problems() {
-        return hint(Key::ProblemsSelectFile);
+        return rows.push(hint(Key::ProblemsSelectFile)).into();
     }
     let Some(report) = app.current_diagnostic_report() else {
-        return hint(Key::Loading);
+        return rows.push(hint(Key::Loading)).into();
     };
     if report.failed {
-        return hint(Key::ProblemsUnavailable);
+        return rows.push(hint(Key::ProblemsUnavailable)).into();
     }
-    let mut rows = column![text(&app.preview().title).font(theme::semibold()).size(14)].spacing(6);
+    rows = rows.push(text(&app.preview().title).font(theme::semibold()).size(14));
     if report.diagnostics.is_empty() {
         return rows
             .push(
@@ -32,7 +40,9 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
             )
             .into();
     }
-    for diagnostic in &report.diagnostics {
+    let query = filter.trim().to_lowercase();
+    let mut found = false;
+    for (index, diagnostic) in report.diagnostics.iter().enumerate() {
         let start = diagnostic.range.start;
         let severity = match diagnostic.severity {
             Some(1) => Key::ProblemError,
@@ -46,6 +56,16 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
             start.line + 1,
             start.character + 1
         );
+        if !query.is_empty()
+            && !heading.to_lowercase().contains(&query)
+            && !diagnostic.message.to_lowercase().contains(&query)
+            && !diagnostic
+                .origin()
+                .is_some_and(|origin| origin.to_lowercase().contains(&query))
+        {
+            continue;
+        }
+        found = true;
         let mut row = column![
             text(heading).size(12).style(theme::MUTED.text()),
             text(&diagnostic.message).size(13)
@@ -54,20 +74,33 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
         if let Some(origin) = diagnostic.origin() {
             row = row.push(text(origin).size(12).style(theme::MUTED.text()));
         }
-        rows = rows.push(
+        let open = Message::Editor(Event::OpenProblem(
+            report.tab,
+            report.text.clone(),
+            diagnostic.clone(),
+        ));
+        let fixes = app.problem_fixes_message(diagnostic);
+        rows = rows.push(focus::tree_row(
+            format!("problem-{}-{index}", report.tab),
             button(row)
                 .width(Length::Fill)
                 .padding([4, 6])
                 .style(theme::tree_item(false))
-                .on_press(Message::Editor(Event::OpenProblem(
-                    report.tab,
-                    report.text.clone(),
-                    diagnostic.clone(),
-                ))),
-        );
-        if let Some(fixes) = app.problem_fixes_message(diagnostic) {
-            rows = rows.push(theme::text_button(t(Key::ProblemFixes)).on_press(fixes));
+                .on_press(open.clone()),
+            open,
+            0,
+            None,
+            fixes.clone(),
+        ));
+        if let Some(fixes) = fixes {
+            rows = rows.push(
+                theme::text_button(t(Key::ProblemFixes))
+                    .keyboard_action(format!("problem-fixes-{}-{index}", report.tab), fixes),
+            );
         }
+    }
+    if !found {
+        rows = rows.push(hint(Key::SearchNoResults));
     }
     rows.into()
 }

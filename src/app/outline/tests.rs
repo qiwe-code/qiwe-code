@@ -39,6 +39,14 @@ async fn bookmarks_and_outline_follow_project_and_active_line() {
     assert_eq!(app.outline.items.len(), 5);
     assert_eq!(app.lower_file_panel(), Some(FilePanel::Structure));
     render(&app, "structure");
+    use iced::keyboard::key::Named;
+    let actions = from_filter(&app, &[Named::ArrowDown, Named::ArrowRight, Named::Enter]);
+    assert!(matches!(actions.as_slice(), [Event::Go(1)]), "{actions:?}");
+    let actions = from_filter(&app, &[Named::ArrowDown, Named::ArrowLeft]);
+    assert!(
+        matches!(actions.as_slice(), [Event::Fold(0)]),
+        "{actions:?}"
+    );
     let _ = app.update(Message::Outline(Event::Go(3)));
     assert_eq!(app.bookmark_target().unwrap().1, 4);
     let _ = app.update(Message::Outline(Event::Toggle));
@@ -52,6 +60,20 @@ async fn bookmarks_and_outline_follow_project_and_active_line() {
     }
     assert_eq!(app.lower_file_panel(), Some(FilePanel::Bookmarks));
     render(&app, "bookmarks");
+    let actions = from_filter(&app, &[Named::ArrowDown, Named::ArrowRight, Named::Space]);
+    assert!(
+        matches!(actions.as_slice(), [Event::Rename(0)]),
+        "{actions:?}"
+    );
+    let _ = app.update(Message::Outline(Event::Rename(0)));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1140., 720.), app.view());
+    ui.click(iced::widget::Id::new("bookmark-label")).unwrap();
+    ui.tap_key(Named::Escape);
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.outline.editing.is_none());
     let stored = serde_json::to_vec(&app.workspace).unwrap();
     app.workspace = serde_json::from_slice::<Workspace>(&stored).unwrap();
     assert_eq!(app.bookmarks()[0].label, "Login page");
@@ -71,6 +93,21 @@ async fn bookmarks_and_outline_follow_project_and_active_line() {
     app.workspace.select_project(0, 0);
     let _ = app.update(Message::Outline(Event::Toggle));
     assert!(app.bookmarks().is_empty());
+}
+
+fn from_filter(app: &App, keys: &[iced::keyboard::key::Named]) -> Vec<Event> {
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1140., 720.), app.view());
+    ui.click(iced::widget::Id::new("outline-filter")).unwrap();
+    for key in keys {
+        ui.tap_key(*key);
+    }
+    ui.into_messages()
+        .filter_map(|message| match message {
+            Message::Outline(e) => Some(e),
+            _ => None,
+        })
+        .collect()
 }
 
 fn render(app: &App, name: &str) {

@@ -44,6 +44,30 @@ pub(crate) fn tree_row<'a, M: Clone + 'a>(
             depth,
             expanded,
             toggle,
+            fold: None,
+        },
+        activate: |message, _| message,
+    })
+}
+
+/// A declaration can both open a source location and contain child declarations.
+pub(crate) fn tree_link<'a, M: Clone + 'a>(
+    id: String,
+    content: impl Into<Element<'a, M>>,
+    open: M,
+    depth: usize,
+    expanded: bool,
+    fold: M,
+) -> Element<'a, M> {
+    Element::new(Control {
+        id: id.into(),
+        content: content.into(),
+        action: Some(open),
+        role: Role::Tree {
+            depth,
+            expanded: Some(expanded),
+            toggle: Some(fold.clone()),
+            fold: Some(fold),
         },
         activate: |message, _| message,
     })
@@ -180,6 +204,7 @@ enum Role<'a, M> {
         depth: usize,
         expanded: Option<bool>,
         toggle: Option<M>,
+        fold: Option<M>,
     },
 }
 
@@ -365,6 +390,22 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
                 ))),
                 (Role::Menu(submenu), Named::ArrowRight) => submenu.clone(),
                 (Role::Tree { toggle, .. }, Named::Space) => toggle.clone(),
+                (
+                    Role::Tree {
+                        expanded: Some(true),
+                        fold: Some(fold),
+                        ..
+                    },
+                    Named::ArrowLeft,
+                )
+                | (
+                    Role::Tree {
+                        expanded: Some(false),
+                        fold: Some(fold),
+                        ..
+                    },
+                    Named::ArrowRight,
+                ) => Some(fold.clone()),
                 (_, Named::Space | Named::Enter)
                 | (
                     Role::Tree {
