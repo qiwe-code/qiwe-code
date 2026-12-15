@@ -236,6 +236,11 @@ One click selects a project and immediately displays its files beside the projec
 panel sits between its vertical toolbar and the source preview. The files view lists project
 contents directly, without a collapsible project row. Nested folders keep their expansion arrows.
 The sidebar always retains its projects. Use the file toolbar to select **Project files** directly.
+
+Click a row in **Project files** or **Uncommitted Files** to focus the tree. Up and Down move
+between visible rows. Right expands a folder or moves to its first child. Left collapses an open
+folder or moves to the parent folder. Enter opens a file or toggles a folder.
+
 The empty project preview uses the same background as an open file. The empty preview hides its
 **Project files** button while that panel is already visible. The button remains available when the
 panel is hidden or **Uncommitted files** is selected. The panel heading aligns with the first
@@ -541,9 +546,16 @@ Grouping, commit options, message history, and rollback open beside their button
 the file list and message editor in place. Press Escape or click outside to close a menu.
 
 Use **Group by** to toggle directories, repositories, and ignored entries. Expand or collapse all
-folders from the toolbar. Select files with their checkboxes. The check button selects all eligible
-files in the current repository or clears the selection. Rollback requires confirmation. It restores
-modified or deleted tracked files from HEAD and discards staged and unstaged edits.
+folders from the toolbar. Each checkbox sits beside its file or folder icon. A folder checkbox
+selects all eligible files, including files in collapsed folders. A minus sign indicates partial
+selection. Click once to complete the selection. Click again to clear it. Each commit can include
+files from only one repository.
+
+Press Space to toggle the checkbox on the focused row.
+
+The check button selects all eligible files in the current repository or clears the selection.
+Rollback requires confirmation. It restores modified or deleted tracked files from HEAD and discards
+staged and unstaged edits.
 
 Open the commit editor with Cmd+K on macOS or Ctrl+K on other platforms. The editor uses saved file
 contents, including unstaged changes in selected files. Other staged files stay in the index. Use

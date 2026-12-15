@@ -5950,6 +5950,22 @@
     "publishedAt": null,
     "tags": [],
     "source": null,
-    "items": []
+    "items": [
+      {
+        "id": "working-tree-folder-selection",
+        "category": "added",
+        "text": {
+          "en": "Use the checkboxes beside files and folders to select changes for a commit. Use the arrow keys in both the project tree and the changes tree.",
+          "ru": "Выбирайте изменения для коммита с помощью чекбоксов рядом с файлами и папками. Используйте стрелки в дереве файлов проекта и в дереве изменений.",
+          "es": "Usa las casillas junto a los archivos y carpetas para seleccionar cambios para un commit. Usa las flechas en el árbol del proyecto y en el de cambios."
+        },
+        "sources": [
+          "src/ui/changed_tree/mod.rs",
+          "src/app/commit.rs",
+          "src/ui/screens/workspace.rs",
+          "src/ui/focus/mod.rs"
+        ]
+      }
+    ]
   }
 ]

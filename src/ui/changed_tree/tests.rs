@@ -30,7 +30,15 @@ fn active_file_highlight_changes_when_the_active_file_changes() {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (320., 120.),
-            view(entries, &BTreeSet::new(), &i18n, Message::Toggle, 536., 0),
+            view(
+                entries,
+                &BTreeSet::new(),
+                &i18n,
+                Message::Toggle,
+                536.,
+                0,
+                None,
+            ),
         );
         ui.snapshot(&iced::Theme::Dark).unwrap()
     };
@@ -77,6 +85,7 @@ fn compact_folders_show_localized_counts_and_open_the_correct_file_without_badge
                     Message::Toggle,
                     536.,
                     0,
+                    None,
                 ))
                 .direction(scrollable::Direction::Both {
                     vertical: scrollable::Scrollbar::default(),
@@ -126,7 +135,7 @@ fn compact_folders_show_localized_counts_and_open_the_correct_file_without_badge
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             (560., 300.),
-            view(entries(), &collapsed, &i18n, Message::Toggle, 536., 0),
+            view(entries(), &collapsed, &i18n, Message::Toggle, 536., 0, None),
         );
         assert!(ui.find("updated.py").is_err());
         ui.click("tests/unit/apps/api/views").unwrap();
@@ -161,6 +170,7 @@ fn wide_tree_reserves_scrollbar_space_below_the_last_file() {
             Message::Toggle,
             width,
             0,
+            None,
         ))
         .id("files");
         let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (600., 200.), tree);
@@ -202,6 +212,7 @@ fn commit_files_prioritize_vertical_scrolling_until_a_deliberate_pan() {
         |_| scrollable::AbsoluteOffset::default(),
         120.,
         0,
+        None,
     );
     let files = scrollable(tree)
         .direction(scrollable::Direction::Both {

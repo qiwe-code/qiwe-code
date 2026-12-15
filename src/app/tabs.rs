@@ -2115,7 +2115,17 @@ impl App {
         {
             return Task::none();
         }
-        operation::focus(format!("text-editor-{}", self.preview().id))
+        let editor = format!("text-editor-{}", self.preview().id);
+        if self.file_panel_visible
+            && matches!(
+                self.file_panel,
+                crate::domain::workspace::FilePanel::Changes
+                    | crate::domain::workspace::FilePanel::Project
+            )
+        {
+            return crate::ui::focus::focus_after_preview(editor);
+        }
+        operation::focus(editor)
     }
 
     pub(super) fn restore_preview_scroll(&self) -> Task<Message> {

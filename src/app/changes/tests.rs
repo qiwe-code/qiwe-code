@@ -224,6 +224,11 @@ fn uncommitted_files_are_visible_in_the_side_panel_and_open_from_the_tree() {
         )),
     ]);
     ui.click("changed.py").unwrap();
+    for _ in 0..51 {
+        ui.tap_key(iced::keyboard::key::Named::ArrowDown);
+    }
+    assert!(ui.find("file49.py").unwrap().visible_bounds().is_some());
+    assert!(ui.find("changed.py").unwrap().visible_bounds().is_none());
     assert!(
         matches!(ui.into_messages().collect::<Vec<_>>().as_slice(), [Message::OpenWorkingChange(file)] if *file == path)
     );
@@ -372,6 +377,103 @@ async fn idle_git_watch_notifies_on_changes_and_skips_repeated_results() {
         )
         .files
         .is_empty()
+    );
+}
+
+#[test]
+fn folder_checkbox_includes_collapsed_children_and_leaves_siblings_alone() {
+    use crate::app::commit::Event as C;
+    use crate::domain::changes::FileStatus;
+    use iced::mouse::{Button, Event as Mouse};
+
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let (mut app, roots) = folder_test_app(true);
+        app.i18n = Rc::new(I18n::new(language));
+        let root = &roots[0];
+        let top = root.join("src/top0.rs");
+        let leaf = root.join("src/nested/deep/leaf0.rs");
+        let sibling = root.join("src-other/sibling0.rs");
+        Arc::make_mut(&mut app.changes.status)
+            .files
+            .get_mut(&root.join("src/nested/middle0.rs"))
+            .unwrap()
+            .status = FileStatus::Conflict;
+        let _ = app.update(Message::Commit(C::Toggle(top.clone())));
+        let _ = app.update(Message::Commit(C::Toggle(sibling.clone())));
+        app.toggle_worktree_folder(Some(root.clone()), "src".into());
+        for expected in [
+            BTreeSet::from([top.clone(), leaf, sibling.clone()]),
+            BTreeSet::from([sibling]),
+        ] {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (1440., 920.),
+                app.view(),
+            );
+            let label = ui.find("src").unwrap().visible_bounds().unwrap();
+            ui.point_at((label.x - 33., label.center_y()));
+            ui.simulate([
+                iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+            ]);
+            let messages = ui.into_messages().collect::<Vec<_>>();
+            assert!(
+                matches!(messages.as_slice(), [Message::Commit(C::Folder(_))]),
+                "{messages:?}"
+            );
+            for message in messages {
+                let _ = app.update(message);
+            }
+            assert_eq!(app.changes.commit.selected, expected);
+            assert_visible_files(&app, &["top1.rs"], &["top0.rs"]);
+        }
+    }
+}
+
+#[test]
+fn indented_file_checkbox_does_not_open_the_file() {
+    use crate::app::commit::Event as C;
+    use iced::mouse::{Button, Event as Mouse};
+    let (app, roots) = folder_test_app(false);
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+    let label = ui.find("leaf0.rs").unwrap().visible_bounds().unwrap();
+    ui.point_at((label.x - 33., label.center_y()));
+    ui.simulate([
+        iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+        iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+    ]);
+    assert!(matches!(ui.into_messages().collect::<Vec<_>>().as_slice(),
+        [Message::Commit(C::Toggle(path))] if path == &roots[0].join("src/nested/deep/leaf0.rs")));
+}
+
+#[test]
+fn arrows_follow_visible_rows_and_space_selects_without_opening() {
+    use crate::app::commit::Event as C;
+    use iced::keyboard::key::Named;
+    let (mut app, roots) = folder_test_app(false);
+    app.toggle_worktree_folder(None, "src/nested".into());
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+    ui.click("top0.rs").unwrap();
+    ui.tap_key(Named::ArrowUp);
+    ui.tap_key(Named::ArrowRight);
+    ui.tap_key(Named::ArrowDown);
+    ui.tap_key(Named::Space);
+    ui.tap_key(Named::Enter);
+    ui.tap_key(Named::ArrowDown);
+    ui.tap_key(Named::ArrowLeft);
+    let top = roots[0].join("src/top0.rs");
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(), [
+        Message::OpenWorkingChange(clicked),
+        Message::ToggleWorktreeFolder {path: nested,..},
+        Message::Commit(C::Toggle(selected)),
+        Message::OpenWorkingChange(opened),
+        Message::ToggleWorktreeFolder {path: sibling,..}
+    ] if clicked == &top && nested == "src/nested" && selected == &top && opened == &top && sibling == "src-other"),
+        "{messages:?}"
     );
 }
 

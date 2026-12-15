@@ -1091,6 +1091,7 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
         Message::ToggleCommitFolder,
         width,
         0,
+        None,
     ));
     if let Some(error) = app.state.changes_error {
         files = files.push(

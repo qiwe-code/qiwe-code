@@ -1,7 +1,7 @@
-//! Move focus between form fields and reveal the selected field in its scroll area.
+//! Move focus between form fields or tree rows and keep the focused item visible.
 
 mod control;
-pub(crate) use control::control;
+pub(crate) use control::{control, tree_row};
 
 use crate::ui::theme::iced;
 use iced::{
@@ -13,26 +13,53 @@ use iced::{
             operation::{self, Outcome, focusable},
         },
     },
-    keyboard,
+    keyboard::{self, key::Named},
 };
 
 pub(crate) fn modal_scope<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     Element::new(Input {
         content,
-        modal: true,
+        scope: Scope::Modal,
     })
 }
 
 pub(crate) fn form<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     Element::new(Input {
         content,
-        modal: false,
+        scope: Scope::Form,
     })
+}
+
+const FILE_TREE: &str = "workspace-file-tree";
+
+pub(crate) fn focus_after_preview<M: Send + 'static>(editor: String) -> iced::Task<M> {
+    let rows = operation::scope(FILE_TREE.into(), focusable::count());
+    iced::advanced::widget::operate(rows).then(move |count| {
+        if count.focused.is_some() {
+            iced::Task::none()
+        } else {
+            iced::widget::operation::focus(editor.clone())
+        }
+    })
+}
+
+pub(crate) fn tree<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+    Element::new(Input {
+        content: iced::widget::container(content).id(FILE_TREE).into(),
+        scope: Scope::Tree,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    Modal,
+    Form,
+    Tree,
 }
 
 struct Input<'a, Message> {
     content: Element<'a, Message>,
-    modal: bool,
+    scope: Scope,
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
@@ -78,28 +105,47 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
         viewport: &Rectangle,
     ) {
         if let Event::Keyboard(keyboard::Event::KeyPressed {
-            key: keyboard::Key::Named(keyboard::key::Named::Tab),
+            key: keyboard::Key::Named(key),
             modifiers,
             ..
         }) = event
-            && (*modifiers == keyboard::Modifiers::NONE || *modifiers == keyboard::Modifiers::SHIFT)
         {
-            let mut count = focusable::count();
-            self.operate(
-                tree,
-                layout,
-                renderer,
-                &mut operation::black_box(&mut count),
-            );
-            if let Outcome::Some(count) = count.finish()
-                && count.total > 0
-                && (self.modal || count.focused.is_some())
-            {
-                let target = if modifiers.shift() {
-                    (count.focused.unwrap_or(0) + count.total - 1) % count.total
-                } else {
-                    count.focused.map_or(0, |index| (index + 1) % count.total)
-                };
+            let target = match (self.scope, key) {
+                (
+                    Scope::Tree,
+                    Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight,
+                ) if modifiers.is_empty() => {
+                    let mut rows = TreeRows::default();
+                    self.operate(tree, layout, renderer, &mut rows);
+                    rows.target(*key)
+                }
+                (Scope::Form | Scope::Modal, Named::Tab)
+                    if modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT =>
+                {
+                    let mut count = focusable::count();
+                    self.operate(
+                        tree,
+                        layout,
+                        renderer,
+                        &mut operation::black_box(&mut count),
+                    );
+                    match count.finish() {
+                        Outcome::Some(count)
+                            if count.total > 0
+                                && (self.scope == Scope::Modal || count.focused.is_some()) =>
+                        {
+                            Some(if modifiers.shift() {
+                                (count.focused.unwrap_or(0) + count.total - 1) % count.total
+                            } else {
+                                count.focused.map_or(0, |index| (index + 1) % count.total)
+                            })
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            if let Some(target) = target {
                 let mut focus = FocusField {
                     target,
                     ..Default::default()
@@ -131,7 +177,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
             shell,
             viewport,
         );
-        if self.modal && !matches!(event, Event::Window(_)) {
+        if self.scope == Scope::Modal && !matches!(event, Event::Window(_)) {
             shell.capture_event();
         }
     }
@@ -186,6 +232,59 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
             viewport,
             translation,
         )
+    }
+}
+
+struct RowInfo {
+    depth: usize,
+    expanded: Option<bool>,
+    focused: bool,
+}
+
+#[derive(Default)]
+struct TreeRows {
+    depths: Vec<usize>,
+    focused: Option<(usize, Option<bool>)>,
+}
+
+impl Operation for TreeRows {
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        visit(self);
+    }
+
+    fn custom(
+        &mut self,
+        _: Option<&iced::widget::Id>,
+        _: Rectangle,
+        state: &mut dyn std::any::Any,
+    ) {
+        if let Some(row) = state.downcast_ref::<RowInfo>() {
+            if row.focused {
+                self.focused = Some((self.depths.len(), row.expanded));
+            }
+            self.depths.push(row.depth);
+        }
+    }
+}
+
+impl TreeRows {
+    fn target(&self, key: Named) -> Option<usize> {
+        let (index, expanded) = self.focused?;
+        let depth = self.depths[index];
+        match key {
+            Named::ArrowUp => Some(index.saturating_sub(1)),
+            Named::ArrowDown => Some((index + 1).min(self.depths.len() - 1)),
+            Named::ArrowLeft if expanded != Some(true) => self.depths[..index]
+                .iter()
+                .rposition(|parent| *parent < depth),
+            Named::ArrowRight if expanded == Some(true) => self
+                .depths
+                .get(index + 1)
+                .filter(|child| **child > depth)
+                .map(|_| index + 1),
+            // Let the focused folder handle expansion and collapse.
+            _ => None,
+        }
     }
 }
 

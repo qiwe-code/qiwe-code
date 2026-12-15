@@ -182,8 +182,24 @@ async fn file_open_and_tab_selection_focus_the_editor_without_a_click() {
     let mut cache = user_interface::Cache::default();
     let size = iced::Size::new(1080., 720.);
 
-    for (id, select) in [(second, false), (first, true)] {
-        let completion = if select {
+    let path = PathBuf::from("project").join("first.txt");
+    let row_id = Id::from(format!("project:{}", path.display()));
+    app.tree.insert(
+        "project".into(),
+        vec![crate::domain::workspace::FileEntry {
+            name: "first.txt".into(),
+            path,
+            directory: false,
+        }],
+    );
+    for (id, select, tree_focus) in [
+        (second, false, false),
+        (first, true, false),
+        (first, false, true),
+    ] {
+        let completion = if tree_focus {
+            app.focus_active_editor()
+        } else if select {
             let _ = app.finish_preview(first, Ok(Document::plain("first".into())));
             app.select_tab(first)
         } else {
@@ -191,13 +207,25 @@ async fn file_open_and_tab_selection_focus_the_editor_without_a_click() {
         };
         let editor_id = Id::from(format!("text-editor-{id}"));
         let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+        if tree_focus {
+            ui.operate(&renderer, &mut operation::focusable::focus(row_id.clone()));
+        }
         let mut stream = task::into_stream(completion).unwrap();
         while let Some(action) = stream.next().await {
             if let Action::Widget(mut operation) = action {
                 ui.operate(&renderer, operation.as_mut());
+                // Complete focus queries before polling the next task, as the window runtime does.
+                while let operation::Outcome::Chain(mut next) = operation.finish() {
+                    ui.operate(&renderer, next.as_mut());
+                    operation = next;
+                }
             }
         }
-        let mut focused = operation::focusable::is_focused(editor_id);
+        let mut focused = operation::focusable::is_focused(if tree_focus {
+            row_id.clone()
+        } else {
+            editor_id
+        });
         ui.operate(&renderer, &mut operation::black_box(&mut focused));
         assert!(matches!(focused.finish(), operation::Outcome::Some(true)));
         cache = ui.into_cache();

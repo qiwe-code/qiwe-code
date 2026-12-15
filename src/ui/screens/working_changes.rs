@@ -64,6 +64,10 @@ pub(super) fn view(app: &App, minimum_width: f32) -> Element<'_, Message> {
                 .count();
             let mut args = FluentArgs::new();
             args.set("count", count);
+            let action = Message::ToggleWorktreeFolder {
+                repository: Some(root.clone()),
+                path: String::new(),
+            };
             let heading = button(
                 row![
                     file_icons::chevron(expanded),
@@ -88,10 +92,15 @@ pub(super) fn view(app: &App, minimum_width: f32) -> Element<'_, Message> {
             )
             .padding([0, 4])
             .style(theme::tree_item(false))
-            .on_press(Message::ToggleWorktreeFolder {
-                repository: Some(root.clone()),
-                path: String::new(),
-            });
+            .on_press(action.clone());
+            let heading = crate::ui::focus::tree_row(
+                prefix.clone(),
+                heading,
+                action,
+                0,
+                Some(expanded),
+                None,
+            );
             let mut group =
                 column![container(heading).id(format!("changes-repository-{}", root.display()))];
             if expanded {
@@ -174,6 +183,7 @@ fn tree<'a>(app: &'a App, root: &Path, prefix: &str, minimum_width: f32) -> Elem
                 (
                     app.changes.commit.selected.contains(path),
                     Message::Commit(crate::app::commit::Event::Toggle(path.clone())),
+                    path.clone(),
                 )
             }),
             selected: app.preview().revision.is_none() && app.preview().path.as_ref() == Some(path),
@@ -199,5 +209,9 @@ fn tree<'a>(app: &'a App, root: &Path, prefix: &str, minimum_width: f32) -> Elem
         },
         minimum_width,
         usize::from(!prefix.is_empty()),
+        Some(changed_tree::Working {
+            prefix,
+            select: |paths| Message::Commit(crate::app::commit::Event::Folder(paths.into())),
+        }),
     )
 }

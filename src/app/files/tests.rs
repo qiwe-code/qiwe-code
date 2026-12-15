@@ -33,6 +33,52 @@ fn entry(path: &str, directory: bool) -> FileEntry {
     }
 }
 
+#[test]
+fn project_arrows_move_between_parent_children_and_visible_siblings() {
+    use iced::keyboard::key::Named;
+    use std::path::Path;
+    for preview in [false, true] {
+        let mut app = app();
+        app.workspace.preferences.preview_tab = preview;
+        directory(
+            &mut app,
+            "/project",
+            vec![entry("/project/src", true), entry("/project/end.rs", false)],
+        );
+        directory(
+            &mut app,
+            "/project/src",
+            vec![
+                entry("/project/src/a.rs", false),
+                entry("/project/src/b.rs", false),
+            ],
+        );
+        app.expanded.insert("/project/src".into());
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+        ui.click("end.rs").unwrap();
+        for key in [
+            Named::ArrowUp,
+            Named::ArrowLeft,
+            Named::ArrowRight,
+            Named::Enter,
+            Named::ArrowDown,
+            Named::Enter,
+            Named::ArrowLeft,
+            Named::ArrowLeft,
+        ] {
+            ui.tap_key(key);
+        }
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(), [
+            _, Message::OpenFile(first), Message::OpenFile(second), Message::ToggleFolder(parent)
+        ] if first == Path::new("/project/src/a.rs") && second == Path::new("/project/src/b.rs") && parent == Path::new("/project/src")),
+            "{messages:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn nestjs_file_menu_opens_the_generator_with_localized_flags_and_module() {
     use crate::infrastructure::language_server::routing::Installed;

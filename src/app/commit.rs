@@ -66,6 +66,7 @@ impl State {
 pub(crate) enum Event {
     Open,
     Toggle(PathBuf),
+    Folder(std::sync::Arc<[PathBuf]>),
     All,
     Expand(bool),
     Directories,
@@ -171,6 +172,31 @@ impl App {
                     } else {
                         form.selected.insert(path);
                     }
+                }
+            }
+            Event::Folder(paths) => {
+                form.popup = None;
+                let Some(first) = paths.first() else {
+                    return Task::none();
+                };
+                let target = owner(status, first);
+                if paths.iter().any(|path| {
+                    !status.files.get(path).is_some_and(|change| {
+                        !matches!(change.status, FileStatus::Ignored | FileStatus::Conflict)
+                    })
+                }) {
+                    form.notice = Some(Key::CommitChanged);
+                } else if (target != root.as_ref()
+                    && (!form.selected.is_empty() || form.amend.is_some()))
+                    || paths.iter().any(|path| owner(status, path) != target)
+                {
+                    form.notice = Some(Key::CommitOneRepo);
+                } else if paths.iter().all(|path| form.selected.contains(path)) {
+                    for path in paths.iter() {
+                        form.selected.remove(path);
+                    }
+                } else {
+                    form.selected.extend(paths.iter().cloned());
                 }
             }
             Event::All => {

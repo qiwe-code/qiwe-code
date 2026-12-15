@@ -13,7 +13,7 @@ use iced::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub(crate) struct Entry<Message> {
@@ -22,7 +22,7 @@ pub(crate) struct Entry<Message> {
     pub status: FileStatus,
     pub selected: bool,
     pub open: Message,
-    pub inclusion: Option<(bool, Message)>,
+    pub inclusion: Option<(bool, Message, PathBuf)>,
     pub flat: bool,
 }
 
@@ -41,9 +41,44 @@ impl<Message> Default for Node<Message> {
 }
 
 impl<Message> Node<Message> {
+    fn collect_selection(&self, paths: &mut Vec<PathBuf>, checked: &mut usize) {
+        for (included, _, path) in self
+            .files
+            .iter()
+            .filter_map(|entry| entry.inclusion.as_ref())
+        {
+            paths.push(path.clone());
+            *checked += usize::from(*included);
+        }
+        for child in self.folders.values() {
+            child.collect_selection(paths, checked);
+        }
+    }
+
     fn count(&self) -> usize {
         self.files.len() + self.folders.values().map(Self::count).sum::<usize>()
     }
+}
+
+pub(crate) struct Working<'a, Message> {
+    pub prefix: &'a str,
+    pub select: fn(Vec<PathBuf>) -> Message,
+}
+
+fn checkbox<'a, M: Clone + 'a>(checked: bool, partial: bool, toggle: M) -> Element<'a, M> {
+    let mut check = theme::checkbox(checked || partial)
+        .size(theme::COMMIT_CHECKBOX_SIZE)
+        .on_toggle(move |_| toggle.clone());
+    if partial {
+        check = check.icon(iced::widget::checkbox::Icon {
+            font: theme::font(),
+            code_point: '−',
+            size: None,
+            line_height: Default::default(),
+            shaping: text::Shaping::Basic,
+        });
+    }
+    check.into()
 }
 
 pub(crate) fn view<'a, Message: Clone + 'a>(
@@ -53,6 +88,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     on_toggle: impl Fn(String) -> Message,
     minimum_width: f32,
     depth: usize,
+    working: Option<Working<'_, Message>>,
 ) -> Element<'a, Message> {
     let mut root = Node::default();
     for entry in entries {
@@ -73,7 +109,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         depth,
         collapsed,
         i18n,
-        &on_toggle,
+        (&on_toggle, working.as_ref()),
         (Column::new(), minimum_width),
     );
     // Two-axis scrollbars overlay the content. Leave room for the horizontal track.
@@ -89,7 +125,7 @@ fn rows<'a, Message: Clone + 'a>(
     depth: usize,
     collapsed: &BTreeSet<String>,
     i18n: &I18n,
-    on_toggle: &impl Fn(String) -> Message,
+    (on_toggle, working): (&impl Fn(String) -> Message, Option<&Working<'_, Message>>),
     (mut result, mut width): (Column<'a, Message>, f32),
 ) -> (Column<'a, Message>, f32) {
     for (mut name, mut child) in node.folders {
@@ -107,39 +143,74 @@ fn rows<'a, Message: Clone + 'a>(
         let expanded = !collapsed.contains(&path);
         let mut args = FluentArgs::new();
         args.set("count", child.count());
+        let inclusion = working.and_then(|options| {
+            let mut paths = Vec::new();
+            let mut checked = 0;
+            child.collect_selection(&mut paths, &mut checked);
+            (!paths.is_empty()).then(|| {
+                (
+                    checked == paths.len(),
+                    checked > 0 && checked < paths.len(),
+                    (options.select)(paths),
+                )
+            })
+        });
         let count = i18n.format(Key::FileCount, &args);
         width = width.max(
             depth as f32 * theme::FILE_TREE_INDENT
                 + ellipsis::measured_width(&name, theme::FILE_TREE_TEXT_SIZE).ceil()
                 + ellipsis::measured_width(&count, 12.).ceil()
-                + 50.,
+                + 50.
+                + if inclusion.is_some() {
+                    theme::COMMIT_CHECKBOX_SIZE + 4.
+                } else {
+                    0.
+                },
         );
-        let label = row![
-            file_icons::chevron(expanded),
-            file_icons::folder(expanded, false),
-            text(name)
-                .size(theme::FILE_TREE_TEXT_SIZE)
-                .style(|theme| theme::project_label(theme, true, None))
-                .wrapping(text::Wrapping::None),
-            text(count)
-                .size(12)
-                .style(theme::FAINT.text())
-                .wrapping(text::Wrapping::None),
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center)
-        .height(theme::FILE_TREE_ROW_HEIGHT);
-        result = result.push(
-            button(label)
-                .on_press(on_toggle(path.clone()))
-                .padding(
-                    iced::Padding::new(0.)
-                        .right(6)
-                        .left(6. + depth as f32 * theme::FILE_TREE_INDENT),
-                )
-                .style(theme::project_item(false, false))
-                .width(Length::Fill),
-        );
+        let label = row![file_icons::chevron(expanded)]
+            .extend(
+                inclusion
+                    .as_ref()
+                    .map(|(all, partial, toggle)| checkbox(*all, *partial, toggle.clone())),
+            )
+            .extend([
+                file_icons::folder(expanded, false),
+                text(name)
+                    .size(theme::FILE_TREE_TEXT_SIZE)
+                    .style(|theme| theme::project_label(theme, true, None))
+                    .wrapping(text::Wrapping::None)
+                    .into(),
+                text(count)
+                    .size(12)
+                    .style(theme::FAINT.text())
+                    .wrapping(text::Wrapping::None)
+                    .into(),
+            ])
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .height(theme::FILE_TREE_ROW_HEIGHT);
+        let action = on_toggle(path.clone());
+        let folder = button(label)
+            .on_press(action.clone())
+            .padding(
+                iced::Padding::new(0.)
+                    .right(6)
+                    .left(6. + depth as f32 * theme::FILE_TREE_INDENT),
+            )
+            .style(theme::project_item(false, false))
+            .width(Length::Fill);
+        result = result.push(if let Some(options) = working {
+            super::focus::tree_row(
+                format!("folder:{}{path}", options.prefix),
+                folder,
+                action,
+                depth,
+                Some(expanded),
+                inclusion.map(|(_, _, toggle)| toggle),
+            )
+        } else {
+            folder.into()
+        });
         if expanded {
             (result, width) = rows(
                 child,
@@ -147,7 +218,7 @@ fn rows<'a, Message: Clone + 'a>(
                 depth + 1,
                 collapsed,
                 i18n,
-                on_toggle,
+                (on_toggle, working),
                 (result, width),
             );
         }
@@ -189,27 +260,34 @@ fn rows<'a, Message: Clone + 'a>(
                     46.
                 },
         );
-        let label = row![
-            space().width(10),
-            file_icons::file(Path::new(&entry.path)),
-            text(filename)
-                .size(theme::FILE_TREE_TEXT_SIZE)
-                .style(move |theme| theme::project_label(theme, false, Some(entry.status)))
-                .wrapping(text::Wrapping::None),
-        ]
-        .extend(rename.map(|hint| {
-            text(hint)
-                .size(theme::FILE_TREE_TEXT_SIZE)
-                .style(theme::MUTED.text())
-                .wrapping(text::Wrapping::None)
-                .into()
-        }))
-        .spacing(4)
-        .align_y(Alignment::Center)
-        .height(theme::FILE_TREE_ROW_HEIGHT);
+        let label = row![space().width(10)]
+            .extend(
+                entry
+                    .inclusion
+                    .as_ref()
+                    .map(|(checked, toggle, _)| checkbox(*checked, false, toggle.clone())),
+            )
+            .extend([
+                file_icons::file(Path::new(&entry.path)),
+                text(filename)
+                    .size(theme::FILE_TREE_TEXT_SIZE)
+                    .style(move |theme| theme::project_label(theme, false, Some(entry.status)))
+                    .wrapping(text::Wrapping::None)
+                    .into(),
+            ])
+            .extend(rename.map(|hint| {
+                text(hint)
+                    .size(theme::FILE_TREE_TEXT_SIZE)
+                    .style(theme::MUTED.text())
+                    .wrapping(text::Wrapping::None)
+                    .into()
+            }))
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .height(theme::FILE_TREE_ROW_HEIGHT);
         let file = tooltip::view(
             button(label)
-                .on_press(entry.open)
+                .on_press(entry.open.clone())
                 .padding(
                     iced::Padding::new(0.)
                         .right(6)
@@ -223,20 +301,18 @@ fn rows<'a, Message: Clone + 'a>(
             text(format!("{}\n{}", entry.path, i18n.text(key))).size(12),
             tooltip::Position::FollowCursor,
         );
-        result = if let Some((included, toggle)) = entry.inclusion {
-            result.push(
-                row![
-                    theme::checkbox(included)
-                        .size(theme::COMMIT_CHECKBOX_SIZE)
-                        .on_toggle(move |_| toggle.clone()),
-                    file
-                ]
-                .align_y(Alignment::Center)
-                .spacing(2),
+        result = result.push(if let Some(options) = working {
+            super::focus::tree_row(
+                format!("file:{}{}", options.prefix, entry.path),
+                file,
+                entry.open,
+                depth,
+                None,
+                entry.inclusion.map(|(_, toggle, _)| toggle),
             )
         } else {
-            result.push(file)
-        };
+            file.into()
+        });
     }
     (result, width)
 }

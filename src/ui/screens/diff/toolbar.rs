@@ -352,6 +352,7 @@ pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
                 |path| Message::Comparison(Event::Folder(path)),
                 350.,
                 0,
+                None,
             );
             column![
                 text(app.i18n.text(Key::DiffFiles)).size(13),

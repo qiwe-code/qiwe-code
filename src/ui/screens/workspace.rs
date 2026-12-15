@@ -1225,9 +1225,11 @@ fn file_panel_content(
     let browser = if file_panel == FilePanel::Project
         && let Some(root) = app.workspace.directory()
     {
-        context_menu::fallback(browser, |point| {
+        crate::ui::focus::tree(context_menu::fallback(browser, |point| {
             Message::Files(crate::app::files::Event::OpenMenu(root.clone(), point))
-        })
+        }))
+    } else if file_panel == FilePanel::Changes {
+        crate::ui::focus::tree(browser.into())
     } else if file_panel == FilePanel::Dependencies {
         crate::ui::focus::form(browser.into())
     } else {
@@ -1844,18 +1846,26 @@ fn file_tree<'a>(
                     .on_press(Message::Files(crate::app::files::Event::Preview(
                         entry.path.clone(),
                     )))
-                    .on_double_click(event)
+                    .on_double_click(event.clone())
                     .interaction(iced::mouse::Interaction::Pointer)
                     .into()
             } else {
                 button(item)
-                    .on_press(event)
+                    .on_press(event.clone())
                     .height(theme::FILE_TREE_ROW_HEIGHT)
                     .padding([0, 6])
                     .width(Length::Fill)
                     .style(theme::project_item(active, ignored))
                     .into()
             };
+            let item = crate::ui::focus::tree_row(
+                format!("project:{}", entry.path.display()),
+                item,
+                event,
+                depth,
+                directory.then_some(expanded),
+                None,
+            );
             body = body.push(context_menu::trigger(
                 tooltip::view(
                     container(item)

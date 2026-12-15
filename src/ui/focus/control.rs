@@ -23,8 +23,31 @@ pub(crate) fn control<'a, M: Clone + 'a>(
         id: id.into(),
         content: content.into(),
         action,
-        focus,
+        focus: Some(focus),
+        depth: 0,
+        expanded: None,
+        toggle: None,
         activate,
+    })
+}
+
+pub(crate) fn tree_row<'a, M: Clone + 'a>(
+    id: String,
+    content: impl Into<Element<'a, M>>,
+    action: M,
+    depth: usize,
+    expanded: Option<bool>,
+    toggle: Option<M>,
+) -> Element<'a, M> {
+    Element::new(Control {
+        id: id.into(),
+        content: content.into(),
+        action: Some(action),
+        focus: None,
+        depth,
+        expanded,
+        toggle,
+        activate: |message, _| message,
     })
 }
 
@@ -49,7 +72,10 @@ struct Control<'a, M, F> {
     id: Id,
     content: Element<'a, M>,
     action: Option<M>,
-    focus: fn(Id) -> M,
+    focus: Option<fn(Id) -> M>,
+    depth: usize,
+    expanded: Option<bool>,
+    toggle: Option<M>,
     activate: F,
 }
 
@@ -94,6 +120,17 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        if self.focus.is_none() {
+            operation.custom(
+                Some(&self.id),
+                layout.bounds(),
+                &mut super::RowInfo {
+                    depth: self.depth,
+                    expanded: self.expanded,
+                    focused: tree.state.downcast_ref::<Focus>().active,
+                },
+            );
+        }
         if self.action.is_some() || tree.state.downcast_ref::<Focus>().active {
             operation.focusable(
                 Some(&self.id),
@@ -128,22 +165,38 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
                     .intersection(viewport)
                     .is_some_and(|visible| cursor.is_over(visible))
             {
-                shell.publish((self.focus)(self.id.clone()));
+                if let Some(focus) = self.focus {
+                    shell.publish(focus(self.id.clone()));
+                } else {
+                    focused.focus();
+                    shell.request_redraw();
+                }
             } else if focused.active {
                 focused.unfocus();
                 shell.request_redraw();
             }
         }
         if focused.active
-            && matches!(event, iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space),
-                modifiers, ..
-            }) if *modifiers == keyboard::Modifiers::NONE)
-            && let Some(action) = &self.action
+            && let iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(key),
+                modifiers,
+                ..
+            }) = event
+            && modifiers.is_empty()
         {
-            shell.publish((self.activate)(action.clone(), bounds));
-            shell.capture_event();
-            return;
+            use keyboard::key::Named;
+            let action = match key {
+                Named::Space if self.focus.is_none() => &self.toggle,
+                Named::Space | Named::Enter => &self.action,
+                Named::ArrowLeft if self.expanded == Some(true) => &self.action,
+                Named::ArrowRight if self.expanded == Some(false) => &self.action,
+                _ => &None,
+            };
+            if let Some(action) = action {
+                shell.publish((self.activate)(action.clone(), bounds));
+                shell.capture_event();
+                return;
+            }
         }
         let mut messages = Vec::new();
         let mut child = Shell::new(&mut messages);
