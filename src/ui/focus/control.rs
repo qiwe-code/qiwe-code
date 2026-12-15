@@ -91,16 +91,16 @@ pub(crate) fn menu_trigger<'a, M: Clone + 'a>(
     })
 }
 
-pub(crate) fn adjustable<'a, M: Clone + 'a>(
+pub(crate) fn adjustable<'a, M: Clone + 'a, A: Into<Option<M>>>(
     id: impl Into<Id>,
     content: impl Into<Element<'a, M>>,
-    step: impl Fn(bool) -> M + 'a,
+    step: impl Fn(bool) -> A + 'a,
 ) -> Element<'a, M> {
     Element::new(Control {
         id: id.into(),
         content: content.into(),
         action: None,
-        role: Role::Adjust(Box::new(step)),
+        role: Role::Adjust(Box::new(move |forward| step(forward).into())),
         activate: |message, _| message,
     })
 }
@@ -109,7 +109,7 @@ enum Role<'a, M> {
     Control(fn(Id) -> M),
     Setting,
     Anchor(Box<dyn Fn(iced::Point) -> M + 'a>),
-    Adjust(Box<dyn Fn(bool) -> M + 'a>),
+    Adjust(Box<dyn Fn(bool) -> Option<M> + 'a>),
     Menu(Option<M>),
     Tree {
         depth: usize,
@@ -255,14 +255,20 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             && let iced::Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(key),
                 modifiers,
+                repeat,
                 ..
             }) = event
             && modifiers.is_empty()
+            && !(*repeat
+                && matches!(
+                    key,
+                    keyboard::key::Named::Enter | keyboard::key::Named::Space
+                ))
         {
             use keyboard::key::Named;
             let action = match (&self.role, key) {
                 (Role::Adjust(step), Named::ArrowRight | Named::ArrowLeft) => {
-                    Some(step(*key == Named::ArrowRight))
+                    step(*key == Named::ArrowRight)
                 }
                 (Role::Anchor(open), Named::Enter | Named::Space) => Some(open(iced::Point::new(
                     bounds.x,

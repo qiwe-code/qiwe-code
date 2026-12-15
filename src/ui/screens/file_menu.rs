@@ -1,5 +1,6 @@
 //! Show local file commands and their confirmation dialogs.
 
+use crate::ui::focus::KeyboardButton;
 use crate::ui::modal;
 use crate::ui::theme::iced;
 use crate::{
@@ -248,16 +249,20 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
         Some(Key::FileImportsUnavailable | Key::EditorRenamePending)
     ) {
         actions = actions.push(
-            theme::text_button(app.i18n.text(Key::FileMoveOnly))
-                .on_press_maybe((!busy).then(|| msg(operations::Event::ConfirmFileOnly))),
+            theme::text_button(app.i18n.text(Key::FileMoveOnly)).keyboard_action(
+                "file-only",
+                (!busy).then(|| msg(operations::Event::ConfirmFileOnly)),
+            ),
         );
     }
     content = content.push(
         actions
             .push(
                 container(
-                    theme::text_button(app.i18n.text(Key::Cancel))
-                        .on_press_maybe((!busy).then(|| msg(operations::Event::Cancel))),
+                    theme::text_button(app.i18n.text(Key::Cancel)).keyboard_action(
+                        "file-cancel",
+                        (!busy).then(|| msg(operations::Event::Cancel)),
+                    ),
                 )
                 .id("file-operation-cancel"),
             )
@@ -269,13 +274,16 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
                         } else {
                             theme::primary
                         })
-                        .on_press_maybe((!busy).then(|| {
-                            let action = msg(operations::Event::Confirm);
-                            match confirmation {
-                                Some(confirmation) => confirmation.accept(action),
-                                None => action,
-                            }
-                        })),
+                        .keyboard_action(
+                            "file-confirm",
+                            (!busy).then(|| {
+                                let action = msg(operations::Event::Confirm);
+                                match confirmation {
+                                    Some(confirmation) => confirmation.accept(action),
+                                    None => action,
+                                }
+                            }),
+                        ),
                 )
                 .id("file-operation-confirm"),
             ),

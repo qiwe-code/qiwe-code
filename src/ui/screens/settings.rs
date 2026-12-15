@@ -49,25 +49,9 @@ fn choice<'a, T: Clone + Eq + 'a>(
     width: u32,
     change: impl Fn(T) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
-    let choices = choices.into();
-    let Some(current) = selected
-        .as_ref()
-        .and_then(|value| choices.iter().position(|item| item == value))
-    else {
-        return theme::Select::Standard
-            .view(choices, selected, move |option| change(option.value))
-            .width(width)
-            .into();
-    };
-    let prev = choices[current.saturating_sub(1)].value.clone();
-    let next = choices[(current + 1).min(choices.len() - 1)].value.clone();
-    focus::adjustable(
-        id,
-        theme::Select::Standard
-            .view(choices, selected, move |option| change(option.value))
-            .width(width),
-        move |forward| change(if forward { next.clone() } else { prev.clone() }),
-    )
+    focus::select(id, choices.into(), selected, width.into(), move |option| {
+        change(option.value)
+    })
 }
 
 fn size_slider<'a>(
@@ -720,7 +704,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             app.windows.settings,
         ),
     };
-    let base = if deployment.is_none() && app.shortcuts.recording.is_none() {
+    let base = if deployment.is_some() || app.shortcuts.recording.is_none() {
         crate::ui::focus::settings(base)
     } else {
         base

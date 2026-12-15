@@ -1,5 +1,6 @@
 //! Render editable source buffers and unsaved-change decisions.
 
+use crate::ui::focus::KeyboardButton;
 use crate::ui::theme::iced;
 mod actions;
 mod color;
@@ -718,12 +719,12 @@ fn background_overlays<'a>(app: &'a App, base: Element<'a, Message>) -> Element<
             confirmation.accept(Message::Editor(event))
         };
         theme::text_button(app.i18n.text(key))
-            .on_press_maybe(enabled.then_some(message))
             .style(match key {
                 Key::EditorDiscard => theme::danger,
                 Key::EditorSaveAll => theme::primary,
                 _ => theme::secondary,
             })
+            .keyboard_action(format!("unsaved-{key:?}"), enabled.then_some(message))
     };
     files = files.push(
         modal::actions()

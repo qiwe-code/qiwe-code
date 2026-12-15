@@ -1,6 +1,7 @@
 //! Present compact server lists, aligned forms, and focused settings dialogs.
 
-use super::{error_key, tree};
+use super::{action, error_key, tree};
+use crate::ui::focus::KeyboardButton;
 use crate::ui::theme::iced;
 use crate::{
     domain::{
@@ -15,7 +16,6 @@ use crate::{
         icons::{Icon, sized_icon},
         modal,
         presentation::{IconButton, divider, vertical_divider},
-        service_controls::action,
         theme,
     },
 };
@@ -41,9 +41,10 @@ impl<T> std::fmt::Display for Choice<T> {
 }
 
 fn select<'a, T: Clone + PartialEq + 'a>(
+    id: &'static str,
     options: Vec<(T, String)>,
     selected: Option<&T>,
-    on_select: impl Fn(T) -> Event + 'a,
+    on_select: impl Fn(T) -> Event + Clone + 'a,
 ) -> Element<'a, Event> {
     let options: Vec<_> = options
         .into_iter()
@@ -53,10 +54,9 @@ fn select<'a, T: Clone + PartialEq + 'a>(
         .iter()
         .find(|option| Some(&option.value) == selected)
         .cloned();
-    theme::Select::Standard
-        .view(options, selected, move |choice| on_select(choice.value))
-        .width(Length::Fill)
-        .into()
+    crate::ui::focus::select(id, options, selected, Length::Fill, move |choice| {
+        on_select(choice.value)
+    })
 }
 
 fn test_controls<'a>(
@@ -108,7 +108,7 @@ fn test_controls<'a>(
     let mut buttons = row![
         container(
             theme::text_button(i18n.text(Key::DeploymentTest))
-                .on_press_maybe((!state.busy).then_some(event))
+                .keyboard_action("deployment-test", (!state.busy).then_some(event))
         )
         .id("deployment-test-button"),
     ]
@@ -172,12 +172,18 @@ fn list_row<'a>(
     if default {
         line = line.push(sized_icon(Icon::Check, theme::BLUE, 14.));
     }
-    button(line)
-        .on_press_maybe(event)
+    let line = button(line)
         .padding([7, 8])
         .width(Length::Fill)
-        .style(theme::tree_item(selected))
-        .into()
+        .style(theme::tree_item(selected));
+    let Some(event) = event else {
+        return line.into();
+    };
+    let id = match &event {
+        Event::EditProfile(id) | Event::EditConnection(id) => format!("deployment-item-{id}"),
+        _ => format!("deployment-item-{project:?}-{name}"),
+    };
+    crate::ui::focus::tree_row(id, line.on_press(event.clone()), event, 0, None, None)
 }
 
 fn editor<'a>(
@@ -186,16 +192,21 @@ fn editor<'a>(
     detail: Element<'a, Event>,
 ) -> Element<'a, Event> {
     let list = container(column![
-        container(tools).width(Length::Fill).padding([6, 10]),
+        container(crate::ui::focus::panel(tools))
+            .width(Length::Fill)
+            .padding([6, 10]),
         divider(),
-        scrollable(list.spacing(4).padding(10))
-            .style(theme::scroll)
-            .height(Length::Fill)
+        scrollable(crate::ui::focus::file_list(
+            list.spacing(4).padding(10).into(),
+            false
+        ))
+        .style(theme::scroll)
+        .height(Length::Fill)
     ])
     .width(theme::SETTINGS_SIDEBAR_WIDTH)
     .height(Length::Fill)
     .style(theme::sidebar);
-    row![list, vertical_divider(), crate::ui::focus::form(detail)]
+    row![list, vertical_divider(), crate::ui::focus::panel(detail)]
         .height(Length::Fill)
         .width(Length::Fill)
         .into()
@@ -276,7 +287,7 @@ fn footer<'a>(
                     Key::DeploymentSave
                 }))
                 .style(theme::primary)
-                .on_press_maybe((dirty && !saving).then_some(save)),
+                .keyboard_action("deployment-save", (dirty && !saving).then_some(save)),
             )
             .id("deployment-editor-save"),
         );
@@ -300,8 +311,8 @@ fn empty_editor<'a>(
     if let Some((key, event)) = create {
         content = content.push(
             theme::text_button(i18n.text(key))
-                .on_press(event)
-                .style(theme::primary),
+                .style(theme::primary)
+                .keyboard_action("deployment-create", event),
         );
     }
     container(content)
@@ -317,7 +328,15 @@ fn field_tool<'a>(
     key: Key,
     event: Option<Event>,
 ) -> Element<'a, Event> {
-    IconButton::Inline(FIELD_TOOL_SIZE).view(i18n, icon, key, event)
+    let id = match &event {
+        Some(Event::PickLocalMapping(index)) => format!("local-mapping-{index}"),
+        Some(Event::BrowseMapping(index)) => format!("remote-mapping-{index}"),
+        Some(Event::RemoveMapping(index)) => format!("remove-mapping-{index}"),
+        Some(Event::RemoveExclusion(index)) => format!("remove-exclusion-{index}"),
+        Some(Event::EditKey(id) | Event::DeleteKey(id)) => format!("deployment-{key:?}-{id}"),
+        _ => format!("deployment-{key:?}"),
+    };
+    IconButton::Inline(FIELD_TOOL_SIZE).keyboard_view(id, i18n, icon, key, event)
 }
 
 pub(crate) fn connections_view<'a>(
@@ -328,26 +347,30 @@ pub(crate) fn connections_view<'a>(
     let enabled = !state.saving && !state.busy;
     let selected = state.connection.as_ref();
     let tools = row![
-        IconButton::Tool.view(
+        IconButton::Tool.keyboard_view(
+            "deployment-new-connection",
             i18n,
             Icon::Plus,
             Key::DeploymentNewConnection,
             enabled.then_some(Event::BeginName(NameAction::NewConnection))
         ),
-        IconButton::Tool.view(
+        IconButton::Tool.keyboard_view(
+            "deployment-delete-connection",
             i18n,
             Icon::Minus,
             Key::DeploymentDelete,
             (enabled && selected.is_some()).then_some(Event::DeleteConnection)
         ),
-        IconButton::Tool.view(
+        IconButton::Tool.keyboard_view(
+            "deployment-duplicate-connection",
             i18n,
             Icon::Duplicate,
             Key::DeploymentDuplicate,
             (enabled && selected.is_some())
                 .then_some(Event::BeginName(NameAction::DuplicateConnection))
         ),
-        IconButton::Tool.view(
+        IconButton::Tool.keyboard_view(
+            "deployment-rename-connection",
             i18n,
             Icon::Rename,
             Key::DeploymentRename,
@@ -426,7 +449,12 @@ pub(super) fn connection_form<'a>(
         form_row(
             i18n,
             Key::DeploymentProtocol,
-            select(protocols(i18n), Some(&connection.protocol), Event::Protocol)
+            select(
+                "deployment-protocol",
+                protocols(i18n),
+                Some(&connection.protocol),
+                Event::Protocol
+            )
         ),
         form_row(
             i18n,
@@ -468,7 +496,7 @@ pub(super) fn connection_form<'a>(
         form = form.push(form_row(
             i18n,
             Key::DeploymentAuthentication,
-            select(modes, Some(&mode), |mode| {
+            select("deployment-auth", modes, Some(&mode), |mode| {
                 Event::Authentication(match mode {
                     1 => Authentication::Key(String::new()),
                     2 => Authentication::SshConfig,
@@ -483,6 +511,7 @@ pub(super) fn connection_form<'a>(
                 Key::DeploymentSshIdentity,
                 row![
                     select(
+                        "deployment-ssh-key",
                         settings
                             .keys
                             .iter()
@@ -538,19 +567,21 @@ pub(super) fn connection_form<'a>(
             );
     }
     if connection.protocol == Protocol::Sftp {
-        form = form.push(
-            row![
-                space().width(LABEL_WIDTH),
-                theme::checkbox(connection.uses_ssh_config())
-                    .label(i18n.text(Key::DeploymentUseSshConfig))
-                    .text_size(13)
-                    .on_toggle_maybe(
-                        (connection.authentication != Authentication::SshConfig)
-                            .then_some(Event::ParseSshConfig)
-                    )
-            ]
-            .spacing(12),
-        );
+        let checked = connection.uses_ssh_config();
+        let checkbox = theme::checkbox(checked)
+            .label(i18n.text(Key::DeploymentUseSshConfig))
+            .text_size(13);
+        let checkbox: Element<'_, Event> = if connection.authentication == Authentication::SshConfig
+        {
+            checkbox.into()
+        } else {
+            crate::ui::focus::setting(
+                "parse-ssh",
+                checkbox.on_toggle(Event::ParseSshConfig),
+                Event::ParseSshConfig(!checked),
+            )
+        };
+        form = form.push(row![space().width(LABEL_WIDTH), checkbox].spacing(12));
     }
     if state.operation_label.is_none()
         && let Some(error) = &state.error
@@ -599,25 +630,29 @@ pub(crate) fn profiles_view<'a>(
     let destination = state.profile_destination.or(owner).or(active_space);
     let saved = owner.map_or(&[][..], |index| spaces[index].deployments.as_slice());
     let tools = row![
-        IconButton::Tool.view(
+        IconButton::Tool.keyboard_view(
+            "deployment-new-profile",
             i18n,
             Icon::Plus,
             Key::DeploymentNewProfile,
             has_projects.then_some(Event::BeginName(NameAction::NewProfile))
         ),
-        IconButton::Tool.view(
+        IconButton::Tool.keyboard_view(
+            "deployment-delete-profile",
             i18n,
             Icon::Minus,
             Key::DeploymentDelete,
             (selected.is_some() && !state.busy).then_some(Event::DeleteProfile)
         ),
-        IconButton::Tool.view(
+        IconButton::Tool.keyboard_view(
+            "deployment-duplicate-profile",
             i18n,
             Icon::Duplicate,
             Key::DeploymentDuplicate,
             selected.map(|_| Event::BeginName(NameAction::DuplicateProfile))
         ),
-        IconButton::Tool.view(
+        IconButton::Tool.keyboard_view(
+            "deployment-rename-profile",
             i18n,
             Icon::Rename,
             Key::DeploymentRename,
@@ -736,8 +771,8 @@ pub(super) fn profile_tabs<'a>(active: ProfileTab, i18n: &I18n) -> Element<'a, E
             .width(Length::Shrink),
         )
         .padding(0)
-        .on_press(Event::ProfileTab(tab))
-        .style(theme::action(false));
+        .style(theme::action(false))
+        .keyboard_action(format!("profile-tab-{name}"), Event::ProfileTab(tab));
         tabs = tabs.push(container(tab).id(format!("deployment-profile-tab-{name}")));
     }
     column![
@@ -785,7 +820,10 @@ fn profile_form<'a>(
                 root_controls = root_controls.push(
                     container(
                         theme::text_button(i18n.text(Key::DeploymentAutodetectRoot))
-                            .on_press_maybe((!state.busy).then_some(Event::AutodetectRoot)),
+                            .keyboard_action(
+                                "deployment-detect",
+                                (!state.busy).then_some(Event::AutodetectRoot),
+                            ),
                     )
                     .id("deployment-autodetect-root"),
                 );
@@ -821,15 +859,19 @@ fn profile_form<'a>(
                 .push(form_row(
                     i18n,
                     Key::DeploymentProject,
-                    select(projects, selected.as_ref(), |(index, path)| {
-                        Event::ProfileProject(index, path)
-                    }),
+                    select(
+                        "deployment-project",
+                        projects,
+                        selected.as_ref(),
+                        |(index, path)| Event::ProfileProject(index, path),
+                    ),
                 ))
                 .push(form_row(
                     i18n,
                     Key::DeploymentConnection,
                     row![
                         select(
+                            "deployment-connection",
                             settings
                                 .connections
                                 .iter()
@@ -852,7 +894,11 @@ fn profile_form<'a>(
                 .push(form_row(
                     i18n,
                     Key::DeploymentDefault,
-                    theme::switch(profile.default).on_toggle(Event::DefaultProfile),
+                    crate::ui::focus::setting(
+                        "profile-default",
+                        theme::switch(profile.default).on_toggle(Event::DefaultProfile),
+                        Event::DefaultProfile(!profile.default),
+                    ),
                 ))
                 .push(test_controls(
                     state,
@@ -1021,7 +1067,8 @@ pub(super) fn keys_view<'a>(
     list.push(action(i18n, Key::DeploymentAddIdentity, Event::NewKey))
         .push(
             modal::actions().push(
-                theme::text_button(i18n.text(Key::DeploymentClose)).on_press(Event::CloseDialog),
+                theme::text_button(i18n.text(Key::DeploymentClose))
+                    .keyboard_action("deployment-keys-close", Event::CloseDialog),
             ),
         )
         .into()
@@ -1041,11 +1088,14 @@ pub(crate) fn settings_dialog<'a>(
             accept = confirmation.accept(accept);
         }
         let actions = modal::actions()
-            .push(theme::text_button(i18n.text(Key::DeploymentCancel)).on_press(Event::CloseDialog))
+            .push(
+                theme::text_button(i18n.text(Key::DeploymentCancel))
+                    .keyboard_action("deployment-unsaved-cancel", Event::CloseDialog),
+            )
             .push(
                 theme::text_button(i18n.text(Key::DeploymentDiscard))
                     .style(theme::danger)
-                    .on_press(accept),
+                    .keyboard_action("deployment-discard", accept),
             );
         (
             Key::DeploymentUnsaved,
@@ -1061,9 +1111,15 @@ pub(crate) fn settings_dialog<'a>(
                 .size(12)
                 .style(theme::MUTED.text()),
             container(
-                scrollable(container(tree(state, state.browsing_root(), 0)).padding(6))
-                    .style(theme::scroll)
-                    .height(Length::Fill)
+                scrollable(
+                    container(crate::ui::focus::file_list(
+                        tree(state, state.browsing_root(), 0),
+                        false
+                    ))
+                    .padding(6)
+                )
+                .style(theme::scroll)
+                .height(Length::Fill)
             )
             .id("deployment-folder-tree")
             .height(290)
@@ -1085,16 +1141,21 @@ pub(crate) fn settings_dialog<'a>(
             modal::actions()
                 .push(
                     theme::text_button(i18n.text(Key::DeploymentCancel))
-                        .on_press(Event::StopBrowsing),
+                        .keyboard_action("deployment-stop-browsing", Event::StopBrowsing),
                 )
                 .push(
-                    theme::text_button(i18n.text(Key::DeploymentUseRoot))
-                        .on_press(Event::UseRoot(state.browsing_root().to_owned())),
+                    theme::text_button(i18n.text(Key::DeploymentUseRoot)).keyboard_action(
+                        "deployment-root",
+                        Event::UseRoot(state.browsing_root().to_owned()),
+                    ),
                 )
                 .push(
                     theme::text_button(i18n.text(Key::DeploymentUseFolder))
                         .style(theme::primary)
-                        .on_press_maybe(selected.map(|entry| Event::UseRoot(entry.path.clone()))),
+                        .keyboard_action(
+                            "deployment-use-selected",
+                            selected.map(|entry| Event::UseRoot(entry.path.clone())),
+                        ),
                 ),
         );
         (Key::DeploymentBrowse, browser.into())
@@ -1111,6 +1172,7 @@ pub(crate) fn settings_dialog<'a>(
                 i18n,
                 Key::DeploymentProtocol,
                 select(
+                    "deployment-new-protocol",
                     protocols(i18n),
                     Some(&state.new_protocol),
                     Event::NewProtocol,
@@ -1128,12 +1190,13 @@ pub(crate) fn settings_dialog<'a>(
             modal::actions()
                 .push(
                     theme::text_button(i18n.text(Key::DeploymentCancel))
-                        .on_press(Event::CloseDialog),
+                        .keyboard_action("deployment-name-cancel", Event::CloseDialog),
                 )
                 .push(
                     theme::text_button(i18n.text(Key::DeploymentContinue))
                         .style(theme::primary)
-                        .on_press_maybe(
+                        .keyboard_action(
+                            "deployment-name-continue",
                             (!state.name_value.trim().is_empty() && safe_text(&state.name_value))
                                 .then_some(Event::ConfirmName),
                         ),
@@ -1190,12 +1253,12 @@ pub(crate) fn settings_dialog<'a>(
             modal::actions()
                 .push(
                     theme::text_button(i18n.text(Key::DeploymentCancel))
-                        .on_press(Event::CloseDialog),
+                        .keyboard_action("deployment-key-cancel", Event::CloseDialog),
                 )
                 .push(
                     theme::text_button(i18n.text(Key::DeploymentSave))
                         .style(theme::primary)
-                        .on_press(Event::AddKey),
+                        .keyboard_action("deployment-key-save", Event::AddKey),
                 ),
         );
         (
@@ -1224,6 +1287,7 @@ pub(super) fn profile_selector<'a>(
     project: Option<&Path>,
 ) -> Element<'a, Event> {
     select(
+        "deployment-server",
         profiles
             .iter()
             .filter(|p| Some(p.project.as_path()) == project)

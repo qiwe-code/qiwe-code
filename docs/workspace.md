@@ -952,6 +952,11 @@ section list and Enter to open a section. Use Left and Right to adjust language,
 terminal profile, font, and line spacing. Space toggles a focused switch. Enter starts recording a
 focused shortcut.
 
+Use Tab and Shift+Tab in sign-in, file, unsaved changes, Git and package review dialogs. Press Space
+to toggle the option to remember a decision. Cancel discards this temporary choice. Press Enter or
+Space on a focused button to activate it. Disabled buttons do not receive focus. Use Left and Right
+to choose a Git remote. Use Tab to reach the confirmation button.
+
 Escape dismisses dialogs and context menus, including forms with focused text fields. Escape closes
 the focused settings or deployment window. If a nested dialog is open, Escape dismisses that dialog
 first. While recording a shortcut, Escape cancels recording.

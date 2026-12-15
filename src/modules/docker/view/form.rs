@@ -1,6 +1,7 @@
 //! Keep Docker operation fields together and their submit controls within reach.
 
 use super::{GUTTER, caption, error_key};
+use crate::ui::focus::KeyboardButton;
 use crate::ui::modal;
 use crate::ui::theme::iced;
 use crate::{
@@ -87,7 +88,7 @@ pub(super) fn contents<'a, M: Clone + 'a>(
         if matches!(action, Action::Up | Action::Build) {
             fields = fields.push(
                 theme::compact_button(i18n.text(Key::DeploymentChooseFile))
-                    .on_press(map(Event::Browse)),
+                    .keyboard_action("docker-browse", map(Event::Browse)),
             );
         }
         let extra = match (action, state.kind) {
@@ -160,27 +161,30 @@ pub(super) fn contents<'a, M: Clone + 'a>(
             modal::actions()
                 .push(
                     theme::text_button(i18n.text(Key::Cancel))
-                        .on_press_maybe(ready.then(|| map(Event::Dismiss))),
+                        .keyboard_action("docker-cancel", ready.then(|| map(Event::Dismiss))),
                 )
                 .push(
                     container(
                         theme::text_button(i18n.text(state.busy.unwrap_or(action.key())))
-                            .on_press_maybe((valid && ready).then(|| {
-                                let action = map(if action == Action::Terminal {
-                                    Event::Shell(state.request)
-                                } else {
-                                    Event::Submit
-                                });
-                                match confirmation {
-                                    Some(confirmation) => confirmation.accept(action),
-                                    None => action,
-                                }
-                            }))
                             .style(if action == Action::Remove {
                                 theme::danger
                             } else {
                                 theme::primary
-                            }),
+                            })
+                            .keyboard_action(
+                                format!("docker-submit-{action:?}"),
+                                (valid && ready).then(|| {
+                                    let action = map(if action == Action::Terminal {
+                                        Event::Shell(state.request)
+                                    } else {
+                                        Event::Submit
+                                    });
+                                    match confirmation {
+                                        Some(confirmation) => confirmation.accept(action),
+                                        None => action,
+                                    }
+                                }),
+                            ),
                     )
                     .id("docker-submit"),
                 ),

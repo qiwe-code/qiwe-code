@@ -1,6 +1,7 @@
 //! Show one package and keep its version, dependencies, and management actions together.
 
 use super::{category, symbol};
+use crate::ui::focus::KeyboardButton;
 use crate::{
     app::{App, Message, modules::external, store::Event},
     domain::store::{Kind, Package},
@@ -102,14 +103,16 @@ pub(super) fn view<'a>(app: &'a App, item: &'a Package) -> Element<'a, Message> 
             )
             .padding([6, 9])
             .style(theme::secondary)
-            .on_press_maybe(
+            .keyboard_action(
+                format!("store-install-{}", item.id),
                 (ready && item.compatible())
                     .then(|| Message::Store(Event::Install(item.id.clone()))),
             ),
         );
     }
     actions = actions.push(
-        container(IconButton::Tool.view(
+        container(IconButton::Tool.keyboard_view(
+            format!("store-expand-{}", item.id),
             &app.i18n,
             if expanded { Icon::Up } else { Icon::Down },
             if expanded {
@@ -206,12 +209,17 @@ fn details<'a>(
                 row![
                     theme::compact_button(t(Key::StoreRemove))
                         .style(theme::danger)
-                        .on_press_maybe(ready.then(|| {
-                            confirmation
-                                .accept(Message::Store(Event::ConfirmRemove(item.id.clone())))
-                        })),
-                    theme::compact_button(t(Key::Cancel))
-                        .on_press(Message::Store(Event::Details(item.id.clone())))
+                        .keyboard_action(
+                            format!("store-confirm-remove-{}", item.id),
+                            ready.then(|| {
+                                confirmation
+                                    .accept(Message::Store(Event::ConfirmRemove(item.id.clone())))
+                            })
+                        ),
+                    theme::compact_button(t(Key::Cancel)).keyboard_action(
+                        format!("store-cancel-{}", item.id),
+                        Message::Store(Event::Details(item.id.clone()))
+                    )
                 ]
                 .spacing(8),
             );
@@ -227,7 +235,7 @@ fn details<'a>(
             } else {
                 Key::StoreEnable
             }))
-            .on_press_maybe(ready.then_some(toggle))
+            .keyboard_action(format!("store-toggle-{}", item.id), ready.then_some(toggle))
         ]
         .spacing(8);
         if enabled
@@ -240,17 +248,21 @@ fn details<'a>(
                 } else {
                     Key::StoreDisableProject
                 }))
-                .on_press_maybe(ready.then(|| {
-                    Message::Store(Event::Change(
-                        item.id.clone(),
-                        Change::Project(project.clone(), project_disabled),
-                    ))
-                })),
+                .keyboard_action(
+                    format!("store-project-{}", item.id),
+                    ready.then(|| {
+                        Message::Store(Event::Change(
+                            item.id.clone(),
+                            Change::Project(project.clone(), project_disabled),
+                        ))
+                    }),
+                ),
             );
         }
         body = body.push(
             actions
-                .push(theme::compact_button(t(Key::StoreRemove)).on_press_maybe(
+                .push(theme::compact_button(t(Key::StoreRemove)).keyboard_action(
+                    format!("store-request-remove-{}", item.id),
                     ready.then(|| Message::Store(Event::AskRemove(item.id.clone()))),
                 ))
                 .wrap(),

@@ -1,4 +1,5 @@
 use super::{Event as Message, View};
+use crate::ui::focus::KeyboardButton;
 use crate::ui::theme::iced;
 use crate::{
     domain::repository::{ReferenceKind, project::BranchKey},
@@ -281,11 +282,13 @@ fn form<'a>(app: View<'a>, dialog: &'a Dialog) -> (Column<'a, Message>, bool) {
                     theme::text_button(app.i18n.text(reset_key(mode)))
                         .width(Length::Fill)
                         .style(theme::action(input.reset == mode))
-                        .on_press(update(input, |input| {
-                            input.reset = mode;
-                            input.name.clear();
-                        }))
-                        .into()
+                        .keyboard_action(
+                            format!("reset-{mode:?}"),
+                            update(input, |input| {
+                                input.reset = mode;
+                                input.name.clear();
+                            }),
+                        )
                 }),
         ));
         if input.reset == Reset::Hard {
@@ -313,11 +316,13 @@ fn form<'a>(app: View<'a>, dialog: &'a Dialog) -> (Column<'a, Message>, bool) {
         }
     }
     if action == Action::Create {
-        fields = fields.push(
+        fields = fields.push(crate::ui::focus::setting(
+            "history-checkout",
             theme::switch(input.checkout)
                 .label(app.i18n.text(Key::GitSwitchAfterCreate))
                 .on_toggle(move |checkout| update(input, |input| input.checkout = checkout)),
-        );
+            update(input, |v| v.checkout = !input.checkout),
+        ));
     }
     if matches!(action, Action::Tag | Action::Message) {
         let label = app.i18n.text(if action == Action::Tag {
@@ -341,19 +346,19 @@ fn form<'a>(app: View<'a>, dialog: &'a Dialog) -> (Column<'a, Message>, bool) {
             .unwrap_or_default();
         fields = fields
             .push(text(app.i18n.text(Key::GitRemote)).size(13))
-            .push(
-                theme::Select::Standard
-                    .view(remotes, Some(input.name.clone()), move |name| {
-                        update(input, |input| input.name = name)
-                    })
-                    .width(Length::Fill),
-            );
+            .push(crate::ui::focus::select(
+                "history-remote",
+                remotes,
+                Some(input.name.clone()),
+                Length::Fill,
+                move |name| update(input, |input| input.name = name),
+            ));
         enabled &= !input.name.is_empty();
     }
     if action == Action::Patch {
         fields = fields.push(
             theme::text_button(app.i18n.text(Key::GitHistoryDestination))
-                .on_press(event(Event::Browse)),
+                .keyboard_action("history-destination", event(Event::Browse)),
         );
         if let Some(path) = &input.path {
             fields = fields.push(text(path.display().to_string()).size(13));
@@ -367,7 +372,10 @@ fn form<'a>(app: View<'a>, dialog: &'a Dialog) -> (Column<'a, Message>, bool) {
             fields = fields.push(
                 theme::text_button(id)
                     .style(theme::action(input.parent == Some(parent)))
-                    .on_press(update(input, |input| input.parent = Some(parent))),
+                    .keyboard_action(
+                        format!("history-parent-{parent}"),
+                        update(input, |input| input.parent = Some(parent)),
+                    ),
             );
         }
         enabled &= input.parent.is_some();
@@ -445,7 +453,8 @@ pub(super) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
         body = body.push(text(dialog.context.branch.trim_start_matches("refs/heads/")).size(13));
     }
     let mut footer = modal::actions().push(
-        theme::text_button(app.i18n.text(Key::Cancel)).on_press_maybe((!pending).then(close)),
+        theme::text_button(app.i18n.text(Key::Cancel))
+            .keyboard_action("history-cancel", (!pending).then(close)),
     );
     if let Some(output) = &dialog.output {
         body = body
@@ -463,7 +472,8 @@ pub(super) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
         {
             for action in [Action::Continue, Action::Abort] {
                 footer = footer.push(
-                    theme::text_button(app.i18n.text(key(action))).on_press_maybe(
+                    theme::text_button(app.i18n.text(key(action))).keyboard_action(
+                        format!("history-choose-{action:?}"),
                         (!pending).then_some(event(Event::Choose(dialog.target.clone(), action))),
                     ),
                 );
@@ -487,13 +497,16 @@ pub(super) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                         theme::primary
                     },
                 )
-                .on_press_maybe((enabled && !pending).then(|| {
-                    let submit = event(Event::Submit);
-                    match confirmation {
-                        Some(confirmation) => confirmation.accept(submit),
-                        None => submit,
-                    }
-                })),
+                .keyboard_action(
+                    format!("history-submit-{:?}", dialog.action),
+                    (enabled && !pending).then(|| {
+                        let submit = event(Event::Submit);
+                        match confirmation {
+                            Some(confirmation) => confirmation.accept(submit),
+                            None => submit,
+                        }
+                    }),
+                ),
         );
     }
     if pending {

@@ -5952,6 +5952,22 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-dialogs-and-servers",
+        "category": "added",
+        "text": {
+          "en": "Use the keyboard in sign-in, Git, file and package dialogs. Press F6 to navigate server settings and remote files.",
+          "ru": "Управляйте с клавиатуры диалогами входа, Git, файлов и пакетов. Нажимайте F6 для перехода между настройками серверов и удалёнными файлами.",
+          "es": "Usa el teclado en los diálogos de inicio de sesión, Git, archivos y paquetes. Pulsa F6 para recorrer los ajustes del servidor y los archivos remotos."
+        },
+        "sources": [
+          "src/ui/modal/mod.rs",
+          "src/ui/screens/auth.rs",
+          "src/modules/git/view/actions.rs",
+          "src/modules/deployment/view/mod.rs",
+          "src/ui/store/mod.rs"
+        ]
+      },
+      {
         "id": "keyboard-tab-controls",
         "category": "added",
         "text": {

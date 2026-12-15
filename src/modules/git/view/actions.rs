@@ -1,5 +1,6 @@
 use super::{Event as Message, View};
 use crate::modules::git::actions::{self as git_actions, Action, Message as GitMessage};
+use crate::ui::focus::KeyboardButton;
 use crate::ui::modal;
 use crate::ui::theme::iced;
 use crate::ui::tooltip;
@@ -140,11 +141,13 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
         );
     }
     if dialog.action == Action::Create {
-        content = content.push(
+        content = content.push(crate::ui::focus::setting(
+            "branch-checkout",
             theme::switch(dialog.checkout)
                 .label(app.i18n.text(Key::GitSwitchAfterCreate))
                 .on_toggle(|value| Message::Git(GitMessage::Checkout(value))),
-        );
+            Message::Git(GitMessage::Checkout(!dialog.checkout)),
+        ));
     }
     if dialog.action == Action::Push {
         let remotes = app
@@ -155,13 +158,13 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
             .unwrap_or_default();
         content = content
             .push(text(app.i18n.text(Key::GitRemote)).size(13))
-            .push(
-                theme::Select::Standard
-                    .view(remotes, Some(dialog.remote.clone()), |remote| {
-                        Message::Git(GitMessage::Remote(remote))
-                    })
-                    .width(Length::Fill),
-            );
+            .push(crate::ui::focus::select(
+                "branch-remote",
+                remotes,
+                Some(dialog.remote.clone()),
+                Length::Fill,
+                |remote| Message::Git(GitMessage::Remote(remote)),
+            ));
     }
     if let Some(error) = dialog.error {
         content = content.push(
@@ -183,7 +186,8 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
     content = content.push(
         modal::actions()
             .push(
-                theme::text_button(app.i18n.text(Key::Cancel)).on_press_maybe(
+                theme::text_button(app.i18n.text(Key::Cancel)).keyboard_action(
+                    "branch-cancel",
                     (!app.state.git_actions.pending).then_some(Message::Git(GitMessage::Close)),
                 ),
             )
@@ -195,7 +199,8 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                         } else {
                             theme::primary
                         })
-                        .on_press_maybe(
+                        .keyboard_action(
+                            format!("branch-submit-{:?}", dialog.action),
                             (!app.state.git_actions.pending
                                 && (matches!(dialog.action, Action::Delete | Action::Checkout)
                                     || !dialog.name.trim().is_empty())

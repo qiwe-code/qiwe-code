@@ -1,3 +1,4 @@
+use crate::ui::focus::KeyboardButton;
 use crate::ui::modal;
 use crate::ui::theme::iced;
 use crate::{
@@ -48,7 +49,10 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                                 space().width(Length::Fill),
                                 theme::compact_button(app.i18n.text(Key::CopyAuthCode))
                                     .style(theme::action(false))
-                                    .on_press(Message::Auth(AuthMessage::CopyCode)),
+                                    .keyboard_action(
+                                        "auth-copy",
+                                        Message::Auth(AuthMessage::CopyCode)
+                                    ),
                             ]
                             .align_y(Alignment::Center),
                         );
@@ -56,7 +60,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 content = content.push(
                     theme::text_button(app.i18n.text(Key::OpenBrowser))
                         .style(theme::primary)
-                        .on_press(Message::OpenUrl(prompt.url.clone())),
+                        .keyboard_action("auth-browser", Message::OpenUrl(prompt.url.clone())),
                 );
             }
         }
@@ -95,10 +99,10 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             content = content.push(
                 theme::compact_button(app.i18n.text(Key::CreateToken))
                     .style(theme::action(false))
-                    .on_press(Message::OpenUrl(format!(
-                        "{}{token_path}",
-                        dialog.account.base_url()
-                    ))),
+                    .keyboard_action(
+                        "auth-token",
+                        Message::OpenUrl(format!("{}{token_path}", dialog.account.base_url())),
+                    ),
             );
         }
         Stage::Failed => {}
@@ -112,13 +116,14 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     }
     let mut actions = modal::actions().push(
         theme::text_button(app.i18n.text(Key::CancelSignIn))
-            .on_press(Message::Auth(AuthMessage::Cancel)),
+            .keyboard_action("auth-cancel", Message::Auth(AuthMessage::Cancel)),
     );
     if dialog.stage == Stage::Token {
         actions = actions.push(
             theme::text_button(app.i18n.text(Key::SignIn))
                 .style(theme::primary)
-                .on_press_maybe(
+                .keyboard_action(
+                    "auth-submit",
                     (!dialog.token.is_empty()).then_some(Message::Auth(AuthMessage::SubmitToken)),
                 ),
         );
@@ -126,7 +131,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         actions = actions.push(
             theme::text_button(app.i18n.text(Key::Retry))
                 .style(theme::primary)
-                .on_press(Message::SignIn),
+                .keyboard_action("auth-retry", Message::SignIn),
         );
     }
     content = content.push(space().height(4)).push(actions);

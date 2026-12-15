@@ -3,6 +3,7 @@
 mod card;
 mod symbol;
 
+use crate::ui::focus::KeyboardButton;
 use crate::{
     app::{App, Message, store::Event},
     domain::store::{Kind, Package},
@@ -49,7 +50,10 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             button(label.push(text(t(category(kind))).size(12)))
                 .padding([6, 10])
                 .style(theme::action(state.category == kind))
-                .on_press(Message::Store(Event::Category(kind))),
+                .keyboard_action(
+                    format!("store-category-{kind:?}"),
+                    Message::Store(Event::Category(kind)),
+                ),
         );
     }
     let field = theme::text_field(&t(Key::StoreSearch), &state.query)
@@ -67,14 +71,16 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         .spacing(8)
         .align_y(Alignment::Center);
     if !state.query.is_empty() {
-        query = query.push(IconButton::Tool.view(
+        query = query.push(IconButton::Tool.keyboard_view(
+            "store-clear",
             &app.i18n,
             Icon::Close,
             Key::StoreClearSearch,
             Some(Message::Store(Event::Query(String::new()))),
         ));
     }
-    query = query.push(IconButton::Tool.view(
+    query = query.push(IconButton::Tool.keyboard_view(
+        "store-refresh",
         &app.i18n,
         Icon::Refresh,
         Key::Refresh,
@@ -86,8 +92,10 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             row![
                 sized_icon(Icon::Warning, theme::YELLOW, 16.),
                 text(t(error)).size(13).width(Length::Fill),
-                theme::compact_button(t(Key::Retry))
-                    .on_press_maybe((!state.busy).then_some(Message::Store(Event::Retry)))
+                theme::compact_button(t(Key::Retry)).keyboard_action(
+                    "store-retry",
+                    (!state.busy).then_some(Message::Store(Event::Retry))
+                )
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -122,7 +130,12 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         row![
             text(count).size(12).style(theme::MUTED.text()),
             space::horizontal(),
-            container(installed).id("store-installed-filter")
+            container(crate::ui::focus::setting(
+                "store-installed",
+                installed,
+                Message::Store(Event::InstalledOnly)
+            ))
+            .id("store-installed-filter")
         ]
         .align_y(Alignment::Center),
     );
@@ -148,7 +161,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             if filtered {
                 empty = empty.push(
                     theme::compact_button(t(Key::StoreResetFilters))
-                        .on_press(Message::Store(Event::ResetFilters)),
+                        .keyboard_action("store-reset", Message::Store(Event::ResetFilters)),
                 );
             }
             results = results.push(container(empty).padding(32).center_x(Length::Fill));
@@ -255,11 +268,14 @@ fn review_content(app: &App, height: f32) -> Element<'_, Message> {
         )
         .max_height((height - 50.).max(32.)),
         modal::actions()
-            .push(theme::text_button(t(Key::Cancel)).on_press(Message::Store(Event::Cancel)))
+            .push(
+                theme::text_button(t(Key::Cancel))
+                    .keyboard_action("store-cancel", Message::Store(Event::Cancel))
+            )
             .push(
                 theme::text_button(t(Key::StoreInstall))
-                    .on_press(Message::Store(Event::Confirm))
                     .style(theme::primary)
+                    .keyboard_action("store-confirm", Message::Store(Event::Confirm))
             )
     ]
     .spacing(14)

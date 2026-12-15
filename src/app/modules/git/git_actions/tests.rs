@@ -842,3 +842,45 @@ fn branch_delete_dismissal_finishes_after_one_transition() {
     assert!(!app.dialog_dismissing());
     assert!(!app.modules.git.git_actions.has_dialog());
 }
+
+#[test]
+fn keyboard_branch_dialog_selects_remotes_and_requires_explicit_deletion() {
+    use iced::keyboard::key::Named::*;
+    let mut app = app();
+    app.workspace
+        .create_space("Team".into(), vec![PathBuf::from("/test")]);
+    app.workspace.preferences.show_git = true;
+    let repo = app.repository.as_mut().unwrap().active_mut().unwrap();
+    repo.remotes.push("backup".into());
+    repo.branches.push(Branch {
+        name: "topic".into(),
+        reference: "refs/heads/topic".into(),
+        current: false,
+        kind: ReferenceKind::Local,
+    });
+    let render = |app: &App, keys: &[iced::keyboard::key::Named]| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+        for key in keys {
+            ui.tap_key(*key);
+        }
+        ui.into_messages()
+            .map(crate::app::modules::host_message)
+            .collect::<Vec<_>>()
+    };
+    let key = branch_key("refs/heads/topic");
+    let _ = app.update_git(Message::Choose(Action::Push, key.clone()));
+    let _ = app.update_git(Message::Remote("origin".into()));
+    assert!(
+        matches!(render(&app,&[Tab,Tab,ArrowRight,Tab,Space]).as_slice(),[AppMessage::Git(Message::Remote(name)),AppMessage::Git(Message::Close)] if name=="backup")
+    );
+    let _ = app.update_git(Message::Close);
+    let _ = app.update_git(Message::Choose(Action::Delete, key));
+    assert!(render(&app, &[Enter, Space]).is_empty());
+    assert!(matches!(
+        render(&app, &[Tab, Tab, Tab, Enter]).as_slice(),
+        [AppMessage::Git(Message::Submit)]
+    ));
+    app.modules.git.git_actions.pending = true;
+    assert!(render(&app, &[Tab, Tab, Tab, Enter, Space]).is_empty());
+}

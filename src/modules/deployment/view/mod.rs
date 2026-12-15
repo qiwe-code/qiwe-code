@@ -1,3 +1,4 @@
+use crate::ui::focus::{self, KeyboardButton};
 use crate::ui::theme::iced;
 mod settings;
 
@@ -15,7 +16,6 @@ use crate::{
         context_menu, ellipsis, file_icons,
         icons::{Icon, icon, sized_icon},
         presentation::divider,
-        service_controls::action,
         theme,
     },
 };
@@ -42,6 +42,10 @@ pub(crate) fn error_key(error: &Error) -> Key {
         Error::Changed => Key::DeploymentChanged,
         Error::Unsupported => Key::DeploymentUnsupported,
     }
+}
+
+fn action<'a>(i18n: &I18n, key: Key, event: Event) -> Element<'a, Event> {
+    theme::compact_button(i18n.text(key)).keyboard_action(format!("deployment-{key:?}"), event)
 }
 
 pub(super) fn status<'a>(
@@ -113,7 +117,9 @@ pub(super) fn status<'a>(
                 }
                 content = content.push(
                     row![
-                        action(i18n, Key::DeploymentReplace, accept).style(theme::danger),
+                        theme::compact_button(i18n.text(Key::DeploymentReplace))
+                            .style(theme::danger)
+                            .keyboard_action("deployment-overwrite", accept),
                         action(i18n, Key::DeploymentCancel, Event::Cancel)
                     ]
                     .spacing(6),
@@ -181,15 +187,24 @@ fn tree<'a>(state: &'a State, root: &str, depth: u16) -> Element<'a, Event> {
             let line: Element<'_, Event> = if entry.symlink {
                 line.into()
             } else {
+                let action = if entry.directory {
+                    Event::Folder(entry.path.clone())
+                } else {
+                    Event::Run(Operation::Preview(entry.path.clone()))
+                };
                 let line = mouse_area(line)
                     .on_press(Event::Select(entry.clone()))
-                    .on_double_click(if entry.directory {
-                        Event::Folder(entry.path.clone())
-                    } else {
-                        Event::Run(Operation::Preview(entry.path.clone()))
-                    });
+                    .on_double_click(action.clone());
+                let line = focus::tree_row(
+                    format!("remote:{}", entry.path),
+                    line,
+                    action,
+                    usize::from(depth),
+                    entry.directory.then_some(expanded),
+                    Some(Event::Select(entry.clone())),
+                );
                 if state.browsing {
-                    line.into()
+                    line
                 } else {
                     context_menu::trigger(line, move |point| Event::Menu(entry.clone(), point))
                 }
@@ -212,7 +227,15 @@ pub(crate) fn panel<'a>(
     i18n: &'a I18n,
 ) -> Element<'a, Event> {
     let active = state.active_profile(profiles, project);
-    let control = |symbol, key, event| IconButton::Inline(26.).view(i18n, symbol, key, Some(event));
+    let control = |symbol, key, event| {
+        IconButton::Inline(26.).keyboard_view(
+            format!("deployment-panel-{key:?}"),
+            i18n,
+            symbol,
+            key,
+            Some(event),
+        )
+    };
     let heading = row![
         ellipsis::text_with_font(i18n.text(Key::Deployment), 13., theme::semibold()),
         control(Icon::Settings, Key::DeploymentSettings, Event::Settings),
@@ -221,7 +244,7 @@ pub(crate) fn panel<'a>(
     .spacing(4)
     .align_y(Alignment::Center);
     let mut view = column![
-        container(heading)
+        container(focus::toolbar(heading))
             .id("deployment-panel-header")
             .height(theme::FILE_PANEL_HEADER_HEIGHT)
             .width(Length::Fill)
@@ -293,13 +316,13 @@ pub(crate) fn panel<'a>(
     .style(theme::scroll);
     view = view
         .push(
-            container(column![controls, location].spacing(7))
+            container(focus::toolbar(column![controls, location].spacing(7)))
                 .width(Length::Fill)
                 .padding(theme::FILE_PANEL_CONTENT_INSET),
         )
         .push(divider())
         .push(context_menu::window_anchor(
-            browser.into(),
+            focus::file_list(browser.into(), false),
             |event, point| match event {
                 Event::Menu(entry, _) => Event::Menu(entry, point),
                 event => event,
@@ -326,9 +349,9 @@ pub(crate) fn activity<'a>(state: &'a State, i18n: &'a I18n) -> Element<'a, Even
             .spacing(8)
             .align_y(Alignment::Center)
         )
-        .on_press(Event::ToggleActivity)
         .padding([4, 8])
         .style(theme::action(state.activity_expanded))
+        .keyboard_action("activity-toggle", Event::ToggleActivity)
     ]
     .spacing(6)
     .align_y(Alignment::Center);
@@ -340,9 +363,13 @@ pub(crate) fn activity<'a>(state: &'a State, i18n: &'a I18n) -> Element<'a, Even
         controls = controls
             .push(text(format!("{bytes}")).size(12))
             .push(text(i18n.text(Key::DeploymentBytes)).size(12))
-            .push(IconButton::Inline(28.).button(Icon::Close, Some(Event::Cancel), false));
+            .push(
+                IconButton::Inline(28.)
+                    .button(Icon::Close, Some(Event::Cancel), false)
+                    .keyboard_action("activity-cancel", Event::Cancel),
+            );
     }
-    container(controls)
+    container(focus::toolbar(controls))
         .id("background-activity")
         .max_width(440)
         .clip(true)
@@ -360,7 +387,8 @@ pub(crate) fn activity_details<'a>(
                 .size(14)
                 .font(theme::semibold())
                 .width(Length::Fill),
-            IconButton::Inline(28.).view(
+            IconButton::Inline(28.).keyboard_view(
+                "deployment-dismiss",
                 i18n,
                 Icon::Close,
                 Key::DeploymentClose,

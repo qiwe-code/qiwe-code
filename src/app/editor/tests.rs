@@ -4890,3 +4890,56 @@ fn typescript_startup_only_runs_for_supported_active_editors() {
         app.editor.packs_loading = false;
     }
 }
+
+#[test]
+fn keyboard_unsaved_dialog_requires_an_explicit_choice_and_cancels_remembering() {
+    use crate::domain::confirmation::Kind;
+    use iced::keyboard::key::Named::*;
+    let mut app = app();
+    edit(&mut app, "draft");
+    app.preview_mut().editor.as_mut().unwrap().error = Some(Key::EditorConflict);
+    let _ = app.update(Message::CloseActiveTab);
+    assert!(app.editor.pending.is_some());
+    let mut ui = screen(&app);
+    for key in [Enter, Space, Tab, Space] {
+        ui.tap_key(key);
+    }
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert_eq!(messages.len(), 1);
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert!(app.staged_confirmations().contains(&Kind::UnsavedEditor));
+    assert!(app.workspace.preferences.confirmations.unsaved.is_none());
+    for (steps, save) in [(3, false), (4, true)] {
+        let mut ui = screen(&app);
+        for _ in 0..steps {
+            ui.tap_key(Tab);
+        }
+        ui.tap_key(Enter);
+        let mut messages = ui.into_messages();
+        let Some(Message::Confirmation(crate::domain::confirmation::Choice::Accept(
+            Kind::UnsavedEditor,
+            action,
+        ))) = messages.next()
+        else {
+            panic!("Expected a confirmed editor action")
+        };
+        assert!(messages.next().is_none());
+        assert!(matches!(
+            (*action, save),
+            (Message::Editor(Event::Discard), false) | (Message::Editor(Event::SaveAll), true)
+        ));
+    }
+    let mut ui = screen(&app);
+    for key in [Tab, Tab, Enter] {
+        ui.tap_key(key);
+    }
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.editor.pending.is_none());
+    assert!(app.staged_confirmations().is_empty());
+    assert!(app.workspace.preferences.confirmations.unsaved.is_none());
+    assert_eq!(app.editor_buffer().unwrap().document.text.as_str(), "draft");
+}

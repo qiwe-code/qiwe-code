@@ -817,3 +817,81 @@ fn remote_panel_keeps_its_header_controls_and_tree_inside_a_narrow_dock() {
         );
     }
 }
+
+#[test]
+fn keyboard_server_browser_separates_folder_selection_from_expansion() {
+    use iced::keyboard::key::Named::*;
+    let mut state = State::default();
+    state.browsing = true;
+    let folder = |path: &str| Entry {
+        path: path.into(),
+        name: path.rsplit('/').next().unwrap().into(),
+        directory: true,
+        symlink: false,
+        size: 0,
+    };
+    state
+        .tree
+        .insert("/".into(), vec![folder("/a"), folder("/b")]);
+    state.tree.insert("/a".into(), vec![folder("/a/child")]);
+    state.expanded.insert("/a".into());
+    let i18n = I18n::new(Language::English);
+    let settings = Connections::default();
+    let body = super::settings::settings_dialog(&state, &settings, &i18n, None).unwrap();
+    let view = crate::ui::modal::overlay(
+        iced::widget::space().into(),
+        body,
+        520.,
+        Event::StopBrowsing,
+    );
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (900., 700.), view);
+    for key in [
+        Tab, ArrowRight, Space, ArrowLeft, ArrowLeft, End, Enter, Tab, Enter,
+    ] {
+        ui.tap_key(key);
+    }
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(), [Event::Select(child),Event::Folder(parent),Event::Folder(last),Event::StopBrowsing] if child.path=="/a/child" && parent=="/a" && last=="/b"),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn keyboard_connection_fields_and_transfer_decisions_do_not_start_transfers() {
+    use crate::domain::deployment::{Connection, Protocol};
+    use crate::ui::focus;
+    use iced::keyboard::key::Named::*;
+    let mut state = State::default();
+    state.connection = Some(Connection {
+        protocol: Protocol::Sftp,
+        ..Default::default()
+    });
+    let settings = Connections::default();
+    let i18n = I18n::new(Language::English);
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        (640., 600.),
+        focus::settings(connection_form(&state, &settings, &i18n)),
+    );
+    for key in [Tab, Tab, ArrowRight] {
+        ui.tap_key(key);
+    }
+    assert!(matches!(
+        ui.into_messages().collect::<Vec<_>>().as_slice(),
+        [Event::Protocol(Protocol::Ftp)]
+    ));
+    state.error = Some(Error::Overwrite);
+    let view = focus::panels(
+        focus::toolbar(activity_details(&state, &i18n, None)),
+        &Default::default(),
+    );
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (400., 380.), view);
+    for key in [Enter, F6, Tab, Tab, Space] {
+        ui.tap_key(key);
+    }
+    assert!(matches!(
+        ui.into_messages().collect::<Vec<_>>().as_slice(),
+        [Event::Cancel]
+    ));
+}

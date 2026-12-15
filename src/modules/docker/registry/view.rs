@@ -1,4 +1,5 @@
 use super::{Editor, Event, Form, Mode, State};
+use crate::ui::focus::KeyboardButton;
 use crate::ui::theme::iced;
 use crate::{
     domain::images::{Registry, repository, tag},
@@ -33,9 +34,13 @@ pub(in crate::modules::docker) fn edit_overlay<'a, M: Clone + 'a>(
             let mut fields = column![
                 input(Key::DockerName, &editor.name, Event::Name),
                 input(Key::RegistryEndpoint, &editor.endpoint, Event::Endpoint),
-                theme::checkbox(editor.login)
-                    .label(i.text(Key::RegistryCredentials))
-                    .on_toggle(move |v| map(Event::Login(v))),
+                crate::ui::focus::setting(
+                    "registry-login",
+                    theme::checkbox(editor.login)
+                        .label(i.text(Key::RegistryCredentials))
+                        .on_toggle(move |v| map(Event::Login(v))),
+                    map(Event::Login(!editor.login))
+                ),
             ]
             .spacing(8);
             if editor.login {
@@ -60,11 +65,14 @@ pub(in crate::modules::docker) fn edit_overlay<'a, M: Clone + 'a>(
             )
             .push(
                 modal::actions()
-                    .push(theme::text_button(i.text(Key::Cancel)).on_press(map(Event::Cancel)))
+                    .push(
+                        theme::text_button(i.text(Key::Cancel))
+                            .keyboard_action("registry-cancel", map(Event::Cancel)),
+                    )
                     .push(
                         theme::text_button(i.text(Key::RegistrySave))
                             .style(theme::primary)
-                            .on_press(map(Event::Save)),
+                            .keyboard_action("registry-save", map(Event::Save)),
                     ),
             )
             .into()
@@ -127,7 +135,11 @@ pub(crate) fn panel<'a>(
                 form = form.push(confirmation.checkbox(i, ready));
                 accept = confirmation.accept(accept);
             }
-            form.push(action(i, Key::DockerRemove, ready.then_some(accept)).style(theme::danger))
+            form.push(
+                theme::compact_button(i.text(Key::DockerRemove))
+                    .style(theme::danger)
+                    .keyboard_action("registry-remove", ready.then_some(accept)),
+            )
         }),
         Some(Form::Transfer { context, target }) => {
             let mut form = column![];
@@ -148,17 +160,28 @@ pub(crate) fn panel<'a>(
             } else {
                 Key::DockerPull
             };
-            Some(form.push(action(i, key, ready.then_some(accept)).style(theme::primary)))
+            Some(
+                form.push(
+                    theme::compact_button(i.text(key))
+                        .style(theme::primary)
+                        .keyboard_action("registry-transfer", ready.then_some(accept)),
+                ),
+            )
         }
         _ => None,
     };
     if let Some(form_view) = form_view {
         let form_view = form_view.spacing(7).padding(8);
         return body
-            .push(
-                scrollable(form_view.push(action(i, Key::Cancel, Some(Event::Cancel))))
-                    .style(theme::scroll),
-            )
+            .push(crate::ui::focus::toolbar(
+                scrollable(
+                    form_view.push(
+                        theme::compact_button(i.text(Key::Cancel))
+                            .keyboard_action("registry-cancel", Event::Cancel),
+                    ),
+                )
+                .style(theme::scroll),
+            ))
             .into();
     }
     if let Mode::Publish(image) = &s.mode {

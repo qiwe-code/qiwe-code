@@ -1349,3 +1349,80 @@ fn archive_deletion_requires_confirmation_for_projects_and_spaces() {
         assert_eq!(app.workspace.archived_spaces.len(), 1);
     }
 }
+
+#[test]
+fn keyboard_connections_window_cycles_between_tools_list_and_fields() {
+    use crate::app::modules::Event as Module;
+    use crate::domain::deployment::{Connection, Protocol};
+    use crate::modules::deployment::Event as Deployment;
+    use iced::keyboard::key::Named::*;
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    for name in ["alpha", "beta"] {
+        app.workspace.deployment.connections.push(Connection {
+            id: name.into(),
+            name: name.into(),
+            protocol: Protocol::Sftp,
+            ..Default::default()
+        });
+    }
+    let _ = app.open_deployment_settings(true);
+    app.modules.deployment.connection = Some(app.workspace.deployment.connections[0].clone());
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        settings_settings().size,
+        app.view_window(app.windows.connections.unwrap()),
+    );
+    for key in [F6, F6, ArrowDown, Enter, F6, Tab, ArrowLeft, ArrowRight] {
+        ui.tap_key(key);
+    }
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(), [
+        Message::Module(Module::Deployment(Deployment::EditConnection(id))),
+        Message::Module(Module::Deployment(Deployment::Protocol(Protocol::Ftp)))
+    ] if id=="beta"),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn keyboard_archive_cancel_leaves_the_entry_and_settings_window_open() {
+    use crate::app::SettingsTab;
+    use iced::keyboard::key::Named::*;
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    app.workspace.create_space("Old".into(), vec!["old".into()]);
+    assert!(app.workspace.archive_space(0));
+    let _ = app.open_settings();
+    let id = app.windows.settings.unwrap();
+    let _ = app.update(Message::SelectSettingsTab(SettingsTab::Archive));
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        settings_settings().size,
+        app.view_window(id),
+    );
+    let mut back = iced_test::simulator::press_key(iced::keyboard::Key::Named(Tab), None);
+    if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { modifiers, .. }) = &mut back {
+        *modifiers = iced::keyboard::Modifiers::SHIFT;
+    }
+    ui.simulate([back]);
+    ui.tap_key(Enter);
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.archive_delete_target().is_some());
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        settings_settings().size,
+        app.view_window(id),
+    );
+    for key in [Tab, Tab, Space] {
+        ui.tap_key(key);
+    }
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.archive_delete_target().is_none());
+    assert_eq!(app.windows.settings, Some(id));
+    assert_eq!(app.workspace.archived_spaces.len(), 1);
+}

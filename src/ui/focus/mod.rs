@@ -18,11 +18,19 @@ use iced::{
 
 /// Give enabled buttons the same action for a click, Enter, and Space.
 pub(crate) trait KeyboardButton<'a, M> {
-    fn keyboard_action(self, id: &'static str, action: impl Into<Option<M>>) -> Element<'a, M>;
+    fn keyboard_action(
+        self,
+        id: impl Into<iced::widget::Id>,
+        action: impl Into<Option<M>>,
+    ) -> Element<'a, M>;
 }
 
 impl<'a, M: Clone + 'a> KeyboardButton<'a, M> for iced::widget::Button<'a, M> {
-    fn keyboard_action(self, id: &'static str, action: impl Into<Option<M>>) -> Element<'a, M> {
+    fn keyboard_action(
+        self,
+        id: impl Into<iced::widget::Id>,
+        action: impl Into<Option<M>>,
+    ) -> Element<'a, M> {
         match action.into() {
             Some(message) => setting(id, self.on_press(message.clone()), message),
             None => self.into(),
@@ -41,6 +49,38 @@ pub(crate) fn form<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a
     Element::new(Input {
         content,
         scope: Scope::Form,
+    })
+}
+
+/// Use the same options and callback for the pointer and arrow keys.
+pub(crate) fn select<'a, M: Clone + 'a, T: ToString + PartialEq + Clone + 'a>(
+    id: impl Into<iced::widget::Id>,
+    options: Vec<T>,
+    selected: Option<T>,
+    width: Length,
+    change: impl Fn(T) -> M + Clone + 'a,
+) -> Element<'a, M> {
+    let Some(first) = options.first() else {
+        return crate::ui::theme::Select::Standard
+            .view(options, selected, change)
+            .width(width)
+            .into();
+    };
+    let index = options
+        .iter()
+        .position(|name| Some(name) == selected.as_ref());
+    let (previous, next) = match index {
+        Some(i) => (i.checked_sub(1).map(|j| &options[j]), options.get(i + 1)),
+        None => (Some(first), Some(first)),
+    };
+    let previous = previous.cloned();
+    let next = next.cloned();
+    let field = crate::ui::theme::Select::Standard
+        .view(options, selected, change.clone())
+        .width(width);
+    adjustable(id, field, move |forward| {
+        let option = if forward { &next } else { &previous };
+        option.clone().map(&change)
     })
 }
 

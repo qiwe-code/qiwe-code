@@ -1,6 +1,7 @@
 //! List archived spaces and projects and offer restoration or confirmed deletion.
 
 use super::group_heading;
+use crate::ui::focus::KeyboardButton;
 use crate::{
     app::{
         App, Message,
@@ -82,12 +83,14 @@ fn entry<'a>(
             label,
             container(
                 theme::text_button(app.i18n.text(Key::RestoreArchived))
-                    .on_press(Message::Space(restore)),
+                    .keyboard_action(format!("archive-restore-{id}"), Message::Space(restore)),
             )
             .id(format!("restore-{id}")),
             container(
-                theme::text_button(app.i18n.text(Key::DeleteArchived))
-                    .on_press(Message::ArchiveDelete(ArchiveDelete::Request(target))),
+                theme::text_button(app.i18n.text(Key::DeleteArchived)).keyboard_action(
+                    format!("archive-request-{id}"),
+                    Message::ArchiveDelete(ArchiveDelete::Request(target))
+                ),
             )
             .id(format!("delete-archived-{id}")),
         ]
@@ -119,34 +122,37 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     };
     let confirmation = app.confirmation(kind);
     let cancel = Message::ArchiveDelete(ArchiveDelete::Cancel);
-    let content =
-        modal::content(app.i18n.text(title))
-            .push(ellipsis::text_with_font(name, 16., theme::semibold()))
-            .push(
-                text(app.i18n.text(prompt))
-                    .size(14)
-                    .style(theme::MUTED.text()),
-            )
-            .push(confirmation.checkbox(&app.i18n, true))
-            .push(
-                modal::actions()
-                    .push(
-                        container(
-                            theme::text_button(app.i18n.text(Key::Cancel)).on_press(cancel.clone()),
-                        )
-                        .id("archive-delete-cancel"),
+    let content = modal::content(app.i18n.text(title))
+        .push(ellipsis::text_with_font(name, 16., theme::semibold()))
+        .push(
+            text(app.i18n.text(prompt))
+                .size(14)
+                .style(theme::MUTED.text()),
+        )
+        .push(confirmation.checkbox(&app.i18n, true))
+        .push(
+            modal::actions()
+                .push(
+                    container(
+                        theme::text_button(app.i18n.text(Key::Cancel))
+                            .keyboard_action("archive-cancel", cancel.clone()),
                     )
-                    .push(
-                        container(
-                            theme::text_button(app.i18n.text(Key::DeleteArchived))
-                                .style(theme::danger)
-                                .on_press(confirmation.accept(Message::ArchiveDelete(
+                    .id("archive-delete-cancel"),
+                )
+                .push(
+                    container(
+                        theme::text_button(app.i18n.text(Key::DeleteArchived))
+                            .style(theme::danger)
+                            .keyboard_action(
+                                "archive-confirm",
+                                confirmation.accept(Message::ArchiveDelete(
                                     ArchiveDelete::Confirm(request),
-                                ))),
-                        )
-                        .id("archive-delete-confirm"),
-                    ),
-            );
+                                )),
+                            ),
+                    )
+                    .id("archive-delete-confirm"),
+                ),
+        );
     layers
         .push(modal::overlay(
             space().width(Length::Fill).height(Length::Fill).into(),

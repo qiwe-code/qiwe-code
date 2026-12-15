@@ -48,7 +48,16 @@ impl<M: Clone> Confirmation<M> {
             checkbox = checkbox
                 .on_toggle(move |value| (self.dispatch)(Choice::Remember(self.kind, value)));
         }
-        container(checkbox).id("remember-confirmation").into()
+        let field = container(checkbox).id("remember-confirmation");
+        if enabled {
+            super::focus::setting(
+                format!("remember-{:?}", self.kind),
+                field,
+                (self.dispatch)(Choice::Remember(self.kind, !self.checked)),
+            )
+        } else {
+            field.into()
+        }
     }
 
     pub(crate) fn accept(self, action: M) -> M {

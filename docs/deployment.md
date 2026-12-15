@@ -5,6 +5,11 @@ transfers and remote comparisons. It does not upload files automatically.
 
 ## Connections and servers
 
+Use F6 to move between the toolbar, server list and form in the Connections and Deployment windows.
+Shift+F6 reverses the order. Use Up and Down to move through saved entries and Enter to open one.
+Tab and Shift+Tab move between controls. Left and Right change the selected option in a list. Use
+Space to toggle a checkbox or switch.
+
 The interface calls deployment profiles **Servers**. Stored identifiers and configuration formats
 remain unchanged. Escape dismisses the current dialog or context menu before closing its parent
 window.
@@ -90,6 +95,12 @@ changing its connections first. Removing a connection or key entry does not eras
 from the local secrets directory.
 
 ## Panel and file operations
+
+Use F6 to reach the server tree. Use Up and Down to move through visible entries. Left and Right
+collapse and expand folders. Space selects an entry. Enter opens a folder or previews a file.
+Shift+F10 opens the context menu. In the folder dialog, use Space to select a folder. Use Tab to
+reach the button that applies your selection. Use F6 to reach transfer details when they are open.
+Tab moves between available actions.
 
 The server icon on the right opens the Deployment panel. The panel shares the editor's height above
 Git and terminal panels. Drag its left divider to resize it. Closing the panel preserves its loaded

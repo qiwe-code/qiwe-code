@@ -4,6 +4,7 @@ use crate::modules::git::actions::{
     self as git_actions, Message as GitMessage,
     bulk::{Action, Event},
 };
+use crate::ui::focus::KeyboardButton;
 use crate::ui::modal;
 
 use crate::ui::theme::iced;
@@ -138,9 +139,16 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                     ]
                     .width(Length::Fill)
                     .spacing(4),
-                    theme::Select::Standard.view(remotes, selected, move |remote| Message::Git(
-                        GitMessage::Bulk(Event::Remote(root.clone(), remote))
-                    )),
+                    crate::ui::focus::select(
+                        format!("bulk-remote-{}", root.display()),
+                        remotes,
+                        selected,
+                        Length::Shrink,
+                        move |remote| Message::Git(GitMessage::Bulk(Event::Remote(
+                            root.clone(),
+                            remote
+                        )))
+                    ),
                 ]
                 .spacing(12)
                 .align_y(Alignment::Center),
@@ -173,7 +181,8 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
     content = content.push(
         modal::actions()
             .push(
-                theme::text_button(app.i18n.text(Key::Cancel)).on_press_maybe(
+                theme::text_button(app.i18n.text(Key::Cancel)).keyboard_action(
+                    "bulk-cancel",
                     (!app.state.git_actions.pending).then_some(Message::Git(GitMessage::Close)),
                 ),
             )
@@ -185,13 +194,16 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                         } else {
                             theme::primary
                         })
-                        .on_press_maybe(can_submit.then(|| {
-                            let submit = Message::Git(GitMessage::Bulk(Event::Submit));
-                            match confirmation {
-                                Some(confirmation) => confirmation.accept(submit),
-                                None => submit,
-                            }
-                        })),
+                        .keyboard_action(
+                            format!("bulk-submit-{:?}", dialog.action),
+                            can_submit.then(|| {
+                                let submit = Message::Git(GitMessage::Bulk(Event::Submit));
+                                match confirmation {
+                                    Some(confirmation) => confirmation.accept(submit),
+                                    None => submit,
+                                }
+                            }),
+                        ),
                 )
                 .id("git-bulk-confirm"),
             ),

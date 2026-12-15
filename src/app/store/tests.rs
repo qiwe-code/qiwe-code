@@ -241,3 +241,38 @@ async fn reviewing_and_installing_a_package_keeps_the_store_scrolled() {
         cache = ui.into_cache();
     }
 }
+
+#[test]
+fn keyboard_package_review_requires_focus_before_installation() {
+    use crate::ui::theme::iced;
+    use iced::keyboard::key::Named::*;
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    let file = Download {
+        path: std::sync::Arc::new(tempfile::NamedTempFile::new().unwrap().into_temp_path()),
+        manifest: None,
+    };
+    let _ = app.update_store(Event::Downloaded(Box::new(Ok(catalog()
+        .packages
+        .into_iter()
+        .map(|p| (p, file.clone()))
+        .collect()))));
+    for (keys, confirm) in [
+        (vec![Enter, Space, Tab, Enter], false),
+        (vec![Tab, Tab, Space], true),
+    ] {
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (450., 380.),
+            crate::ui::store::review(&app, crate::ui::store::view(&app)),
+        );
+        for key in keys {
+            ui.tap_key(key);
+        }
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(matches!(
+            (messages.as_slice(), confirm),
+            ([Message::Store(Event::Confirm)], true) | ([Message::Store(Event::Cancel)], false)
+        ));
+    }
+    assert!(app.store.registry.packages.is_empty());
+}

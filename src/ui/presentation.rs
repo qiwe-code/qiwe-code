@@ -49,6 +49,19 @@ impl IconButton {
             .style(theme::icon_action(selected))
     }
 
+    pub(crate) fn keyboard_view<'a, M: Clone + 'a>(
+        self,
+        id: impl Into<iced::widget::Id>,
+        i18n: &I18n,
+        symbol: Icon,
+        label: Key,
+        message: Option<M>,
+    ) -> Element<'a, M> {
+        use super::focus::KeyboardButton;
+        let button = self.button(symbol, message.clone(), false);
+        icon_hint(button.keyboard_action(id, message), i18n, label)
+    }
+
     pub(crate) fn view<'a, M: Clone + 'a>(
         self,
         i18n: &I18n,

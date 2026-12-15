@@ -73,3 +73,30 @@ fn tab_cycles_between_editable_dialog_fields_and_reveals_the_focused_field() {
         ]
     );
 }
+
+#[test]
+fn keyboard_dialog_skips_disabled_actions_and_ignores_held_keys() {
+    use crate::ui::focus::KeyboardButton;
+    let body = column![
+        iced::widget::button("Cancel").keyboard_action("cancel", Message::Dismiss),
+        iced::widget::button("Busy").keyboard_action("busy", None),
+        iced::widget::button("Confirm").keyboard_action("confirm", Message::Edit(1, String::new()))
+    ];
+    let view = overlay(space().into(), body.into(), 300., Message::Dismiss);
+    let mut ui = Simulator::with_size(iced::Settings::default(), (450., 300.), view);
+    ui.simulate([tab(false), tab(false)]);
+    for key in [Named::Space, Named::Enter] {
+        let mut held = press_key(keyboard::Key::Named(key), None);
+        if let Event::Keyboard(keyboard::Event::KeyPressed { repeat, .. }) = &mut held {
+            *repeat = true;
+        }
+        ui.simulate([held]);
+    }
+    ui.tap_key(Named::Space);
+    ui.simulate([tab(true)]);
+    ui.tap_key(Named::Enter);
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [Message::Edit(1, String::new()), Message::Dismiss]
+    );
+}

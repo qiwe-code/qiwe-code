@@ -17,11 +17,13 @@ pub(crate) fn overlay<'a, Message: 'a>(
     stack![
         base,
         container(opaque(
-            container(scrollable(details).style(theme::scroll))
-                .padding(12)
-                .width(380)
-                .max_height(360)
-                .style(theme::tooltip)
+            container(super::focus::toolbar(
+                scrollable(details).style(theme::scroll)
+            ))
+            .padding(12)
+            .width(380)
+            .max_height(360)
+            .style(theme::tooltip)
         ))
         .padding(iced::Padding::ZERO.right(16.).bottom(44.))
         .align_right(Length::Fill)

@@ -138,18 +138,6 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         .height(Length::Fill)
         .style(theme::surface)
         .into();
-    let base = super::text_search::file_overlay(
-        app,
-        crate::ui::focus::panels(base, &app.workspace.preferences.shortcuts),
-    );
-    let base = crate::modules::deployment::overlay(
-        &app.modules.deployment,
-        &app.i18n,
-        base,
-        app.deployment_profiles(),
-        app.workspace.directory().map(|path| path.as_path()),
-        crate::app::modules::deployment_message,
-    );
     let base = crate::ui::activity::overlay(
         base,
         app.modules.deployment.activity_expanded.then(|| {
@@ -163,6 +151,18 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             )
             .map(crate::app::modules::deployment_message)
         }),
+    );
+    let base = super::text_search::file_overlay(
+        app,
+        crate::ui::focus::panels(base, &app.workspace.preferences.shortcuts),
+    );
+    let base = crate::modules::deployment::overlay(
+        &app.modules.deployment,
+        &app.i18n,
+        base,
+        app.deployment_profiles(),
+        app.workspace.directory().map(|path| path.as_path()),
+        crate::app::modules::deployment_message,
     );
     let base = crate::modules::docker::overlay(
         &app.modules.docker,

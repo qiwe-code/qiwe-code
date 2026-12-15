@@ -4031,3 +4031,26 @@ fn log_filters_combine_author_dates_and_search_in_independent_tabs() {
         Some(Period::Range(day.previous_day().unwrap(), day))
     );
 }
+
+#[test]
+fn keyboard_token_dialog_skips_empty_submit_and_keeps_typing_in_the_field() {
+    use iced::keyboard::key::Named::*;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = history_state(1, false);
+        let _ = app.update(Message::SetLanguage(language));
+        app.auth_dialog = Some(token_dialog());
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1000., 720.), app.view());
+        for key in [Tab, Tab, Tab, Tab] {
+            ui.tap_key(key);
+        }
+        ui.typewrite("x");
+        for key in [Tab, Tab, Enter] {
+            ui.tap_key(key);
+        }
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(), [Message::Auth(auth::Message::TokenChanged(value)), Message::Auth(auth::Message::Cancel)] if value.expose() == "x")
+        );
+    }
+}
