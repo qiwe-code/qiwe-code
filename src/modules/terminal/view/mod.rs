@@ -338,6 +338,8 @@ impl canvas::Program<Event, Theme> for Screen<'_> {
                 }
                 // Deployment shortcuts belong to the source area, never to a focused terminal.
                 if *modifiers == keyboard::Modifiers::COMMAND | keyboard::Modifiers::ALT
+                    && iced::widget::text_editor::alt_graph_text(*modifiers, text.as_deref())
+                        .is_none()
                     && matches!(
                         physical_key,
                         keyboard::key::Physical::Code(

@@ -295,29 +295,37 @@ fn header(app: &App) -> Element<'_, Message> {
             && app.module_enabled(ModuleId::Git)
             && (app.repository.is_some() || app.changes.status.has_activity());
         let mut group = Row::new().spacing(8).align_y(Alignment::Center);
-        if branches && app.changes.status.has_activity() {
-            group = group.push(super::header_repositories::operations::indicator(app));
-        }
+        let width = if branches && app.changes.status.has_activity() {
+            let activity = (size.width * 0.3).min(260.);
+            group = group.push(
+                container(super::header_repositories::operations::indicator(app))
+                    .max_width(activity)
+                    .clip(true),
+            );
+            (size.width - activity - 8.).max(0.)
+        } else {
+            size.width
+        };
         let reserve = if branches {
             if app
                 .repository
                 .as_ref()
                 .is_some_and(|set| set.repositories.len() > 1)
             {
-                (size.width * 0.58).max(320.).min(size.width * 0.8)
+                (width * 0.58).max(320.).min(width * 0.8)
             } else {
-                (size.width * 0.42).min(theme::HEADER_REPOSITORY_WIDTH)
+                (width * 0.42).min(theme::HEADER_REPOSITORY_WIDTH)
             }
         } else {
             0.
         };
         group = group.push(
             container(super::header_projects::title(app))
-                .max_width((size.width - reserve).max(0.))
+                .max_width((width - reserve).max(0.))
                 .clip(true),
         );
         if branches {
-            group = group.push(super::header_repositories::controls(app));
+            group = group.push(super::header_repositories::controls(app, reserve - 8.));
         }
         container(group)
             .clip(true)
@@ -722,16 +730,9 @@ fn all_projects(app: &App) -> Element<'_, Message> {
 fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Message> {
     let pinned: Vec<_> = app
         .workspace
-        .spaces
-        .iter()
-        .enumerate()
-        .flat_map(|(space, group)| {
-            group
-                .projects
-                .iter()
-                .enumerate()
-                .filter_map(move |(project, item)| item.pinned.then_some((space, project)))
-        })
+        .all_projects()
+        .into_iter()
+        .take_while(|&(space, project)| app.workspace.spaces[space].projects[project].pinned)
         .collect();
     let mut groups = Column::new().spacing(3).width(Length::Fill);
     let has_pinned = !pinned.is_empty();
@@ -1215,28 +1216,44 @@ fn file_panel_content(
             ),
         ));
     }
-    if file_panel == FilePanel::Project {
-        let select = IconButton::Inline(26.).button(
+    if file_panel == FilePanel::Project
+        && let Some(root) = app.workspace.directory()
+    {
+        use crate::ui::focus;
+        let select = IconButton::Inline(26.).keyboard_view(
+            "project-locate",
+            &app.i18n,
             Icon::Locate,
+            Key::SelectOpenedFile,
             app.tree_target()
                 .map(|_| Message::Files(Files::RevealOpened)),
-            false,
         );
-        let more = context_menu::anchored(
+        let more = focus::menu_trigger(
+            "project-behavior",
             container(icon(Icon::More, theme::MUTED)).padding(3),
             |point| Message::Files(Files::BehaviorMenu(Some(point))),
         );
-        heading = heading
-            .push(tooltip::view(
+        let controls = focus::inline_strip(
+            row![
                 select,
-                text(app.i18n.text(Key::SelectOpenedFile)).size(12),
-                tooltip::Position::Bottom,
-            ))
-            .push(tooltip::view(
-                more,
-                text(app.i18n.text(Key::TreeBehavior)).size(12),
-                tooltip::Position::Bottom,
-            ));
+                tooltip::view(
+                    more,
+                    text(app.i18n.text(Key::TreeBehavior)).size(12),
+                    tooltip::Position::Bottom,
+                )
+            ]
+            .align_y(Alignment::Center),
+        );
+        let controls = context_menu::trigger(controls, move |point| {
+            Message::Files(Files::OpenMenu(root.clone(), point))
+        });
+        let empty =
+            app.tree.get(root).is_none_or(Vec::is_empty) && !app.files.errors.contains_key(root);
+        heading = heading.push(if empty {
+            focus::panel(controls)
+        } else {
+            controls
+        });
     }
     let mut files = column![
         container(heading)
@@ -1273,9 +1290,18 @@ fn file_panel_content(
     let browser = if file_panel == FilePanel::Project
         && let Some(root) = app.workspace.directory()
     {
-        crate::ui::focus::tree(context_menu::fallback(browser, |point| {
-            Message::Files(crate::app::files::Event::OpenMenu(root.clone(), point))
-        }))
+        let tree = context_menu::fallback(browser, |point| {
+            Message::Files(Files::OpenMenu(root.clone(), point))
+        });
+        crate::ui::focus::tree(context_menu::window_anchor(
+            tree,
+            |message, point| match message {
+                Message::Files(Files::OpenMenu(path, _)) => {
+                    Message::Files(Files::OpenMenu(path, point))
+                }
+                message => message,
+            },
+        ))
     } else if file_panel == FilePanel::Changes {
         crate::ui::focus::tree(browser.into())
     } else if file_panel == FilePanel::Dependencies {
@@ -1293,6 +1319,16 @@ fn file_panel_content(
             .push(divider())
             .push(super::working_changes::footer(app, panel_width));
     }
+    let files: Element<'_, Message> = if file_panel == FilePanel::Changes {
+        crate::ui::focus::retain_rows(files, Some("commit-RefreshWorkingChanges"))
+    } else if file_panel == FilePanel::Project {
+        crate::ui::focus::form(crate::ui::focus::retain_rows(
+            files,
+            Some("project-behavior"),
+        ))
+    } else {
+        files.into()
+    };
     container(files)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -1967,14 +2003,20 @@ fn file_tree<'a>(
         );
     }
     if let Some(error) = app.files.errors.get(directory) {
+        let retry = Message::Files(crate::app::files::Event::Retry(directory.to_path_buf()));
         body = body.push(
             column![
                 text(app.i18n.text(error_key(*error)))
                     .size(12)
                     .style(theme::YELLOW.text()),
-                theme::compact_button(app.i18n.text(Key::Retry)).on_press(Message::Files(
-                    crate::app::files::Event::Retry(directory.to_path_buf())
-                )),
+                crate::ui::focus::tree_row(
+                    format!("project-retry:{}", directory.display()),
+                    theme::compact_button(app.i18n.text(Key::Retry)).on_press(retry.clone()),
+                    retry.clone(),
+                    depth,
+                    None,
+                    Some(retry),
+                ),
             ]
             .spacing(6),
         );
@@ -2665,6 +2707,9 @@ fn source_pane(app: &App) -> Element<'_, Message> {
                 id, point,
             ))
         })
+    } else if app.preview().commit_index().is_some() {
+        // Keep the comparison toolbar in the same slot while loading a sibling.
+        context_menu::on_key(content, |_| None)
     } else {
         content
     }
@@ -2709,6 +2754,7 @@ fn empty_preview(app: &App) -> Element<'_, Message> {
     use crate::{
         app::search_everywhere::{Event, Scope},
         domain::shortcuts::Command,
+        ui::focus::{self, KeyboardButton},
     };
     if app.workspace.directory().is_none() {
         let empty = app.workspace.spaces.is_empty();
@@ -2738,16 +2784,17 @@ fn empty_preview(app: &App) -> Element<'_, Message> {
             content = content.push(space().height(8)).push(
                 container(
                     theme::text_button(app.i18n.text(Key::NewSpace))
-                        .on_press_maybe(
+                        .style(theme::primary)
+                        .keyboard_action(
+                            "empty-new-space",
                             (app.loaded && !app.picking)
                                 .then_some(Message::Space(crate::app::spaces::Message::New)),
-                        )
-                        .style(theme::primary),
+                        ),
                 )
                 .id("preview-empty-action"),
             );
         }
-        return container(content).padding(40).center(Length::Fill).into();
+        return focus::panel(container(content).padding(40).center(Length::Fill));
     }
     let mut hints = Column::new().spacing(4);
     for (key, command, scope) in [
@@ -2775,7 +2822,12 @@ fn empty_preview(app: &App) -> Element<'_, Message> {
                     .compact_label()
             },
         );
-        hints = hints.push(
+        let id = if command.is_none() {
+            "empty-search".to_owned()
+        } else {
+            format!("empty-{key:?}")
+        };
+        hints = hints.push(focus::action_row(
             button(
                 row![
                     text(app.i18n.text(key)).size(16).style(theme::MUTED.text()),
@@ -2786,25 +2838,26 @@ fn empty_preview(app: &App) -> Element<'_, Message> {
             )
             .padding([5, 8])
             .style(theme::action(false))
-            .on_press(Message::SearchEverywhere(Event::Open(scope))),
-        );
+            .keyboard_action(id, Message::SearchEverywhere(Event::Open(scope))),
+        ));
     }
     if !app.file_panel_visible || app.file_panel != crate::domain::workspace::FilePanel::Project {
-        hints = hints.push(
+        hints = hints.push(focus::action_row(
             container(
                 button(
                     text(app.i18n.text(Key::ProjectFiles))
                         .size(16)
                         .style(theme::MUTED.text()),
                 )
-                .on_press(Message::SelectFilePanel(
-                    crate::domain::workspace::FilePanel::Project,
-                ))
                 .style(theme::action(false))
-                .padding([5, 8]),
+                .padding([5, 8])
+                .keyboard_action(
+                    "empty-project",
+                    Message::SelectFilePanel(crate::domain::workspace::FilePanel::Project),
+                ),
             )
             .id("preview-empty-action"),
-        );
+        ));
     }
     hints = hints.push(
         container(
@@ -2814,7 +2867,7 @@ fn empty_preview(app: &App) -> Element<'_, Message> {
         )
         .padding([5, 8]),
     );
-    container(hints)
+    container(focus::toolbar(focus::rows(hints)))
         .padding(16)
         .center(Length::Fill)
         .style(theme::code_surface)
@@ -2838,11 +2891,12 @@ fn preview(app: &App) -> Element<'_, Message> {
         .into();
     }
     let body = file_panes(app);
-    let body = if app
-        .preview()
-        .document
-        .as_ref()
-        .is_some_and(|d| d.page.is_some() || app.preview().commit_comparison())
+    let body = if app.preview().commit_comparison()
+        || app
+            .preview()
+            .document
+            .as_ref()
+            .is_some_and(|d| d.page.is_some())
     {
         crate::ui::editor::paged_language_overlays(app, body)
     } else {

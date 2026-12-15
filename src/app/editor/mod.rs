@@ -191,6 +191,11 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(super) fn dismiss_completion(&mut self) {
+        self.invalidate_completion();
+        self.suggestions = None;
+    }
+
     fn invalidate_completion(&mut self) {
         self.completion_revision += 1;
         self.completion_scheduled = false;
@@ -308,8 +313,7 @@ impl App {
         {
             self.editor.documentation = None;
         }
-        self.editor.invalidate_completion();
-        self.editor.suggestions = None;
+        self.editor.dismiss_completion();
     }
 
     fn duplicate_editor_line(&mut self) -> Task<Message> {
@@ -346,8 +350,7 @@ impl App {
             return Task::none();
         }
         let id = self.preview().id;
-        self.editor.suggestions = None;
-        self.editor.invalidate_completion();
+        self.editor.dismiss_completion();
         let task = self.update_editor(Event::Replace(id, text));
         if let Some(buffer) = self
             .preview_for_request(id)
@@ -884,10 +887,7 @@ impl App {
                 return self.apply_completion(suggestions, item);
             }
             Event::AcceptCompletion(index) => return self.accept_completion(index),
-            Event::DismissCompletion => {
-                self.editor.invalidate_completion();
-                self.editor.suggestions = None;
-            }
+            Event::DismissCompletion => self.editor.dismiss_completion(),
             Event::SelectCompletion(index) => {
                 if let Some(suggestions) = &mut self.editor.suggestions
                     && index < suggestions.items.len()

@@ -629,6 +629,57 @@ fn settings_shortcuts_never_close_source_tabs_or_open_workspace_dialogs() {
 }
 
 #[test]
+fn settings_cycle_between_the_selected_section_and_its_controls_without_a_mouse() {
+    use crate::app::{SettingsTab, shortcuts::Event as Shortcut};
+    use crate::domain::shortcuts::Command;
+    use iced::{keyboard::key::Named::*, widget::Id};
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = App::new(Rc::new(I18n::new(language)));
+        let _ = app.open_settings();
+        app.settings_tab = SettingsTab::EditorTabs;
+        let mut ui = render_settings_window(&app);
+        for key in [F6, Enter, F6, Space, F6, ArrowDown, Space] {
+            ui.tap_key(key);
+        }
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    Message::SelectSettingsTab(SettingsTab::EditorTabs),
+                    Message::SetEditorTabs(_),
+                    Message::SelectSettingsTab(SettingsTab::Terminal),
+                ]
+            ),
+            "{events:?}"
+        );
+        app.settings_tab = SettingsTab::Shortcuts;
+        let mut ui = render_settings_window(&app);
+        let last = Id::new("shortcut-Pipelines");
+        assert!(ui.find(last.clone()).unwrap().visible_bounds().is_none());
+        for key in [F6, F6, ArrowDown, Enter, PageDown, End, Space] {
+            ui.tap_key(key);
+        }
+        assert!(ui.find(last).unwrap().visible_bounds().is_some());
+        for key in [PageUp, Home, Enter] {
+            ui.tap_key(key);
+        }
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    Message::Shortcut(Shortcut::Record(Command::GoToDefinition)),
+                    Message::Shortcut(Shortcut::Record(Command::Pipelines)),
+                    Message::Shortcut(Shortcut::Record(Command::GoToLine)),
+                ]
+            ),
+            "{events:?}"
+        );
+    }
+}
+
+#[test]
 fn settings_window_fits_all_languages_without_the_project_sidebar() {
     for language in [Language::English, Language::Russian, Language::Spanish] {
         let mut app = App::new(Rc::new(I18n::new(language)));
@@ -1409,6 +1460,10 @@ fn keyboard_archive_cancel_leaves_the_entry_and_settings_window_open() {
         let _ = app.update(message);
     }
     assert!(app.archive_delete_target().is_some());
+    assert!(!app.can_select_settings_tab(SettingsTab::Code));
+    let _ = app.update(Message::SelectSettingsTab(SettingsTab::Code));
+    assert_eq!(app.settings_tab, SettingsTab::Archive);
+    assert!(app.archive_delete_target().is_some());
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         settings_settings().size,
@@ -1600,6 +1655,10 @@ async fn settings_return_focus_to_visible_controls_when_actions_disappear() {
     app.settings_tab = SettingsTab::Archive;
     for (event, expected) in [
         (
+            Message::WindowOpened(app.windows.settings.unwrap()),
+            "settings:archive",
+        ),
+        (
             Message::ArchiveDelete(ArchiveDelete::Request(ArchivedEntry::Space(0))),
             "archive-cancel",
         ),
@@ -1631,6 +1690,14 @@ async fn settings_return_focus_to_visible_controls_when_actions_disappear() {
         (
             Message::Space(crate::app::spaces::Message::RestoreSpace(0)),
             "settings:archive",
+        ),
+        (
+            Message::SelectSettingsTab(SettingsTab::Shortcuts),
+            "settings:shortcuts",
+        ),
+        (
+            Message::SelectSettingsTab(SettingsTab::General),
+            "settings:general",
         ),
         (
             Message::SelectSettingsTab(SettingsTab::LanguageServers),

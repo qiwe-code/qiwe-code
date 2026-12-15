@@ -50,3 +50,27 @@ async fn package_snapshots_reject_symlinks_and_external_directories() {
             .is_none()
     );
 }
+
+/// Supply an inert operation to exercise the review UI without running a package manager.
+pub(crate) fn review_fixture(root: &Path) -> (Reader, Arc<Plan>) {
+    let reader = Reader {
+        directory: root.into(),
+        executable: root.join("unused-reader"),
+        adapter: String::new(),
+        features: String::new(),
+        server_package: None,
+    };
+    let plan = Plan {
+        directory: root.into(),
+        root: root.into(),
+        command: Command {
+            program: "unused-manager".into(),
+            arguments: vec!["update".into()],
+            files: (0..25)
+                .map(|index| root.join(format!("change-{index}")))
+                .collect(),
+        },
+        snapshots: vec![None; 25],
+    };
+    (reader, Arc::new(plan))
+}

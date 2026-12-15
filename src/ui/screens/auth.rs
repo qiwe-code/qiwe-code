@@ -4,7 +4,7 @@ use crate::ui::theme::iced;
 use crate::{
     app::{
         App, Message,
-        auth::{Message as AuthMessage, Stage},
+        auth::{self, Message as AuthMessage, Stage},
         error_key,
     },
     domain::auth::Secret,
@@ -13,7 +13,7 @@ use crate::{
 };
 use iced::{
     Alignment, Element, Font, Length,
-    widget::{row, space, text},
+    widget::{container, row, space, text},
 };
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
@@ -50,7 +50,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                                 theme::compact_button(app.i18n.text(Key::CopyAuthCode))
                                     .style(theme::action(false))
                                     .keyboard_action(
-                                        "auth-copy",
+                                        auth::COPY,
                                         Message::Auth(AuthMessage::CopyCode)
                                     ),
                             ]
@@ -60,7 +60,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 content = content.push(
                     theme::text_button(app.i18n.text(Key::OpenBrowser))
                         .style(theme::primary)
-                        .keyboard_action("auth-browser", Message::OpenUrl(prompt.url.clone())),
+                        .keyboard_action(auth::BROWSER, Message::OpenUrl(prompt.url.clone())),
                 );
             }
         }
@@ -81,6 +81,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 .push(text(app.i18n.text(Key::TokenLabel)).size(14))
                 .push(
                     theme::text_field(&app.i18n.text(Key::TokenPlaceholder), dialog.token.expose())
+                        .id(auth::TOKEN_INPUT)
                         .secure(true)
                         .style(theme::validated_input(
                             dialog.error == Some(crate::domain::Failure::InvalidToken),
@@ -116,7 +117,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     }
     let mut actions = modal::actions().push(
         theme::text_button(app.i18n.text(Key::CancelSignIn))
-            .keyboard_action("auth-cancel", Message::Auth(AuthMessage::Cancel)),
+            .keyboard_action(auth::CANCEL, Message::Auth(AuthMessage::Cancel)),
     );
     if dialog.stage == Stage::Token {
         actions = actions.push(
@@ -131,13 +132,13 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         actions = actions.push(
             theme::text_button(app.i18n.text(Key::Retry))
                 .style(theme::primary)
-                .keyboard_action("auth-retry", Message::SignIn),
+                .keyboard_action(auth::RETRY, Message::SignIn),
         );
     }
     content = content.push(space().height(4)).push(actions);
     super::modal::overlay(
         base,
-        content.into(),
+        container(content).id(auth::DIALOG).into(),
         520.,
         Message::Auth(AuthMessage::Cancel),
     )

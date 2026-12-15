@@ -66,6 +66,16 @@ fn error_key(e: Error) -> Key {
 }
 
 impl App {
+    pub(super) fn focus_store(&self, id: impl Into<iced::widget::Id>) -> Task<Message> {
+        if self.settings_tab == super::SettingsTab::Store
+            && (self.windows.settings.is_some() || self.navigation == super::Navigation::Settings)
+        {
+            crate::ui::focus::focus_and_reveal(id)
+        } else {
+            Task::none()
+        }
+    }
+
     fn reset_store_results(&mut self) -> Task<Message> {
         self.store.expanded = None;
         self.store.confirm_remove = false;
@@ -121,8 +131,14 @@ impl App {
                 }
             }
             Event::Query(value) => {
+                let cleared = value.is_empty();
                 self.store.query = value;
-                return self.reset_store_results();
+                let reset = self.reset_store_results();
+                return if cleared {
+                    Task::batch([reset, self.focus_store("store-search")])
+                } else {
+                    reset
+                };
             }
             Event::InstalledOnly => {
                 self.store.installed_only = !self.store.installed_only;
@@ -132,16 +148,23 @@ impl App {
                 self.store.query.clear();
                 self.store.category = None;
                 self.store.installed_only = false;
-                return self.reset_store_results();
+                return Task::batch([self.reset_store_results(), self.focus_store("store-search")]);
             }
             Event::Details(id) => {
-                let closing =
-                    self.store.expanded.as_ref() == Some(&id) && !self.store.confirm_remove;
+                let cancel = self.store.confirm_remove && self.store.expanded.as_ref() == Some(&id);
+                let closing = self.store.expanded.as_ref() == Some(&id) && !cancel;
+                let focus = if cancel {
+                    format!("store-request-remove-{id}")
+                } else {
+                    format!("store-expand-{id}")
+                };
                 self.store.expanded = (!closing).then_some(id);
                 self.store.confirm_remove = false;
+                return self.focus_store(focus);
             }
             Event::AskRemove(id) if self.store.expanded.as_ref() == Some(&id) => {
                 self.store.confirm_remove = true;
+                return self.focus_store(format!("store-cancel-{id}"));
             }
             Event::ConfirmRemove(id)
                 if self.store.confirm_remove
@@ -209,13 +232,17 @@ impl App {
                         if theme {
                             return self.update_store(Event::Confirm);
                         }
+                        return self.focus_store("store-cancel");
                     }
                     Err(e) => self.store.error = Some(error_key(e)),
                 }
             }
             Event::Cancel => {
                 self.store.pending.clear();
-                self.store.install_target = None;
+                if let Some(id) = self.store.install_target.take() {
+                    return self.focus_store(format!("store-expand-{id}"));
+                }
+                return self.focus_store("store-search");
             }
             Event::Confirm if !self.store.busy => {
                 let mut files = std::mem::take(&mut self.store.pending);

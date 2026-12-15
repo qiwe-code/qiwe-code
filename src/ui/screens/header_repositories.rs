@@ -27,7 +27,7 @@ fn head(app: &App, repo: &Repository) -> String {
     }
 }
 
-pub(super) fn controls(app: &App) -> Element<'_, Message> {
+pub(super) fn controls(app: &App, width: f32) -> Element<'_, Message> {
     if !app.module_enabled(crate::modules::ModuleId::Git) {
         return Row::new().into();
     }
@@ -35,6 +35,14 @@ pub(super) fn controls(app: &App) -> Element<'_, Message> {
         return Row::new().into();
     };
     let multiple = repos.repositories.len() > 1;
+    // Leave room for the overflow button even with two long repository names.
+    let overflow = repos.repositories.len() > 2;
+    let badge_width = if multiple {
+        (width - 8. - if overflow { 44. } else { 0. }) / 2.
+    } else {
+        width
+    }
+    .clamp(0., theme::HEADER_REPOSITORY_WIDTH);
     let mut badges = Row::new().spacing(8).align_y(Alignment::Center);
     for (index, repo) in repos.repositories.iter().take(2).enumerate() {
         let branch = head(app, repo);
@@ -67,7 +75,7 @@ pub(super) fn controls(app: &App) -> Element<'_, Message> {
                     .padding([4, 3])
                     .style(theme::branch_badge),
                 )
-                .max_width(theme::HEADER_REPOSITORY_WIDTH)
+                .max_width(badge_width)
                 .id(if index == 0 {
                     "window-branch-button".to_owned()
                 } else {
@@ -84,7 +92,7 @@ pub(super) fn controls(app: &App) -> Element<'_, Message> {
             tooltip::Position::Bottom,
         ));
     }
-    if repos.repositories.len() > 2 {
+    if overflow {
         badges = badges.push(tooltip::view(
             focus::menu_trigger(
                 "header-repo-more",

@@ -563,15 +563,14 @@ impl App {
                 };
                 let focus = closed
                     .filter(|search| search.tab == self.preview().id)
-                    .and_then(|search| search.return_focus)
-                    .unwrap_or_else(|| format!("text-editor-{}", self.preview().id).into());
+                    .and_then(|search| search.return_focus);
                 // Both searches share a cancellation token. Resume an interrupted file scan.
                 let resume = if project && self.file_search().is_some_and(|search| search.busy) {
                     self.schedule_search(false)
                 } else {
                     Task::none()
                 };
-                return Task::batch([resume, operation::focus(focus)]);
+                return Task::batch([resume, self.restore_search_focus(focus)]);
             }
             Event::Replace(all) => {
                 let Some(search) = self.file_search() else {

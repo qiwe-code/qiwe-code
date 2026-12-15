@@ -2152,6 +2152,121 @@ fn sidebar_keyboard_selection_and_reordering_respect_pins_and_custom_shortcuts()
     );
 }
 
+#[tokio::test]
+async fn keyboard_pinned_projects_keep_focus_order_and_membership_across_sidebar_views() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    use iced::keyboard::{Modifiers, key::Named::*};
+    let mut app = state(Language::English);
+    app.save_blocked = true;
+    app.workspace.preferences.show_spaces_sidebar = true;
+    app.workspace
+        .create_space("Team".into(), vec!["api".into(), "docs".into()]);
+    app.workspace
+        .create_space("Web".into(), vec!["blog".into(), "client".into()]);
+    for (space, project) in [(0, 0), (1, 0), (1, 1)] {
+        app.workspace.spaces[space].projects[project].pinned = true;
+        app.workspace.spaces[space].collapsed = true;
+    }
+    app.workspace.select_project(1, 0);
+    let mut ui = WorkspaceKeyboard::new().await;
+    let combo = Modifiers::ALT | Modifiers::SHIFT;
+    let key = WorkspaceKeyboard::key;
+    let _ = ui.keys(&app, &[key(F6, Modifiers::NONE)]);
+    for (down, expected) in [
+        (true, [(1, 0), (0, 0), (1, 1), (0, 1)]),
+        (true, [(1, 0), (1, 1), (0, 0), (0, 1)]),
+        (true, [(1, 0), (1, 1), (0, 0), (0, 1)]),
+        (false, [(1, 0), (0, 0), (1, 1), (0, 1)]),
+    ] {
+        let events = ui.keys(&app, &[key(if down { ArrowDown } else { ArrowUp }, combo)]);
+        assert!(
+            matches!(
+                events.as_slice(),
+                [AppMessage::Space(Message::ReorderRow(0, Some(0), _))]
+            ),
+            "{events:?}"
+        );
+        let task = app.update(events.into_iter().next().unwrap());
+        ui.expect_focus(&app, task, "space:0:project:0").await;
+        assert_eq!(app.workspace.all_projects(), expected);
+        assert_eq!(app.workspace.directory(), Some(&PathBuf::from("blog")));
+    }
+    let before = app.workspace.all_projects();
+    let _ = app.update(AppMessage::ToggleAllProjects);
+    assert_eq!(app.workspace.all_projects(), before);
+    let mut ui = WorkspaceKeyboard::new().await;
+    let events = ui.keys(
+        &app,
+        &[
+            key(F6, Modifiers::NONE),
+            key(ArrowDown, Modifiers::NONE),
+            key(ArrowUp, combo),
+        ],
+    );
+    assert!(
+        matches!(
+            events.as_slice(),
+            [AppMessage::Space(Message::ReorderRow(0, Some(0), false))]
+        ),
+        "{events:?}"
+    );
+    let task = app.update(events.into_iter().next().unwrap());
+    ui.expect_focus(&app, task, "space:0:project:0").await;
+    assert_eq!(
+        app.workspace.all_projects(),
+        [(0, 0), (1, 0), (1, 1), (0, 1)]
+    );
+}
+
+#[test]
+fn keyboard_compact_space_form_reveals_each_project_and_keeps_actions_visible() {
+    use iced::{keyboard::key::Named::*, widget::Id};
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = state(language);
+        app.workspace.create_space(
+            "Team".into(),
+            (0..12)
+                .map(|index| format!("project-{index}").into())
+                .collect(),
+        );
+        let _ = app.update_space(Message::Edit(0));
+        let mut ui = iced_test::Simulator::with_size(settings(), (540., 360.), app.view());
+        for (key, id) in [
+            (Tab, "space-name"),
+            (Tab, "space-remove-project-0"),
+            (End, "space-remove-project-11"),
+            (Home, "space-remove-project-0"),
+            (End, "space-remove-project-11"),
+            (Tab, "space-add-project"),
+            (Tab, "space-delete"),
+            (Tab, "space-archive"),
+            (Tab, "space-cancel"),
+            (Tab, "space-create"),
+        ] {
+            ui.tap_key(key);
+            for target in [id, "space-create"] {
+                let field = ui.find(Id::new(target)).unwrap();
+                let bounds = field.bounds();
+                let visible = field
+                    .visible_bounds()
+                    .unwrap_or_else(|| panic!("{language:?} {target} after {key:?}"));
+                assert!(
+                    visible.width >= 32.
+                        && visible.height >= bounds.height - 0.1
+                        && visible.y + visible.height <= 360.,
+                    "{language:?} {target} after {key:?}: {visible:?} of {bounds:?}"
+                );
+            }
+        }
+        ui.tap_key(Enter);
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(), [AppMessage::Space(Message::Create)]),
+            "{messages:?}"
+        );
+    }
+}
+
 #[test]
 fn keyboard_moves_draft_folders_without_touching_the_saved_space() {
     use iced::{

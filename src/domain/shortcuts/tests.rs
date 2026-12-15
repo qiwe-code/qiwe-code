@@ -70,6 +70,48 @@ fn invalid_bindings_and_native_menu_conflicts_are_rejected() {
 }
 
 #[test]
+fn built_in_editing_and_window_keys_reject_new_bindings_but_keep_existing_settings() {
+    let mut protected = vec![];
+    for (key, shift) in [("X", false), ("V", false), ("Z", false), ("Z", true)] {
+        protected.push(Binding {
+            key: key.into(),
+            shift,
+            ..Command::Copy.default_binding()
+        });
+    }
+    let close = Binding {
+        key: "F4".into(),
+        control: false,
+        super_key: false,
+        alt: true,
+        shift: false,
+    };
+    assert_eq!(close.built_in(), !cfg!(target_os = "macos"));
+    if !cfg!(target_os = "macos") {
+        protected.push(close);
+    }
+    for binding in protected {
+        let mut shortcuts = Shortcuts::default();
+        assert_eq!(
+            shortcuts.assign(Command::GoToLine, binding.clone()),
+            Err(Rejection::Conflict)
+        );
+        assert_eq!(
+            shortcuts.binding(Command::GoToLine),
+            Command::GoToLine.default_binding()
+        );
+        let saved = Shortcuts(BTreeMap::from([(Command::GoToLine, binding.clone())]));
+        let mut loaded: Shortcuts =
+            serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        loaded.normalize();
+        assert_eq!(loaded.binding(Command::GoToLine), binding);
+    }
+    for command in Command::ALL {
+        assert!(!command.default_binding().built_in(), "{command:?}");
+    }
+}
+
+#[test]
 fn loading_conflicts_restores_unique_effective_bindings() {
     let mut shortcuts = Shortcuts(BTreeMap::from([
         (Command::GoToLine, Command::Copy.default_binding()),

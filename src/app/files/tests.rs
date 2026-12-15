@@ -206,6 +206,135 @@ async fn nestjs_file_menu_opens_the_generator_with_localized_flags_and_module() 
     }
 }
 
+#[tokio::test]
+async fn keyboard_compact_nestjs_form_navigates_choices_suggestions_and_preview() {
+    use crate::{
+        app::tabs::tests::WorkspaceKeyboard,
+        domain::nestjs::{Flag, Schematic},
+        infrastructure::{language_server::routing::Installed, nestjs::Workspace},
+    };
+    use iced::{keyboard::key::Named::*, widget::Id};
+    use nestjs::Event as Generator;
+    use std::{fs, sync::Arc};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let config = root.join("nest-cli.json");
+    fs::write(&config, r#"{"sourceRoot":"admin/src","projects":{"admin":{"sourceRoot":"admin/src"},"api":{"sourceRoot":"api/src"}}}"#).unwrap();
+    let mut keyboard = WorkspaceKeyboard::new().await;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.save_blocked = true;
+        app.i18n = Rc::new(I18n::new(language));
+        app.workspace.preferences.interface_animations = false;
+        app.workspace.preferences.nestjs_generator_checkboxes = true;
+        app.workspace.spaces[0].projects[0].directory = root.clone();
+        app.tree
+            .insert(root.clone(), vec![entry(config.to_str().unwrap(), false)]);
+        app.editor.packs = Arc::new(vec![Installed {
+            profile: crate::domain::language::pack::parse(
+                br#"{"schema":1,"id":"nestjs","version":"1.0.0","routes":[{"languages":{"ts":"typescript"},"server":{"program":"nest-adapter"}}]}"#,
+            ).unwrap(),
+            enabled: true,
+            executable: PathBuf::new(),
+        }]);
+        let _ = app.update_files(Event::OpenMenu(config.clone(), iced::Point::ORIGIN));
+        app.files.nestjs.workspace = Some(Workspace::discover(&root, &config).unwrap());
+        let task = app.update_nestjs(Generator::Open(Schematic::Controller));
+        keyboard.expect_focus(&app, task, nestjs::NAME_INPUT).await;
+        let _ = app.update_nestjs(Generator::Name("invoice".into()));
+        let _ = app.update_nestjs(Generator::Flags("--".into()));
+        fn view(app: &App) -> iced_test::Simulator<'_, Message, iced::Theme> {
+            iced_test::Simulator::with_size(iced::Settings::default(), (540., 360.), app.view())
+        }
+        let mut ui = view(&app);
+        for key in [Tab, ArrowRight, Tab, ArrowRight, Tab, Tab, Tab, End, Enter] {
+            ui.tap_key(key);
+        }
+        let bounds = ui
+            .find("--spec-file-suffix")
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        assert!(
+            bounds.height > 0. && bounds.y + bounds.height <= 360.,
+            "{bounds:?}"
+        );
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(events.as_slice(), [
+            Message::Files(Event::Nestjs(Generator::Schematic(Schematic::Decorator))),
+            Message::Files(Event::Nestjs(Generator::Project(Some(project)))),
+            Message::Files(Event::Nestjs(Generator::CompleteFlag(Flag::SpecFileSuffix))),
+        ] if project == "api"),
+            "{events:?}"
+        );
+        for event in events {
+            let _ = app.update(event);
+        }
+        assert_eq!(
+            app.files.nestjs.draft.as_ref().unwrap().flags,
+            "--spec-file-suffix "
+        );
+        let task = app.update_nestjs(Generator::Run);
+        keyboard.expect_focus(&app, task, nestjs::FLAGS_INPUT).await;
+        let mut ui = view(&app);
+        assert!(
+            ui.find(app.i18n.text(Key::NestInvalidFlags))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        drop(ui);
+        let _ = app.update_nestjs(Generator::Flags("--dry-run ".into()));
+        let mut ui = view(&app);
+        for _ in 0..4 {
+            ui.tap_key(Tab);
+        }
+        assert!(
+            ui.find(Id::new(nestjs::FLAGS_INPUT))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        for _ in 0..6 {
+            ui.tap_key(Tab);
+            ui.tap_key(Space);
+        }
+        for key in [Tab, Tab, Enter, Escape] {
+            ui.tap_key(key);
+        }
+        assert!(
+            ui.find(app.i18n.text(Key::NestPreview))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    Message::Files(Event::Nestjs(Generator::Flat(Some(true)))),
+                    Message::Files(Event::Nestjs(Generator::Flat(Some(false)))),
+                    Message::Files(Event::Nestjs(Generator::DryRun(false))),
+                    Message::Files(Event::Nestjs(Generator::Spec(Some(true)))),
+                    Message::Files(Event::Nestjs(Generator::Spec(Some(false)))),
+                    Message::Files(Event::Nestjs(Generator::SkipImport(true))),
+                    Message::Files(Event::Nestjs(Generator::Run)),
+                    Message::Files(Event::Nestjs(Generator::Close)),
+                ]
+            ),
+            "{events:?}"
+        );
+        // Dispatch only cancellation. The test never starts the generator.
+        let task = app.update(events.last().unwrap().clone());
+        keyboard
+            .expect_focus(&app, task, format!("project:{}", config.display()))
+            .await;
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 #[ignore = "requires Node and IWE_TEST_NEST_NODE_MODULES with the installed Nest CLI"]
@@ -996,6 +1125,276 @@ fn refreshing_one_subtree_prunes_removed_children_and_preserves_similar_siblings
 }
 
 #[test]
+fn keyboard_compact_project_dialog_reveals_the_name_and_validation_after_a_long_path() {
+    use iced::{keyboard::key::Named::*, widget::Id};
+    use operations::{Command, Event as Operation};
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let file = root.join("long-directory/".repeat(60)).join("file.txt");
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        app.workspace.spaces[0].projects[0].directory = root.clone();
+        let _ = app.update_files(Event::OpenMenu(file.clone(), iced::Point::ORIGIN));
+        let _ = app.update_files(Event::Operation(Operation::Command(Command::CreateFile)));
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (540., 360.), app.view());
+        for key in [Tab, Tab, Tab, Enter] {
+            ui.tap_key(key);
+        }
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Message::Files(Event::Operation(Operation::Confirm))]
+            ),
+            "{events:?}"
+        );
+        let _ = app.update(events.into_iter().next().unwrap());
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (540., 360.), app.view());
+        ui.tap_key(Tab);
+        for id in [
+            operations::NAME_INPUT,
+            "file-operation-cancel",
+            "file-operation-confirm",
+        ] {
+            let bounds = ui.find(Id::new(id)).unwrap().visible_bounds().unwrap();
+            assert!(
+                bounds.height >= 30. && bounds.y + bounds.height <= 360.,
+                "{id}: {bounds:?}"
+            );
+        }
+        assert!(
+            ui.find(app.i18n.text(Key::FileInvalidName))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        ui.tap_key(Escape);
+        assert!(matches!(
+            ui.into_messages().next(),
+            Some(Message::DismissDialog)
+        ));
+    }
+}
+
+#[test]
+fn keyboard_compact_project_menu_opens_and_dismisses_a_nested_command() {
+    use iced::keyboard::key::Named::*;
+    use operations::{Command, Event as Operation};
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().canonicalize().unwrap();
+    let point = iced::Point::new(526., 348.);
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        app.workspace.spaces[0].projects[0].directory = path.clone();
+        let _ = app.update_files(Event::OpenMenu(path.clone(), point));
+        fn view(app: &App) -> iced_test::Simulator<'_, Message, iced::Theme> {
+            iced_test::Simulator::with_size(iced::Settings::default(), (540., 360.), app.view())
+        }
+        let mut ui = view(&app);
+        ui.tap_key(Home);
+        ui.tap_key(ArrowRight);
+        let anchor = ui
+            .find(Submenu::New.id())
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Message::Files(Event::Options(Submenu::New))]
+            ),
+            "{events:?}"
+        );
+        let _ = app.update(events.into_iter().next().unwrap());
+        let _ = app.update_files(Event::OptionsAnchor(
+            Submenu::New,
+            path.clone(),
+            point,
+            Some(anchor),
+        ));
+        for close in [ArrowLeft, Escape] {
+            let mut ui = view(&app);
+            ui.tap_key(Home);
+            ui.tap_key(close);
+            let events = ui.into_messages().collect::<Vec<_>>();
+            assert!(
+                matches!(
+                    events.as_slice(),
+                    [Message::Files(Event::CloseOptions(Submenu::New))]
+                ),
+                "{events:?}"
+            );
+        }
+        let mut ui = view(&app);
+        ui.tap_key(Home);
+        ui.tap_key(ArrowDown);
+        let bounds = ui
+            .find(app.i18n.text(Key::FileNewFolder))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
+        assert!(
+            bounds.x >= 0.
+                && bounds.y >= 0.
+                && bounds.x + bounds.width <= 540.
+                && bounds.y + bounds.height <= 360.,
+            "{bounds:?}"
+        );
+        ui.tap_key(Enter);
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Message::Files(Event::Operation(Operation::Command(
+                    Command::CreateFolder
+                )))]
+            ),
+            "{events:?}"
+        );
+    }
+}
+
+#[test]
+fn keyboard_project_header_and_retry_remain_available_without_file_rows() {
+    use iced::keyboard::key::Named::*;
+    let mut app = app();
+    app.workspace.preferences.show_spaces_sidebar = false;
+    let root = PathBuf::from("/project");
+    app.files.errors.insert(root.clone(), Failure::Read);
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    for key in [F6, Enter, Tab, Space] {
+        ui.tap_key(key);
+    }
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(events.as_slice(), [
+        Message::Files(Event::Retry(path)),
+        Message::Files(Event::BehaviorMenu(Some(_)))
+    ] if path == &root),
+        "{events:?}"
+    );
+    app.files.errors.clear();
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    ui.tap_key(F6);
+    ui.tap_key(Enter);
+    assert!(matches!(
+        ui.into_messages().next(),
+        Some(Message::Files(Event::BehaviorMenu(Some(_))))
+    ));
+}
+
+#[tokio::test]
+async fn keyboard_project_rename_returns_to_the_source_or_the_indexed_destination() {
+    use crate::{
+        app::tabs::tests::WorkspaceKeyboard,
+        infrastructure::file_operations::{Operation, Request},
+    };
+    use iced::keyboard::{Modifiers, key::Named::*};
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let parent = root.join("src");
+    let old = parent.join("old.txt");
+    let new = parent.join("new.txt");
+    let mut app = app();
+    app.save_blocked = true;
+    app.workspace.preferences.show_spaces_sidebar = false;
+    app.workspace.spaces[0].projects[0].directory = root.clone();
+    let _ = app.load_file_tree();
+    app.expanded.insert(parent.clone());
+    app.tree
+        .insert(root, vec![entry(parent.to_str().unwrap(), true)]);
+    app.tree
+        .insert(parent.clone(), vec![entry(old.to_str().unwrap(), false)]);
+    let mut ui = WorkspaceKeyboard::new().await;
+    let key = |key| WorkspaceKeyboard::key(key, Modifiers::NONE);
+    let menu = WorkspaceKeyboard::key(F10, Modifiers::SHIFT);
+    let _ = ui.keys(&app, &[key(F6), key(ArrowRight)]);
+    for cancel in [true, false] {
+        let events = ui.keys(&app, std::slice::from_ref(&menu));
+        assert!(
+            matches!(events.as_slice(), [Message::Files(Event::OpenMenu(path, _))] if path == &old),
+            "{events:?}"
+        );
+        let _ = app.update(events.into_iter().next().unwrap());
+        let events = ui.keys(
+            &app,
+            &[
+                key(Home),
+                key(ArrowDown),
+                key(ArrowDown),
+                key(ArrowDown),
+                key(ArrowDown),
+                key(Enter),
+            ],
+        );
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Message::Files(Event::Operation(
+                    operations::Event::Command(operations::Command::Rename)
+                ))]
+            ),
+            "{events:?}"
+        );
+        let task = app.update(events.into_iter().next().unwrap());
+        ui.expect_focus(&app, task, operations::NAME_INPUT).await;
+        if cancel {
+            let events = ui.keys(&app, &[key(Escape)]);
+            assert!(
+                matches!(events.as_slice(), [Message::DismissDialog]),
+                "{events:?}"
+            );
+            let task = app.update(Message::DismissDialog);
+            ui.expect_focus(&app, task, format!("project:{}", old.display()))
+                .await;
+        }
+    }
+    let request = Request {
+        operation: Operation::Move,
+        source: Some(old),
+        destination: Some(new.clone()),
+    };
+    // Supply the worker result and the subsequent directory refresh separately.
+    let _ = app.update_files(Event::Operation(operations::Event::Done(request, Ok(()))));
+    let mut entries = (0..80)
+        .map(|index| {
+            entry(
+                parent
+                    .join(format!("file-{index:02}.txt"))
+                    .to_str()
+                    .unwrap(),
+                false,
+            )
+        })
+        .collect::<Vec<_>>();
+    entries.push(entry(new.to_str().unwrap(), false));
+    let task = app.update_files(Event::Index(
+        app.files.epoch,
+        project_index::Event::Directory(parent, Ok(entries)),
+    ));
+    ui.expect_focus(&app, task, format!("project:{}", new.display()))
+        .await;
+    let menu = ui.keys(&app, &[menu]);
+    assert!(
+        matches!(menu.as_slice(), [Message::Files(Event::OpenMenu(path, point))]
+        if path == &new && (0.0..720.0).contains(&point.y)),
+        "{menu:?}"
+    );
+    let events = ui.keys(&app, &[key(Enter)]);
+    assert!(
+        matches!(events.as_slice(), [Message::OpenFile(path)] if path == &new),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn revealing_an_open_file_expands_uncached_parents_and_selects_the_file() {
     let mut app = app();
     let path = PathBuf::from("/project/src/deep/file.rs");
@@ -1016,6 +1415,52 @@ fn revealing_an_open_file_expands_uncached_parents_and_selects_the_file() {
         vec![entry("/project/src/deep/file.rs", false)],
     );
     assert!(app.files.reveal.is_none());
+}
+
+#[tokio::test]
+async fn keyboard_project_locate_waits_for_the_file_without_stealing_editor_focus() {
+    use crate::{app::tabs::tests::WorkspaceKeyboard, ui::code::Document};
+    use iced::keyboard::{Modifiers, key::Named::*};
+    let key = |key| WorkspaceKeyboard::key(key, Modifiers::NONE);
+    for leave in [false, true] {
+        let mut app = app();
+        app.save_blocked = true;
+        app.workspace.preferences.show_spaces_sidebar = false;
+        let path = PathBuf::from("/project/src/main.txt");
+        directory(&mut app, "/project", vec![entry("/project/src", true)]);
+        let _ = app.open_file(path.clone());
+        let tab = app.preview().id;
+        let _ = app.finish_preview(tab, Ok(Document::plain("text".into())));
+        let mut ui = WorkspaceKeyboard::new().await;
+        let events = ui.keys(&app, &[key(F6), key(Tab), key(Enter)]);
+        assert!(
+            matches!(events.as_slice(), [Message::Files(Event::RevealOpened)]),
+            "{events:?}"
+        );
+        let _ = app.update_files(Event::RevealOpened);
+        let editor = format!("text-editor-{tab}");
+        if leave {
+            ui.expect_focus(
+                &app,
+                iced::widget::operation::focus(editor.clone()),
+                editor.clone(),
+            )
+            .await;
+        }
+        let task = app.update_files(Event::Index(
+            app.files.epoch,
+            project_index::Event::Directory(
+                "/project/src".into(),
+                Ok(vec![entry("/project/src/main.txt", false)]),
+            ),
+        ));
+        let expected = if leave {
+            editor
+        } else {
+            format!("project:{}", path.display())
+        };
+        ui.expect_focus(&app, task, expected).await;
+    }
 }
 
 #[test]

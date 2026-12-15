@@ -243,3 +243,62 @@ fn branch_pane_settings_change_click_behavior_without_changing_filter() {
     assert_eq!(app.modules.git.pane.focused, Some(key("feature/a")));
     assert_eq!(app.modules.git.branch, Some(key("main")));
 }
+
+#[tokio::test]
+async fn keyboard_space_toggles_branches_and_collapsed_groups_without_changing_the_filter() {
+    use crate::app::{modules::host_message, tabs::tests::WorkspaceKeyboard};
+    use iced::{
+        keyboard::{Modifiers, key::Named},
+        widget::operation,
+    };
+    let mut app = app();
+    app.save_blocked = true;
+    app.modules.git.branch = Some(key("main"));
+    let mut ui = WorkspaceKeyboard::new().await;
+    let group = "branch-group:false/feature".to_owned();
+    let branch = "branch-refs/heads/main".to_owned();
+    for (row, count) in [(&branch, 1), (&group, 3), (&branch, 2)] {
+        ui.expect_focus(&app, operation::focus(row.clone()), row.clone())
+            .await;
+        let events = ui
+            .keys(
+                &app,
+                &[WorkspaceKeyboard::key(Named::Space, Modifiers::NONE)],
+            )
+            .into_iter()
+            .map(host_message)
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Message::BranchSelection(Event::Toggle(_))]
+            ),
+            "{events:?}"
+        );
+        for event in events {
+            let _ = app.update(event);
+        }
+        assert_eq!(app.modules.git.branch_selection.selected.len(), count);
+        assert_eq!(app.modules.git.branch, Some(key("main")));
+        assert!(
+            !app.modules
+                .git
+                .expanded_branch_folders
+                .contains("false/feature")
+        );
+    }
+    assert_eq!(
+        app.modules.git.branch_selection.selected,
+        BTreeSet::from([key("feature/a"), key("feature/nested/b")])
+    );
+    ui.expect_focus(&app, operation::focus(group.clone()), group)
+        .await;
+    for event in ui.keys(
+        &app,
+        &[WorkspaceKeyboard::key(Named::F10, Modifiers::SHIFT)],
+    ) {
+        let _ = app.update(host_message(event));
+    }
+    assert!(app.modules.git.git_actions.bulk.menu.is_some());
+    assert!(!app.modules.git.git_actions.pending);
+}

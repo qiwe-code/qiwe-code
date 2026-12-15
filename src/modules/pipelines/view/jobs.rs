@@ -84,24 +84,25 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         .as_ref()
         .is_some_and(|details| details.cancelable)
     {
+        let cancel = (!busy).then_some(Message::Jobs(Event::Control(
+            run.id,
+            Action::CancelPipeline,
+        )));
         heading = heading.push(
-            container(
+            container(focus::optional_setting(
+                "jobs-cancel-pipeline",
                 theme::compact_button(app.i18n.text(Key::CancelPipeline))
                     .style(theme::action(false))
-                    .keyboard_action(
-                        "jobs-cancel-pipeline",
-                        (!busy).then_some(Message::Jobs(Event::Control(
-                            run.id,
-                            Action::CancelPipeline,
-                        ))),
-                    ),
-            )
+                    .on_press_maybe(cancel.clone()),
+                cancel,
+            ))
             .id("cancel-pipeline"),
         );
     }
-    let mut body = Column::new().spacing(6);
+    // Keep the jobs in the same widget slots while an action is in progress.
+    let mut notices = Column::new().spacing(6);
     if app.state.jobs.pending.is_some() {
-        body = body.push(
+        notices = notices.push(
             text(app.i18n.text(Key::JobActionPending))
                 .size(12)
                 .style(theme::MUTED.text()),
@@ -122,7 +123,7 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         } else {
             error_key(error)
         };
-        body = body.push(
+        notices = notices.push(
             row![
                 text(app.i18n.text(key))
                     .size(12)
@@ -146,6 +147,7 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             .align_y(Alignment::Center),
         );
     }
+    let mut body = Column::new().spacing(6);
     if let Some(details) = &app.state.jobs.details {
         if details.stages.iter().all(|stage| stage.jobs.is_empty()) {
             body = body.push(
@@ -239,18 +241,18 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                 .align_y(Alignment::Center);
                 for action in &job.actions {
                     let label = action_label(provider, *action);
+                    let command = (!busy).then_some(Message::Jobs(Event::Control(
+                        run.id,
+                        Action::Job(job.id, *action),
+                    )));
                     item = item.push(
-                        container(
+                        container(focus::optional_setting(
+                            format!("jobs-control-{}-{action:?}", job.id),
                             theme::compact_button(app.i18n.text(label))
                                 .style(theme::action(false))
-                                .keyboard_action(
-                                    format!("jobs-control-{}-{action:?}", job.id),
-                                    (!busy).then_some(Message::Jobs(Event::Control(
-                                        run.id,
-                                        Action::Job(job.id, *action),
-                                    ))),
-                                ),
-                        )
+                                .on_press_maybe(command.clone()),
+                            command,
+                        ))
                         .id(format!("job-action-{}-{action:?}", job.id)),
                     );
                 }
@@ -289,7 +291,7 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             Message::ExplainMenu(crate::domain::explain::Target::Pipeline(run.clone()), point)
         },),
         divider(),
-        scrollable(container(body).padding([8, 16]))
+        scrollable(container(column![notices, body].spacing(6)).padding([8, 16]))
             .id("pipeline-jobs")
             .style(theme::scroll)
             .height(Length::Fill),

@@ -2,8 +2,8 @@
 
 mod control;
 pub(crate) use control::{
-    ScrollText, adjustable, control, draw_focus_ring, menu_row, menu_row_with_id, menu_trigger,
-    optional_setting, reading, setting, tree_link, tree_row,
+    ScrollText, adjustable, control, draw_focus_ring, indexed_row, menu_row, menu_row_with_id,
+    menu_trigger, optional_setting, reading, setting, tree_link, tree_row,
 };
 
 use crate::ui::theme::iced;
@@ -14,6 +14,7 @@ use iced::{
         widget::{
             Operation, Tree,
             operation::{self, Outcome, focusable},
+            tree,
         },
     },
     keyboard::{self, key::Named},
@@ -123,6 +124,33 @@ pub(crate) fn rows<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a,
         navigation: None,
         content: content.into(),
         scope: Scope::Rows(None),
+    })
+}
+
+/// Keep focus on a live list's row after inserts and removals. Wrap its scrollable
+/// and optional empty-list fallback so any replacement row can also be revealed.
+/// If the fallback was removed too, stay on the first enabled control in the list.
+pub(crate) fn retain_rows<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    fallback: Option<&'static str>,
+) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content: content.into(),
+        scope: Scope::RetainRows(fallback, None),
+    })
+}
+
+/// A viewport change has its own focus policy. Only retain rows on the same page.
+pub(crate) fn retain_page<'a, M: 'a>(
+    content: Element<'a, M>,
+    list: u64,
+    start: usize,
+) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content,
+        scope: Scope::RetainRows(None, Some((list, start))),
     })
 }
 
@@ -237,22 +265,29 @@ pub(crate) fn header_strip<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Ele
     })
 }
 
+const WORKSPACE: &str = "workspace-focus";
+
 pub(crate) fn panels<'a, Message: 'a>(
     content: Element<'a, Message>,
     shortcuts: &crate::domain::shortcuts::Shortcuts,
 ) -> Element<'a, Message> {
     Element::new(Input {
         navigation: None,
-        content,
+        content: iced::widget::container(content).id(WORKSPACE).into(),
         scope: Scope::Panels([shortcuts.claims_f6(false), shortcuts.claims_f6(true)]),
     })
 }
 
-pub(crate) fn settings<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+pub(crate) fn settings<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    shortcuts: &crate::domain::shortcuts::Shortcuts,
+) -> Element<'a, Message> {
+    // Only Close Tab also acts on a secondary window.
+    let close = shortcuts.binding(crate::domain::shortcuts::Command::CloseTab);
     Element::new(Input {
         navigation: None,
         content,
-        scope: Scope::Settings,
+        scope: Scope::Settings([close.is_f6(false), close.is_f6(true)]),
     })
 }
 
@@ -273,12 +308,13 @@ enum Scope {
     Primary(&'static str),
     Filtered(&'static str),
     Rows(Option<&'static str>),
+    RetainRows(Option<&'static str>, Option<(u64, usize)>),
     InlineStrip,
     ActionRow,
     Strip { header: bool },
     Inactive,
     Panels([bool; 2]),
-    Settings,
+    Settings([bool; 2]),
     Menu,
     Form,
     Tree { popup: bool },
@@ -399,11 +435,42 @@ struct Input<'a, Message> {
     navigation: Option<Navigation<'a, Message>>,
 }
 
+struct RowFocus {
+    previous: Option<(iced::widget::Id, usize)>,
+    page: Option<(u64, usize)>,
+}
+
 impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        if matches!(self.scope, Scope::RetainRows(..)) {
+            tree::Tag::of::<RowFocus>()
+        } else {
+            tree::Tag::stateless()
+        }
+    }
+    fn state(&self) -> tree::State {
+        if let Scope::RetainRows(_, page) = self.scope {
+            tree::State::new(RowFocus {
+                previous: None,
+                page,
+            })
+        } else {
+            tree::State::None
+        }
+    }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
     }
     fn diff(&self, tree: &mut Tree) {
+        if let Scope::RetainRows(_, page) = self.scope {
+            let focus = tree.state.downcast_mut::<RowFocus>();
+            focus.previous = if focus.page == page {
+                control::focused_row(&tree.children[0])
+            } else {
+                None
+            };
+            focus.page = page;
+        }
         tree.diff_children(std::slice::from_ref(&self.content));
     }
     fn size(&self) -> Size<Length> {
@@ -415,9 +482,37 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.content
+        let node = self
+            .content
             .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
+            .layout(&mut tree.children[0], renderer, limits);
+        if let Scope::RetainRows(fallback, _) = self.scope
+            && let Some((id, index)) = tree.state.downcast_mut::<RowFocus>().previous.take()
+        {
+            let layout = Layout::new(&node);
+            let mut rows = TreeRows {
+                restore: Some(id),
+                fallback,
+                ..Default::default()
+            };
+            self.operate(tree, layout, renderer, &mut rows);
+            if rows.focused.is_none()
+                && !rows.other_focus
+                && let Some(target) = rows
+                    .matched
+                    .or_else(|| {
+                        rows.indices
+                            .get(index)
+                            .or_else(|| rows.indices.last())
+                            .copied()
+                    })
+                    .or(rows.empty_target)
+                    .or_else(|| (fallback.is_some() && rows.fields > 0).then_some(0))
+            {
+                self.focus_field(tree, layout, renderer, target);
+            }
+        }
+        node
     }
     fn operate(
         &mut self,
@@ -487,9 +582,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
         }) = event
         {
             let target = match (self.scope, key) {
-                (Scope::Panels(_) | Scope::Settings, Named::F6)
+                (Scope::Panels(claimed) | Scope::Settings(claimed), Named::F6)
                     if (modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT)
-                        && !matches!(self.scope, Scope::Panels(claimed) if claimed[usize::from(modifiers.shift())]) =>
+                        && !claimed[usize::from(modifiers.shift())] =>
                 {
                     let mut panels = Panels::default();
                     self.operate(tree, layout, renderer, &mut panels);
@@ -565,7 +660,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                 (
                     Scope::Form
                     | Scope::Modal
-                    | Scope::Settings
+                    | Scope::Settings(_)
                     | Scope::Menu
                     | Scope::Strip { .. },
                     Named::Tab,
@@ -595,22 +690,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                 _ => None,
             };
             if let Some(target) = target {
-                let mut focus = FocusField {
-                    target,
-                    ..Default::default()
-                };
-                self.operate(tree, layout, renderer, &mut focus);
-                if !focus.offsets.is_empty() {
-                    self.operate(
-                        tree,
-                        layout,
-                        renderer,
-                        &mut Reveal {
-                            next: 0,
-                            offsets: focus.offsets,
-                        },
-                    );
-                }
+                self.focus_field(tree, layout, renderer, target);
                 shell.request_redraw();
                 shell.capture_event();
                 return;
@@ -793,6 +873,10 @@ struct RowInfo {
 
 #[derive(Default)]
 struct TreeRows {
+    restore: Option<iced::widget::Id>,
+    matched: Option<usize>,
+    fallback: Option<&'static str>,
+    empty_target: Option<usize>,
     action_start: Option<usize>,
     paging: bool,
     entering_height: Option<f32>,
@@ -807,6 +891,33 @@ struct TreeRows {
     indices: Vec<usize>,
     depths: Vec<usize>,
     focused: Option<(usize, Option<bool>)>,
+}
+
+impl<Message> Input<'_, Message> {
+    fn focus_field(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        target: usize,
+    ) {
+        let mut focus = FocusField {
+            target,
+            ..Default::default()
+        };
+        self.operate(tree, layout, renderer, &mut focus);
+        if !focus.offsets.is_empty() {
+            self.operate(
+                tree,
+                layout,
+                renderer,
+                &mut Reveal {
+                    next: 0,
+                    offsets: focus.offsets,
+                },
+            );
+        }
+    }
 }
 
 impl Operation for TreeRows {
@@ -834,7 +945,7 @@ impl Operation for TreeRows {
 
     fn custom(
         &mut self,
-        _: Option<&iced::widget::Id>,
+        id: Option<&iced::widget::Id>,
         bounds: Rectangle,
         state: &mut dyn std::any::Any,
     ) {
@@ -849,6 +960,9 @@ impl Operation for TreeRows {
         if let Some(row) = state.downcast_ref::<RowInfo>()
             && row.menu == self.menu
         {
+            if id.is_some() && id == self.restore.as_ref() {
+                self.matched = Some(self.fields);
+            }
             self.indices.push(self.fields);
             if self.paging {
                 self.positions.push(bounds.y);
@@ -878,6 +992,11 @@ impl Operation for TreeRows {
                 self.page_height = self.viewport_height;
                 self.focused = Some((self.depths.len() - 1, None));
             }
+        }
+        if let Some(target) = self.fallback
+            && id == Some(&iced::widget::Id::new(target))
+        {
+            self.empty_target = Some(self.fields);
         }
         self.filter_focused |= field.is_focused() && id.is_some() && id == self.filter.as_ref();
         self.other_focus |= field.is_focused() && self.indices.last() != Some(&self.fields);
@@ -932,6 +1051,108 @@ impl TreeRows {
             _ => None,
         }
     }
+}
+
+/// Resolve the target after the overlay closes, when rows may have changed or disappeared.
+pub(crate) fn restore<M: Send + 'static>(
+    origin: Option<iced::widget::Id>,
+    fallback: Option<iced::widget::Id>,
+) -> iced::Task<M> {
+    Restore {
+        choices: [origin, fallback],
+        ..Default::default()
+    }
+    .run()
+}
+
+/// A background result may replace a focused widget. Respect any later focus change.
+pub(crate) fn focus_if_idle<M: Send + 'static>(id: impl Into<iced::widget::Id>) -> iced::Task<M> {
+    Restore {
+        choices: [Some(id.into()), None],
+        idle_only: true,
+        ..Default::default()
+    }
+    .run()
+}
+
+#[derive(Default)]
+struct Restore {
+    idle_only: bool,
+    occupied: bool,
+    choices: [Option<iced::widget::Id>; 2],
+    found: [Option<usize>; 2],
+    panels: Panels,
+}
+
+impl Restore {
+    fn run<M: Send + 'static>(self) -> iced::Task<M> {
+        iced::advanced::widget::operate(operation::scope(WORKSPACE.into(), self)).discard()
+    }
+}
+
+impl Operation for Restore {
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        visit(self);
+    }
+
+    fn custom(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        bounds: Rectangle,
+        state: &mut dyn std::any::Any,
+    ) {
+        self.panels.custom(id, bounds, state);
+    }
+
+    fn focusable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        bounds: Rectangle,
+        field: &mut dyn focusable::Focusable,
+    ) {
+        if self.idle_only && field.is_focused() && id != self.choices[0].as_ref() {
+            self.occupied = true;
+        }
+        for (choice, found) in self.choices.iter().zip(&mut self.found) {
+            if id.is_some() && id == choice.as_ref() && found.is_none() {
+                *found = Some(self.panels.index);
+            }
+        }
+        self.panels.focusable(id, bounds, field);
+    }
+
+    fn finish(&self) -> Outcome<()> {
+        if self.idle_only && (self.occupied || self.panels.shell || self.found[0].is_none()) {
+            return Outcome::None;
+        }
+        let Some(target) = self
+            .found
+            .into_iter()
+            .flatten()
+            .next()
+            .or_else(|| self.panels.targets.get(self.panels.first_panel).copied())
+            .or_else(|| self.panels.targets.first().copied())
+            .or_else(|| (self.panels.index > 0).then_some(0))
+        else {
+            return Outcome::None;
+        };
+        Outcome::Chain(Box::new(FocusField {
+            target,
+            ..Default::default()
+        }))
+    }
+}
+
+/// Reveal a field inside a dialog without clearing focus behind it.
+pub(crate) fn focus_in<M: Send + 'static>(
+    scope: &'static str,
+    target: &'static str,
+) -> iced::Task<M> {
+    let focus = FocusField {
+        id: Some(target.into()),
+        ..Default::default()
+    };
+    iced::advanced::widget::operate(operation::scope(scope.into(), focus)).discard()
 }
 
 /// Restore keyboard focus to a replacement control and reveal it inside its scrollers.

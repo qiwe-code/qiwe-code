@@ -77,6 +77,21 @@ fn tab_context_menu_and_rename_field_emit_actions_for_the_right_tab() {
 }
 
 #[test]
+fn printable_alt_graph_text_keeps_its_utf8_bytes_and_control_sequences_still_work() {
+    let modifiers = Modifiers::CTRL | Modifiers::ALT;
+    let key = Key::Character("q".into());
+    for text in ["@", "ą", "e\u{301}"] {
+        assert_eq!(
+            input::encode(&key, Some(text), modifiers, false),
+            Some(text.as_bytes().to_vec())
+        );
+    }
+    for text in [None, Some(""), Some("\u{11}")] {
+        assert_eq!(input::encode(&key, text, modifiers, false), Some(vec![17]));
+    }
+}
+
+#[test]
 fn terminal_input_supports_unicode_interrupts_and_cursor_modes() {
     assert_eq!(
         input::encode(&Key::Named(Named::F2), None, Modifiers::empty(), false),
@@ -820,6 +835,80 @@ fn shell_keeps_function_keys_and_tab_until_reverse_panel_navigation() {
         matches!(events.last(), Some(Event::Select(42))),
         "{events:?}"
     );
+}
+
+#[test]
+fn custom_f6_and_letter_bindings_do_not_steal_shell_input_across_layouts() {
+    use crate::domain::shortcuts::{Binding, Command, Shortcuts};
+    use iced::keyboard::key::Code;
+    let mut shortcuts = Shortcuts::default();
+    let binding = Binding {
+        key: "F6".into(),
+        shift: false,
+        control: false,
+        super_key: false,
+        alt: false,
+    };
+    shortcuts
+        .assign(Command::CloseTab, binding.clone())
+        .unwrap();
+    shortcuts
+        .assign(
+            Command::GoToLine,
+            Binding {
+                key: "U".into(),
+                control: true,
+                ..binding
+            },
+        )
+        .unwrap();
+    let parser = vt100::Parser::new(24, 80, 2);
+    let search = Search::default();
+    let screen = Screen {
+        screen: parser.screen(),
+        search: &search,
+        pending_focus: Some(FocusTarget::Screen),
+        request: 42,
+        revision: 0,
+        size: 14.,
+        line_height: 1.4,
+        font: theme::code_font(),
+        interactive: true,
+        running: true,
+    };
+    let mut ui =
+        iced_test::Simulator::new(crate::ui::focus::panels(focus::view(screen), &shortcuts));
+    ui.simulate([iced::Event::Window(window::Event::RedrawRequested(
+        iced::time::Instant::now(),
+    ))]);
+    assert_eq!(ui.tap_key(Named::F6), iced::event::Status::Captured);
+    for (control, interrupt) in [("u", "c"), ("г", "с"), ("ú", "c")] {
+        assert_eq!(
+            ui.simulate([
+                press(Key::Character(control.into()), Code::KeyU, Modifiers::CTRL),
+                press(
+                    Key::Character(interrupt.into()),
+                    Code::KeyC,
+                    Modifiers::CTRL
+                ),
+            ]),
+            [iced::event::Status::Captured; 2]
+        );
+    }
+    ui.simulate([press(
+        Key::Character("ć".into()),
+        Code::KeyC,
+        Modifiers::CTRL | Modifiers::ALT,
+    )]);
+    let input = ui
+        .into_messages()
+        .filter_map(|event| match event {
+            Event::Input(42, bytes) => Some(bytes),
+            _ => None,
+        })
+        .flatten()
+        .collect::<Vec<_>>();
+    assert_eq!(input, "\x1b[17~\x15\x03\x15\x03\x15\x03ć".as_bytes());
 }
 
 #[test]

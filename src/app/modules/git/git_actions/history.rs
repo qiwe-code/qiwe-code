@@ -40,6 +40,24 @@ impl App {
         }
         let actions = &mut self.modules.git.git_actions;
         match event {
+            Event::CancelRead(request)
+                if request == actions.request
+                    && actions.pending
+                    && actions
+                        .history
+                        .dialog
+                        .as_ref()
+                        .is_some_and(|dialog| dialog.action.reads()) =>
+            {
+                let Some(handle) = actions.history.pending_read.take() else {
+                    return Task::none();
+                };
+                handle.abort();
+                // Discard a completion already queued when the user cancelled.
+                actions.request += 1;
+                actions.pending = false;
+                return self.update_git(Message::Close);
+            }
             Event::MenuInspected(request, result) if request == actions.request => {
                 if actions.menu.is_some() || actions.history.menu.is_some() {
                     actions.history.commit_menu_loading = false;
@@ -97,6 +115,7 @@ impl App {
             Event::Finished(request, result, context)
                 if request == actions.request && actions.pending =>
             {
+                actions.history.pending_read = None;
                 actions.pending = false;
                 let Some(dialog) = &mut actions.history.dialog else {
                     return Task::none();
@@ -367,7 +386,8 @@ impl App {
         actions.pending = true;
         actions.request += 1;
         let request = actions.request;
-        Task::perform(
+        let read_only = dialog.action.reads();
+        let operation = Task::perform(
             async move {
                 let result = git::execute(
                     &dialog.target,
@@ -384,6 +404,12 @@ impl App {
                 (result, context)
             },
             move |(result, context)| task(Event::Finished(request, result, context)),
-        )
+        );
+        if !read_only {
+            return operation;
+        }
+        let (operation, handle) = operation.abortable();
+        actions.history.pending_read = Some(handle.abort_on_drop());
+        operation
     }
 }

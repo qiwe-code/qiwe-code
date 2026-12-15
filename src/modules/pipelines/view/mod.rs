@@ -225,7 +225,10 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     }
     use crate::modules::pipelines::jobs::{Event as Job, overview::Event as Summary};
     let panel = crate::ui::context_menu::window_anchor(
-        focus::filtered_list(panel, "pipeline-search"),
+        focus::filtered_list(
+            focus::retain_rows(panel, Some("pipeline-search")),
+            "pipeline-search",
+        ),
         |message, point| match message {
             Message::Jobs(Job::Overview(Summary::Open(run, target, _))) => {
                 Message::Jobs(Job::Overview(Summary::Open(run, target, point)))

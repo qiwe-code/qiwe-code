@@ -1700,7 +1700,7 @@ impl App {
             self.files.selected_path = self.preview().path.clone();
         }
         Task::batch([
-            self.focus_active_editor(),
+            self.focus_selected_tab(),
             self.restore_preview_scroll(),
             self.reveal_tab(),
             self.refresh_preview(),
@@ -1911,7 +1911,19 @@ impl App {
         if self.tabs.files.is_empty() {
             self.tabs.files.push(Preview::default());
             self.tabs.active = 0;
-            return Task::none();
+            let row = self.files.selected_path.as_ref().filter(|_| {
+                self.file_panel_visible
+                    && self.file_panel == crate::domain::workspace::FilePanel::Project
+            });
+            let fallback = if self.workspace.directory().is_some() {
+                "empty-search"
+            } else {
+                "empty-new-space"
+            };
+            return crate::ui::focus::restore(
+                row.map(|path| format!("project:{}", path.display()).into()),
+                Some(fallback.into()),
+            );
         }
         self.tabs.active = self
             .tabs
@@ -2163,9 +2175,32 @@ impl App {
         Some(self.read_preview(id, source))
     }
 
+    fn focus_selected_tab(&self) -> Task<Message> {
+        let tab = self.preview();
+        if self.editor_buffer().is_some() {
+            return self.focus_active_editor();
+        }
+        let target = if tab.image.is_some() {
+            format!("image-preview-{}", tab.id)
+        } else if self.markdown_view_mode()
+            == Some(crate::domain::workspace::MarkdownViewMode::Preview)
+        {
+            crate::ui::markdown::PREVIEW_FOCUS.to_owned()
+        } else {
+            "tab-actions-trigger".to_owned()
+        };
+        self.focus_tab_control(target)
+    }
+
     pub(super) fn focus_active_editor(&self) -> Task<Message> {
-        if self.editor_buffer().is_none()
-            || self.search_everywhere.dialog.is_some()
+        if self.editor_buffer().is_none() {
+            return Task::none();
+        }
+        self.focus_tab_control(format!("text-editor-{}", self.preview().id))
+    }
+
+    fn focus_tab_control(&self, target: String) -> Task<Message> {
+        if self.search_everywhere.dialog.is_some()
             || self.explain.setup.is_some()
             || self.file_search().is_some()
             || self.line_navigation.is_some()
@@ -2176,7 +2211,6 @@ impl App {
         {
             return Task::none();
         }
-        let editor = format!("text-editor-{}", self.preview().id);
         if self.file_panel_visible
             && matches!(
                 self.file_panel,
@@ -2184,9 +2218,9 @@ impl App {
                     | crate::domain::workspace::FilePanel::Project
             )
         {
-            return crate::ui::focus::focus_after_preview(editor);
+            return crate::ui::focus::focus_after_preview(target);
         }
-        operation::focus(editor)
+        operation::focus(target)
     }
 
     pub(super) fn restore_preview_scroll(&self) -> Task<Message> {
@@ -2239,7 +2273,7 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 impl App {
     pub(super) fn add_log_preview(&mut self, id: u64) -> bool {

@@ -22,12 +22,25 @@ pub(crate) struct State {
     pub loading: BTreeSet<PathBuf>,
     pub errors: BTreeMap<PathBuf, Failure>,
     pub behavior_menu: Option<iced::Point>,
-    reveal: Option<PathBuf>,
+    reveal: Option<Reveal>,
     pub selected_path: Option<PathBuf>,
     pub menu: Option<Menu>,
     cache: VecDeque<Cached>,
     pub operations: operations::State,
     pub nestjs: nestjs::State,
+}
+
+enum Reveal {
+    Opened(PathBuf),
+    Changed(PathBuf),
+}
+
+impl Reveal {
+    fn path(&self) -> &PathBuf {
+        match self {
+            Self::Opened(path) | Self::Changed(path) => path,
+        }
+    }
 }
 
 impl State {
@@ -345,22 +358,20 @@ impl App {
                                                 && selected.starts_with(&entry.path))
                                     })
                             }) {
-                                if self.files.reveal == self.files.selected_path {
-                                    self.files.reveal = None;
-                                }
+                                self.files.reveal = None;
                                 self.files.selected_path = None;
                             }
                             self.files.errors.remove(&path);
                             self.tree.insert(path, entries);
                             self.search_everywhere.tree_changed();
-                            return self.scroll_to_opened_file();
+                            return self.reveal_project_row();
                         }
                         Err(error) if self.expanded.contains(&path) => {
                             if self
                                 .files
                                 .reveal
                                 .as_ref()
-                                .is_some_and(|target| target.starts_with(&path))
+                                .is_some_and(|target| target.path().starts_with(&path))
                             {
                                 self.files.reveal = None;
                             }
@@ -380,6 +391,7 @@ impl App {
             }
             Event::Finished(epoch) if epoch == self.files.epoch => {
                 self.files.worker = None;
+                self.files.reveal = None;
                 for path in std::mem::take(&mut self.files.pending).into_keys() {
                     if self.expanded.contains(&path) {
                         self.files.errors.insert(path, Failure::Read);
@@ -419,7 +431,7 @@ impl App {
             return Task::none();
         };
         self.files.selected_path = Some(path.clone());
-        self.files.reveal = Some(path.clone());
+        self.files.reveal = Some(Reveal::Opened(path.clone()));
         let mut tasks = Vec::new();
         for parent in path
             .ancestors()
@@ -431,15 +443,34 @@ impl App {
                 tasks.push(self.refresh_folder(parent.to_owned()));
             }
         }
-        tasks.push(self.scroll_to_opened_file());
+        tasks.push(self.reveal_project_row());
         Task::batch(tasks)
     }
 
-    fn scroll_to_opened_file(&mut self) -> Task<Message> {
-        let Some(target) = &self.files.reveal else {
+    fn restore_project_row(&self) -> Task<Message> {
+        if !self.file_panel_visible
+            || self.file_panel != crate::domain::workspace::FilePanel::Project
+        {
+            return Task::none();
+        }
+        crate::ui::focus::restore(
+            self.files
+                .selected_path
+                .as_ref()
+                .map(|path| format!("project:{}", path.display()).into()),
+            Some("project-behavior".into()),
+        )
+    }
+
+    fn reveal_project_row(&mut self) -> Task<Message> {
+        let Some(reveal) = &self.files.reveal else {
             return Task::none();
         };
-        if self.tree_target() != Some(target) {
+        let target = reveal.path();
+        let changed = matches!(reveal, Reveal::Changed(_));
+        if self.files.selected_path.as_ref() != Some(target)
+            || (!changed && self.tree_target() != Some(target))
+        {
             self.files.reveal = None;
             return Task::none();
         }
@@ -459,9 +490,30 @@ impl App {
                     .is_some_and(|entries| entries.iter().any(|entry| entry.path == child))
             })
         {
-            let task = crate::ui::reveal_file::row(target, depth);
+            use iced::advanced::widget::{operate, operation::focusable};
+            let id = format!("project:{}", target.display());
+            let scroll = (!changed).then(|| crate::ui::reveal_file::row(target, depth));
             self.files.reveal = None;
-            return task;
+            if !self.file_panel_visible
+                || self.file_panel != crate::domain::workspace::FilePanel::Project
+                || self.panel_focus_blocked()
+                || self.files.menu.is_some()
+            {
+                return Task::none();
+            }
+            // A delayed index update must not interrupt another panel or text field.
+            if let Some(scroll) = scroll {
+                let focus =
+                    operate(focusable::is_focused("project-locate".into())).then(move |active| {
+                        if active {
+                            iced::widget::operation::focus(id.clone())
+                        } else {
+                            Task::none()
+                        }
+                    });
+                return Task::batch([scroll, focus]);
+            }
+            return crate::ui::focus::focus_if_idle(id);
         }
         Task::none()
     }

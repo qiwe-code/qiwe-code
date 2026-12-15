@@ -912,8 +912,13 @@ where
 
                 if let Some(focus) = &mut state.is_focused {
                     let modifiers = *modifiers;
+                    let alt_graph = crate::text_editor::alt_graph_text(
+                        modifiers,
+                        text.as_deref(),
+                    );
 
                     match key.to_latin(*physical_key) {
+                        _ if alt_graph.is_some() => {}
                         Some('c') if modifiers.command() && !self.is_secure => {
                             if let Some((start, end)) =
                                 state.cursor.selection(&self.value)
@@ -1021,7 +1026,11 @@ where
                             let mut editor =
                                 Editor::new(&mut self.value, &mut state.cursor);
 
-                            editor.insert(c);
+                            if let Some(value) = alt_graph {
+                                editor.paste(Value::new(value));
+                            } else {
+                                editor.insert(c);
+                            }
 
                             let message = (on_input)(editor.contents());
                             shell.publish(message);

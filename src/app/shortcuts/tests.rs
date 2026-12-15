@@ -102,6 +102,121 @@ fn recording_rejects_conflicts_then_applies_new_binding_without_executing_it() {
 }
 
 #[test]
+fn recording_checks_physical_editing_keys_and_native_close_only_cancels_the_recorder() {
+    for (locale, undo, cut, paste) in [
+        (Language::English, "z", "x", "v"),
+        (Language::Russian, "я", "ч", "м"),
+        (Language::Spanish, "z", "x", "v"),
+    ] {
+        let mut app = App::new(Rc::new(I18n::new(locale)));
+        let id = window::Id::unique();
+        app.windows.settings = Some(id);
+        app.settings_tab = SettingsTab::Shortcuts;
+        let _ = app.update_shortcuts(Event::Record(Command::Copy));
+        for (name, code, modifiers) in [
+            (undo, key::Code::KeyZ, Modifiers::COMMAND),
+            (undo, key::Code::KeyZ, Modifiers::COMMAND | Modifiers::SHIFT),
+            (cut, key::Code::KeyX, Modifiers::COMMAND),
+            (paste, key::Code::KeyV, Modifiers::COMMAND),
+        ] {
+            let _ = app.update_shortcuts(press(id, name, code, modifiers));
+            assert_eq!(app.shortcuts.error, Some(Key::ShortcutConflict));
+            assert_eq!(app.shortcuts.owner, None);
+            assert_eq!(app.shortcuts.recording, Some(Command::Copy));
+        }
+        let _ = app.update(Message::Window(super::super::windows::Event::Close(id)));
+        assert_eq!(app.shortcuts.recording, None);
+        assert_eq!(app.windows.settings, Some(id));
+        assert_eq!(
+            app.workspace.preferences.shortcuts.binding(Command::Copy),
+            Command::Copy.default_binding()
+        );
+    }
+}
+
+#[test]
+fn pending_editor_decision_owns_keys_above_the_recorder_and_escape_only_cancels_one_layer() {
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    let id = window::Id::unique();
+    app.windows.settings = Some(id);
+    app.settings_tab = SettingsTab::Shortcuts;
+    let _ = app.update_shortcuts(Event::Record(Command::GoToLine));
+    app.editor.pending = Some(Box::new(Message::CloseActiveTab));
+    let _ = app.update_shortcuts(press(id, "k", key::Code::KeyK, Modifiers::COMMAND));
+    assert_eq!(app.shortcuts.recording, Some(Command::GoToLine));
+    assert_eq!(
+        app.workspace
+            .preferences
+            .shortcuts
+            .binding(Command::GoToLine),
+        Command::GoToLine.default_binding()
+    );
+    let _ = app.update(Message::Window(super::super::windows::Event::Close(id)));
+    assert!(app.editor.pending.is_none());
+    let _ = app.update_shortcuts(escape(id, Status::Captured));
+    assert_eq!(app.shortcuts.recording, Some(Command::GoToLine));
+    let mut ui =
+        iced_test::Simulator::with_size(Default::default(), (1024., 680.), app.view_window(id));
+    ui.tap_key(key::Named::Escape);
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(), [Message::Shortcut(Event::Cancel)]),
+        "{messages:?}"
+    );
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert!(app.shortcuts.recording.is_none());
+    assert_eq!(app.windows.settings, Some(id));
+}
+
+#[test]
+fn configured_close_key_dismisses_the_active_connections_dialog_only() {
+    let mut app = App::new(Rc::new(I18n::new(Language::Russian)));
+    let connections = window::Id::unique();
+    app.windows.connections = Some(connections);
+    app.windows.settings = Some(window::Id::unique());
+    app.modules.deployment.key_dialog = true;
+    assert!(!app.can_select_settings_tab(SettingsTab::Connections));
+    assert!(app.can_select_settings_tab(SettingsTab::General));
+    let mut binding = Command::CloseTab.default_binding();
+    binding.key = "K".into();
+    app.workspace
+        .preferences
+        .shortcuts
+        .assign(Command::CloseTab, binding)
+        .unwrap();
+    let _ = app.update_shortcuts(press(connections, "ц", key::Code::KeyW, Modifiers::COMMAND));
+    assert!(app.modules.deployment.key_dialog);
+    let _ = app.update_shortcuts(press(connections, "л", key::Code::KeyK, Modifiers::COMMAND));
+    assert!(!app.modules.deployment.key_dialog);
+    assert_eq!(app.windows.connections, Some(connections));
+}
+
+#[test]
+fn opening_a_deployment_window_preserves_an_unfinished_settings_recording() {
+    let mut app = App::new(Rc::new(I18n::new(Language::Spanish)));
+    let _ = app.open_settings();
+    let settings = app.windows.settings.unwrap();
+    let _ = app.update(Message::SelectSettingsTab(SettingsTab::Shortcuts));
+    let _ = app.update_shortcuts(Event::Record(Command::CloseTab));
+    let _ = app.update_shortcuts(press(settings, "c", key::Code::KeyC, Modifiers::COMMAND));
+    assert_eq!(app.shortcuts.owner, Some(Command::Copy));
+    assert!(!app.can_select_settings_tab(SettingsTab::General));
+    let _ = app.update(Message::SelectSettingsTab(SettingsTab::General));
+    assert_eq!(app.shortcuts.recording, Some(Command::CloseTab));
+    for tab in [SettingsTab::Connections, SettingsTab::Deployment] {
+        assert!(app.can_select_settings_tab(tab));
+        let _ = app.update(Message::SelectSettingsTab(tab));
+        assert_eq!(app.windows.settings, Some(settings));
+        assert_eq!(app.settings_tab, SettingsTab::Shortcuts);
+        assert_eq!(app.shortcuts.recording, Some(Command::CloseTab));
+        assert_eq!(app.shortcuts.owner, Some(Command::Copy));
+    }
+    assert!(app.windows.connections.is_some() && app.windows.deployment.is_some());
+}
+
+#[test]
 fn recording_ignores_other_windows_and_cancels_without_changes() {
     let mut app = App::new(Rc::new(I18n::new(Language::English)));
     let id = window::Id::unique();
@@ -971,6 +1086,117 @@ fn file_history_uses_the_physical_key_and_preserves_existing_assignments() {
         resolve("н", &saved),
         Some(Message::CloseActiveTab)
     ));
+}
+
+#[test]
+fn panel_navigation_yields_to_the_configured_window_close_key_only_in_its_scope() {
+    use crate::domain::shortcuts::Binding;
+    use crate::ui::{
+        focus::{self, KeyboardButton},
+        theme::iced,
+    };
+    use iced::keyboard::key::{Code, Named, Physical};
+    for shift in [false, true] {
+        let binding = Binding {
+            key: "F6".into(),
+            control: false,
+            super_key: false,
+            alt: false,
+            shift,
+        };
+        let f6 = |reverse| keyboard::Event::KeyPressed {
+            key: KeyboardKey::Named(Named::F6),
+            modified_key: KeyboardKey::Named(Named::F6),
+            physical_key: Physical::Code(Code::F6),
+            location: keyboard::Location::Standard,
+            modifiers: if reverse {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            },
+            repeat: false,
+            text: None,
+        };
+        for command in [Command::CloseTab, Command::GoToFile] {
+            let mut app = App::new(Rc::new(I18n::new(Language::English)));
+            let id = window::Id::unique();
+            app.windows.settings = Some(id);
+            app.workspace
+                .preferences
+                .shortcuts
+                .assign(command, binding.clone())
+                .unwrap();
+            let mut workspace = iced_test::Simulator::new(focus::panels(
+                focus::strip(
+                    iced::widget::button("button").keyboard_action("button", true),
+                    true,
+                ),
+                &app.workspace.preferences.shortcuts,
+            ));
+            assert_eq!(
+                workspace.simulate([
+                    iced::Event::Keyboard(f6(shift)),
+                    iced::Event::Keyboard(f6(!shift)),
+                ]),
+                [Status::Ignored, Status::Captured]
+            );
+            let mut settings = iced_test::Simulator::with_size(
+                Default::default(),
+                (1024., 680.),
+                app.view_window(id),
+            );
+            let [status, other] = settings.simulate([
+                iced::Event::Keyboard(f6(shift)),
+                iced::Event::Keyboard(f6(!shift)),
+            ])[..] else {
+                unreachable!()
+            };
+            drop(settings);
+            assert_eq!(other, Status::Captured);
+            assert_eq!(status == Status::Ignored, command == Command::CloseTab);
+            let task = app.update_shortcuts(Event::Key(id, f6(shift), status));
+            assert_eq!(task.units() > 0, command == Command::CloseTab);
+        }
+    }
+}
+
+#[test]
+fn alternate_layouts_keep_physical_navigation_bindings_and_release_old_shortcuts() {
+    for (language, label) in [
+        (Language::English, "["),
+        (Language::Russian, "х"),
+        (Language::Spanish, "`"),
+    ] {
+        let mut app = App::new(Rc::new(I18n::new(language)));
+        let id = window::Id::unique();
+        app.windows.settings = Some(id);
+        app.settings_tab = SettingsTab::Shortcuts;
+        let _ = app.update_shortcuts(Event::Record(Command::CloseTab));
+        let _ = app.update_shortcuts(press(id, label, key::Code::BracketLeft, Modifiers::COMMAND));
+        assert_eq!(app.shortcuts.owner, Some(Command::NavigateBack));
+        let _ = app.update_shortcuts(press(id, label, key::Code::BracketLeft, Modifiers::ALT));
+        assert!(app.shortcuts.recording.is_none());
+        let mut bindings = app.workspace.preferences.shortcuts;
+        bindings.normalize();
+        assert!(matches!(
+            key_message(
+                &KeyboardKey::Character(label.into()),
+                key::Physical::Code(key::Code::BracketLeft),
+                Modifiers::ALT,
+                &bindings,
+            ),
+            Some(Message::CloseActiveTab)
+        ));
+        assert!(
+            key_message(
+                &KeyboardKey::Character("w".into()),
+                key::Physical::Code(key::Code::KeyW),
+                Modifiers::COMMAND,
+                &bindings,
+            )
+            .is_none()
+        );
+    }
 }
 
 #[test]

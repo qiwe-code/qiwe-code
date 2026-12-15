@@ -15,6 +15,90 @@ fn catalog() -> Catalog {
 }
 
 #[test]
+fn keyboard_store_filters_and_packages_keep_installation_separate_from_navigation() {
+    use crate::app::SettingsTab;
+    use iced::keyboard::key::Named::*;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = App::new(Rc::new(I18n::new(language)));
+        app.store.catalog = Some(catalog());
+        app.settings_tab = SettingsTab::Store;
+        let settings = iced::window::Id::unique();
+        app.windows.settings = Some(settings);
+        let render = || {
+            iced_test::Simulator::with_size(
+                Default::default(),
+                (1000., 660.),
+                app.view_window(settings),
+            )
+        };
+        let mut ui = render();
+        for key in [F6, F6, ArrowDown, Enter, End, ArrowRight, Home, Space] {
+            ui.tap_key(key);
+        }
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(), [
+            Message::Store(Event::Details(first)),
+            Message::Store(Event::Details(last)),
+            Message::Store(Event::Details(start))
+        ] if first == "tide" && last == "vue" && start == first),
+            "{messages:?}"
+        );
+        let mut ui = render();
+        for key in [F6, F6, Tab, Tab, ArrowRight, Enter, End, Space] {
+            ui.tap_key(key);
+        }
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                messages.as_slice(),
+                [
+                    Message::Store(Event::Category(Some(Kind::Module))),
+                    Message::Store(Event::Category(Some(Kind::Language)))
+                ]
+            ),
+            "{messages:?}"
+        );
+    }
+}
+
+#[test]
+fn native_close_cancels_the_visible_review_or_removal_without_installing_anything() {
+    use crate::app::{SettingsTab, windows::Event as WindowEvent};
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    let settings = iced::window::Id::unique();
+    app.windows.settings = Some(settings);
+    app.settings_tab = SettingsTab::Store;
+    let file = Download {
+        path: std::sync::Arc::new(tempfile::NamedTempFile::new().unwrap().into_temp_path()),
+        manifest: None,
+    };
+    let _ = app.update_store(Event::Downloaded(Box::new(Ok(catalog()
+        .packages
+        .into_iter()
+        .map(|p| (p, file.clone()))
+        .collect()))));
+    assert!(!app.store.pending.is_empty());
+    assert!(!app.can_select_settings_tab(SettingsTab::General));
+    let _ = app.update(Message::SelectSettingsTab(SettingsTab::General));
+    assert_eq!(app.settings_tab, SettingsTab::Store);
+    let _ = app.update(Message::Window(WindowEvent::Close(settings)));
+    assert!(app.store.pending.is_empty());
+    assert!(app.can_select_settings_tab(SettingsTab::General));
+    assert!(app.store.registry.packages.is_empty());
+    let _ = app.update_store(Event::Details("tide".into()));
+    let _ = app.update_store(Event::AskRemove("tide".into()));
+    assert!(app.store.confirm_remove);
+    let _ = app.update(Message::WindowShortcut(
+        settings,
+        Box::new(Message::CloseActiveTab),
+    ));
+    assert!(!app.store.confirm_remove);
+    assert_eq!(app.store.expanded.as_deref(), Some("tide"));
+    assert_eq!(app.windows.settings, Some(settings));
+}
+
+#[test]
 fn browsing_filters_packages_in_three_languages() {
     for language in [Language::English, Language::Russian, Language::Spanish] {
         let mut app = App::new(Rc::new(I18n::new(language)));

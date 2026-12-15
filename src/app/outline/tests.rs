@@ -95,6 +95,88 @@ async fn bookmarks_and_outline_follow_project_and_active_line() {
     assert!(app.bookmarks().is_empty());
 }
 
+#[tokio::test]
+async fn keyboard_outline_and_markdown_bookmarks_focus_the_editor_at_the_requested_line() {
+    use crate::{app::tabs::tests::WorkspaceKeyboard, domain::workspace::MarkdownViewMode};
+    use iced::keyboard::{Modifiers, key::Named::*};
+
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    app.save_blocked = true;
+    app.workspace
+        .preferences
+        .disabled_modules
+        .insert("git".into());
+    app.workspace.preferences.markdown_view_mode = MarkdownViewMode::Preview;
+    let root = PathBuf::from("project");
+    let source = root.join("lib.rs");
+    app.workspace
+        .create_space("Work".into(), vec![root.clone()]);
+    let _ = app.open_file(source.clone());
+    let id = app.preview().id;
+    let text = "fn alpha() {}\n\nfn beta() {}";
+    let _ = app.finish_preview(id, Ok(Document::new(text.into(), "rs")));
+    let _ = app.update(Message::SelectFilePanel(FilePanel::Structure));
+    let _ = app.update(Message::Outline(Event::Loaded(
+        app.outline.request,
+        outline::parse(&source, text),
+    )));
+    let mut ui = WorkspaceKeyboard::new().await;
+    let key = |key| WorkspaceKeyboard::key(key, Modifiers::NONE);
+    let filter = || iced::widget::operation::focus("outline-filter");
+    ui.expect_focus(&app, filter(), "outline-filter").await;
+    let events = ui.keys(&app, &[key(ArrowDown), key(End), key(Enter)]);
+    assert!(
+        matches!(events.as_slice(), [Message::Outline(Event::Go(1))]),
+        "{events:?}"
+    );
+    let task = app.update(events.into_iter().next().unwrap());
+    ui.expect_focus(&app, task, format!("text-editor-{id}"))
+        .await;
+    assert_eq!(
+        app.editor_buffer().unwrap().content.cursor().position.line,
+        2
+    );
+
+    app.workspace.bookmarks.insert(
+        root.clone(),
+        vec![Bookmark {
+            path: "readme.md".into(),
+            line: 3,
+            label: "Details".into(),
+        }],
+    );
+    let _ = app.update(Message::SelectFilePanel(FilePanel::Bookmarks));
+    ui.expect_focus(&app, filter(), "outline-filter").await;
+    let events = ui.keys(&app, &[key(ArrowDown), key(ArrowRight), key(Enter)]);
+    assert!(
+        matches!(events.as_slice(), [Message::Outline(Event::Go(0))]),
+        "{events:?}"
+    );
+    let _ = app.update(events.into_iter().next().unwrap());
+    let target = app.preview().id;
+    assert_ne!(target, id);
+    assert_eq!(
+        app.workspace.preferences.markdown_view_mode,
+        MarkdownViewMode::Preview
+    );
+    let task = app.update(Message::FileLoaded(
+        app.generation,
+        target,
+        Ok(Document::new(
+            "# Intro\n\n## More\nDetails".into(),
+            "markdown",
+        )),
+    ));
+    ui.expect_focus(&app, task, format!("text-editor-{target}"))
+        .await;
+    assert_eq!(app.markdown_view_mode(), Some(MarkdownViewMode::Split));
+    assert_eq!(
+        app.editor_buffer().unwrap().content.cursor().position.line,
+        3
+    );
+}
+
 fn from_filter(app: &App, keys: &[iced::keyboard::key::Named]) -> Vec<Event> {
     let mut ui =
         iced_test::Simulator::with_size(iced::Settings::default(), (1140., 720.), app.view());

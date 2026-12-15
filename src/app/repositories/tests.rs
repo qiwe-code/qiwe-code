@@ -452,6 +452,68 @@ fn keyboard_opens_header_repositories_and_chooses_an_overflow_entry() {
 }
 
 #[test]
+fn compact_header_reveals_the_last_repository_in_a_long_list_by_keyboard() {
+    use crate::app::{branch_popup::Event, tabs::tests::WorkspaceKeyboard};
+    use iced::keyboard::{Modifiers, key::Named};
+    let size = (970., 420.);
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = fixture();
+        app.i18n = Rc::new(I18n::new(language));
+        app.save_blocked = true;
+        let repos = &mut app.repository.as_mut().unwrap().repositories;
+        for repo in &mut *repos {
+            repo.head = "feature/long-branch-in-a-narrow-window".into();
+        }
+        for i in 2..40 {
+            let mut repo = repos[0].clone();
+            repo.root = root(&format!("service-{i}"));
+            repos.push(repo);
+        }
+        let settings = || iced::Settings {
+            default_font: theme::font(),
+            ..Default::default()
+        };
+        let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+        for id in [
+            "window-branch-button",
+            "window-branch-button-1",
+            "window-repositories-menu",
+        ] {
+            let node = ui.find(Id::new(id)).unwrap();
+            let bounds = node.visible_bounds().unwrap();
+            assert!(
+                bounds.width >= 16. && bounds.x + bounds.width <= size.0,
+                "{id}: {bounds:?}"
+            );
+        }
+        ui.simulate([WorkspaceKeyboard::key(Named::F6, Modifiers::SHIFT)]);
+        ui.tap_key(Named::End);
+        ui.tap_key(Named::Enter);
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert!(app.repository_menu.is_some());
+        let mut ui = iced_test::Simulator::with_size(settings(), size, app.view());
+        let last = Id::new("header-repository-menu-39");
+        assert!(ui.find(last.clone()).unwrap().visible_bounds().is_none());
+        ui.tap_key(Named::End);
+        let bounds = ui.find(last).unwrap().visible_bounds().unwrap();
+        assert!(
+            bounds.y + bounds.height <= size.1 && bounds.height >= 40.,
+            "{bounds:?}"
+        );
+        ui.tap_key(Named::Enter);
+        let actions = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(actions.as_slice(),
+                [Message::BranchPopup(Event::Open(path, _))] if path == &root("service-39")
+            ),
+            "{actions:?}"
+        );
+    }
+}
+
+#[test]
 fn header_shows_two_repositories_and_lists_the_rest_with_their_current_branches() {
     for language in [Language::English, Language::Russian, Language::Spanish] {
         let mut app = fixture();

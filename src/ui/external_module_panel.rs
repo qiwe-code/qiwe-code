@@ -20,23 +20,69 @@ fn message(module: &str, widget: &str, action: WidgetAction) -> crate::app::Mess
     ))
 }
 
+// A scrollable with no enabled controls still needs a keyboard target.
+fn has_focus_target(node: &WidgetNode) -> bool {
+    match node {
+        WidgetNode::Column { children, .. } | WidgetNode::Row { children, .. } => {
+            children.iter().any(has_focus_target)
+        }
+        WidgetNode::TextInput { disabled, .. }
+        | WidgetNode::Button { disabled, .. }
+        | WidgetNode::Toggle { disabled, .. } => !disabled,
+        WidgetNode::Checkbox { .. } | WidgetNode::Scroll { .. } => true,
+        WidgetNode::Text { .. }
+        | WidgetNode::Progress { .. }
+        | WidgetNode::Separator
+        | WidgetNode::Spacer => false,
+    }
+}
+
+fn panel_scroll<'a>(
+    module: &str,
+    node: &'a WidgetNode,
+    content: Element<'a, crate::app::Message>,
+    index: usize,
+) -> Element<'a, crate::app::Message> {
+    let panel = scrollable(content)
+        .style(theme::scroll)
+        .height(Length::Fill);
+    let panel = if index == 0 {
+        panel.width(Length::Fill)
+    } else {
+        panel
+    };
+    if has_focus_target(node) {
+        panel.into()
+    } else {
+        focus::reading(format!("external-scroll:{module}:{index}"), panel)
+    }
+}
+
 /// Render one widget tree with the shared application theme.
 pub(crate) fn render<'a>(
     module: &'a str,
     node: &'a WidgetNode,
 ) -> Element<'a, crate::app::Message> {
+    render_node(module, node, &mut 0)
+}
+
+fn render_node<'a>(
+    module: &'a str,
+    node: &'a WidgetNode,
+    scroll_index: &mut usize,
+) -> Element<'a, crate::app::Message> {
     let content: Element<'_, crate::app::Message> = match node {
         WidgetNode::Column { children, spacing } => column(
             children
                 .iter()
-                .map(|child| render(module, child))
+                .map(|child| render_node(module, child, scroll_index))
                 .collect::<Vec<_>>(),
         )
         .spacing(f32::from(*spacing))
         .into(),
         WidgetNode::Row { children, spacing } => row(children
             .iter()
-            .map(|child| render(module, child))
+            .map(|child| render_node(module, child, scroll_index))
             .collect::<Vec<_>>())
         .spacing(f32::from(*spacing))
         .into(),
@@ -137,10 +183,16 @@ pub(crate) fn render<'a>(
         .width(Length::Fill)
         .into(),
         WidgetNode::Separator => crate::ui::presentation::divider(),
-        WidgetNode::Scroll { child } => scrollable(render(module, child))
-            .style(theme::scroll)
-            .height(Length::Fill)
-            .into(),
+        WidgetNode::Scroll { child } => {
+            *scroll_index += 1;
+            let index = *scroll_index;
+            panel_scroll(
+                module,
+                child,
+                render_node(module, child, scroll_index),
+                index,
+            )
+        }
         WidgetNode::Spacer => space().into(),
     };
     content
@@ -188,11 +240,7 @@ pub(crate) fn zone_panel<'a>(
     }
     let body = match active_panel {
         Some((id, Some(panel @ WidgetNode::Scroll { .. }))) => render(id, panel),
-        Some((id, Some(panel))) => scrollable(render(id, panel))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(theme::scroll)
-            .into(),
+        Some((id, Some(panel))) => panel_scroll(id, panel, render(id, panel), 0),
         _ => container(space()).into(),
     };
     let tabs = scrollable(tabs)
@@ -221,10 +269,14 @@ pub(crate) fn zone_panel<'a>(
 pub(crate) fn header_panel<'a>(app: &'a crate::app::App) -> Element<'a, crate::app::Message> {
     let modules = app.external_zone_modules(crate::domain::modules::Placement::Header);
     let mut strip = row![].spacing(12).align_y(Alignment::Center);
+    let mut has_content = false;
+    let mut interactive = false;
     for module in &modules {
         if let Some(state) = app.modules.external.sessions.get(&module.manifest.id)
             && let Some(panel) = &state.panel
         {
+            has_content = true;
+            interactive |= has_focus_target(panel);
             strip = strip.push(render(&module.manifest.id, panel));
         }
     }
@@ -237,6 +289,11 @@ pub(crate) fn header_panel<'a>(app: &'a crate::app::App) -> Element<'a, crate::a
         },
     )
     .style(theme::scroll);
+    let controls = if has_content && !interactive {
+        focus::reading("external-header-scroll", controls)
+    } else {
+        controls.into()
+    };
     focus::header_form(
         container(controls)
             .max_width(320)

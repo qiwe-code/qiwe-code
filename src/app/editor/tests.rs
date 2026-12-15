@@ -240,6 +240,64 @@ fn edit(app: &mut App, value: &str) {
 }
 
 #[test]
+fn keyboard_completion_rejects_delayed_replies_after_switching_away_and_back() {
+    let mut app = app();
+    let first = app.preview().id;
+    let _ = app.open_file("project/other.txt".into());
+    let second = app.preview().id;
+    let _ = app.finish_preview(second, Ok(Document::plain("other".into())));
+    let _ = app.update(Message::SelectTab(first));
+    let request = |app: &mut App, label: &str| {
+        let _ = app.update(Message::Editor(Event::CompleteAtCaret));
+        let buffer = app.editor_buffer().unwrap();
+        completion::Suggestions {
+            opened: std::time::Instant::now(),
+            revision: app.editor.completion_revision,
+            tab: app.preview().id,
+            cursor: buffer.content.cursor().position,
+            snapshot: buffer.document.text.clone(),
+            resolver: None,
+            items: vec![serde_json::json!({"label": label})],
+            selected: 0,
+        }
+    };
+    let old = request(&mut app, "stale");
+    let cancelled = app.editor.completion_cancel.clone().unwrap();
+    let _ = app.update(Message::Editor(Event::Completed(old.clone())));
+    assert!(app.editor.suggestions.is_some());
+    let _ = app.update(Message::CycleTab(true));
+    assert_eq!(app.preview().id, second);
+    assert!(cancelled.is_cancelled());
+    assert!(app.editor.suggestions.is_none());
+    let _ = app.update(Message::CycleTab(false));
+    assert_eq!(app.preview().id, first);
+    let _ = app.update(Message::Editor(Event::Completed(old.clone())));
+    assert!(app.editor.suggestions.is_none());
+    let late = Event::ResolvedCompletion(old.clone(), Some(old.items[0].clone()));
+    let _ = app.update(Message::Editor(late));
+    assert_eq!(app.editor_buffer().unwrap().document.text, old.snapshot);
+
+    let current = request(&mut app, "current");
+    let active = app.editor.completion_cancel.clone().unwrap();
+    let _ = app.update(Message::Editor(Event::CompleteAfter(first, old.revision)));
+    let _ = app.update(Message::Editor(Event::Completed(current.clone())));
+    let _ = app.update(Message::Editor(Event::Completed(old)));
+    assert!(!active.is_cancelled());
+    assert_eq!(
+        app.editor.suggestions.as_ref().unwrap().revision,
+        current.revision
+    );
+    let _ = app.update(Message::Editor(Event::AcceptCompletion(0)));
+    assert!(
+        app.editor_buffer()
+            .unwrap()
+            .document
+            .text
+            .starts_with("current")
+    );
+}
+
+#[test]
 fn editing_cancels_the_previous_completion_before_another_request_starts() {
     let mut app = app();
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -2887,6 +2945,84 @@ fn reopening_remote_file_preserves_its_draft_and_original_profile() {
 }
 
 #[test]
+fn alt_graph_text_reaches_fields_and_source_even_when_the_physical_key_has_a_command() {
+    use crate::domain::shortcuts::{Binding, Command};
+    use iced::{
+        keyboard::{
+            self, Key, Modifiers,
+            key::{Code, Physical},
+        },
+        widget::{Id, text_input},
+    };
+    let input = |key: &str, code, value: Option<&str>| {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Character(key.into()),
+            modified_key: Key::Character(value.unwrap_or(key).into()),
+            physical_key: Physical::Code(code),
+            location: keyboard::Location::Standard,
+            modifiers: Modifiers::CTRL | Modifiers::ALT,
+            repeat: false,
+            text: value.map(Into::into),
+        })
+    };
+    let keys = [
+        input("2", Code::Digit2, Some("@")),
+        input("a", Code::KeyA, Some("ą")),
+        input("c", Code::KeyC, Some("ć")),
+        input("x", Code::KeyX, Some("ź")),
+        input("l", Code::KeyL, Some("ł")),
+        input("e", Code::KeyE, Some("e\u{301}")),
+    ];
+    let field = text_input("", "").id("field").on_input(|text| text);
+    let mut ui: iced_test::Simulator<String> = iced_test::Simulator::new(field);
+    ui.click(Id::new("field")).unwrap();
+    ui.simulate(keys.clone());
+    assert_eq!(ui.into_messages().last().as_deref(), Some("@ąćźłe\u{301}"));
+
+    let mut app = app();
+    app.workspace
+        .preferences
+        .shortcuts
+        .assign(
+            Command::CloseTab,
+            Binding {
+                key: "X".into(),
+                control: true,
+                super_key: false,
+                alt: true,
+                shift: false,
+            },
+        )
+        .unwrap();
+    let mut editor =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    editor
+        .click(Id::from(format!("text-editor-{}", app.preview().id)))
+        .unwrap();
+    editor.simulate(keys);
+    editor.simulate([input("x", Code::KeyX, None)]);
+    let messages = editor.into_messages().collect::<Vec<_>>();
+    let typed: String = messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::Editor(Event::Action(
+                _,
+                text_editor::Action::Edit(text_editor::Edit::Insert(c)),
+            )) => Some(*c),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(typed, "@ąćźłe\u{301}");
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|message| matches!(message, Message::CloseActiveTab))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn editor_keyboard_input_and_save_work_with_russian_physical_keys() {
     use iced::{
         Event as IcedEvent,
@@ -3802,6 +3938,71 @@ fn clicking_git_gutter_shows_original_and_current_lines() {
         iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
     assert!(ui.find("− previous").unwrap().visible_bounds().is_some());
     assert!(ui.find("+ original").unwrap().visible_bounds().is_some());
+}
+
+#[test]
+fn keyboard_compact_color_picker_keeps_all_fields_and_last_swatch_actions_visible() {
+    use color::Event as ColorEvent;
+    use iced::{keyboard::key::Named::*, widget::Id};
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        edit(
+            &mut app,
+            "#111111 #222222 #333333 #444444 #555555 #666666 #777777 #888888 #999999 #abcdef",
+        );
+        let _ = app.update_editor(Event::Color(ColorEvent::Open(
+            app.preview().id,
+            iced::Point::new(534., 354.),
+            text_editor::Position { line: 0, column: 0 },
+        )));
+        assert_eq!(app.color_picker().unwrap().swatches.len(), 10);
+        // A minimum-sized 1080 × 720 window at 200% application zoom.
+        let size = iced::Size::new(540., 360.);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        let on_screen = |bounds: iced::Rectangle| {
+            assert!(
+                bounds.width > 0.
+                    && bounds.height > 0.
+                    && bounds.x >= 0.
+                    && bounds.y >= 0.
+                    && bounds.x + bounds.width <= size.width
+                    && bounds.y + bounds.height <= size.height,
+                "{language:?} {bounds:?}"
+            );
+        };
+        for _ in 0..3 {
+            ui.tap_key(Tab);
+        }
+        for i in 0..5 {
+            ui.tap_key(Tab);
+            on_screen(
+                ui.find(Id::from(format!("editor-color-{i}")))
+                    .unwrap()
+                    .bounds(),
+            );
+        }
+        for _ in 0..10 {
+            ui.tap_key(Tab);
+        }
+        ui.tap_key(Space);
+        for key in [Key::Cancel, Key::EditorColorApply] {
+            ui.tap_key(Tab);
+            on_screen(ui.find(app.i18n.text(key)).unwrap().bounds());
+        }
+        ui.tap_key(Enter);
+        ui.tap_key(Escape);
+        let events = ui.into_messages().collect::<Vec<_>>();
+        let last = app.color_picker().unwrap().swatches[9];
+        assert!(
+            matches!(events.as_slice(), [
+            Message::Editor(Event::Color(ColorEvent::Swatch(value))),
+            Message::Editor(Event::Color(ColorEvent::Apply)),
+            Message::Editor(Event::Color(ColorEvent::Close)),
+        ] if *value == last),
+            "{events:?}"
+        );
+    }
 }
 
 #[test]

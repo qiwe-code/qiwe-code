@@ -155,6 +155,7 @@ pub(crate) enum Event {
     Browse,
     Path(u64, Option<PathBuf>),
     Submit,
+    CancelRead(u64),
     Finished(
         u64,
         Result<Output, crate::domain::git::Error>,
@@ -176,6 +177,7 @@ pub(crate) struct State {
     pub commit_menu_loading: bool,
     pub menu_context: Option<Context>,
     pub dialog: Option<Dialog>,
+    pub pending_read: Option<iced::task::Handle>,
 }
 
 impl State {

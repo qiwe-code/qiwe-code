@@ -5,7 +5,7 @@ use crate::domain::{
         Position,
         outline::{self, Item},
     },
-    workspace::{Bookmark, FilePanel, MarkdownViewMode},
+    workspace::{Bookmark, FilePanel},
 };
 use iced::{Point, Task, widget::pane_grid};
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
@@ -275,17 +275,7 @@ impl App {
                     };
                     (path.to_owned(), item.position)
                 };
-                let mode = if self.workspace.preferences.markdown_view_mode
-                    == MarkdownViewMode::Preview
-                    && crate::domain::language::Language::for_path(&path)
-                        == Some(crate::domain::language::Language::Markdown)
-                    && self.markdown_view_mode().is_some()
-                {
-                    self.set_markdown_view_mode(self.preview().id, MarkdownViewMode::Split)
-                } else {
-                    Task::none()
-                };
-                return Task::batch([mode, self.jump_to_symbol(path, position)]);
+                return self.jump_to_symbol(path, position);
             }
             Event::Rename(i) => {
                 self.outline.editing = self.bookmarks().get(i).map(|b| (i, b.label.clone()));

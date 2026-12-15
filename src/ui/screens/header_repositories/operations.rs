@@ -198,7 +198,9 @@ fn dialog(app: &App, height: f32) -> Element<'_, Message> {
             true,
         ));
     focus::panels(
-        container(body).id("git-activity-dialog").into(),
+        container(focus::retain_rows(body, Some("git-activity-close")))
+            .id("git-activity-dialog")
+            .into(),
         &app.workspace.preferences.shortcuts,
     )
 }

@@ -385,7 +385,7 @@ impl App {
             let Some(item) = group.projects.get(index) else {
                 return Task::none();
             };
-            if self.show_all_projects {
+            if self.show_all_projects || item.pinned {
                 let rows = self.workspace.all_projects();
                 let Some(from) = rows.iter().position(|&row| row == (space, index)) else {
                     return Task::none();
@@ -393,32 +393,28 @@ impl App {
                 let Some(to) = step(from) else {
                     return Task::none();
                 };
-                let Some(&(s, p)) = rows.get(to) else {
-                    return Task::none();
-                };
-                if self.workspace.spaces[s].projects[p].pinned != item.pinned {
+                if !self.workspace.move_in_all_projects(from, to) {
                     return Task::none();
                 }
-                (Message::MoveInAllProjects(from, to), space, Some(index))
-            } else {
-                if group.collapsed || item.pinned {
-                    return Task::none();
-                }
-                let mut visible = group.projects.iter().enumerate().filter(|(_, p)| !p.pinned);
-                let neighbor = if down {
-                    visible.find(|(i, _)| *i > index)
-                } else {
-                    visible.rfind(|(i, _)| *i < index)
-                };
-                let Some((to, _)) = neighbor else {
-                    return Task::none();
-                };
-                (
-                    Message::MoveProject(Some(space), index, to),
-                    space,
-                    Some(to),
-                )
+                return Task::batch([self.save(), self.focus_sidebar_row(space, Some(index))]);
             }
+            if group.collapsed {
+                return Task::none();
+            }
+            let mut visible = group.projects.iter().enumerate().filter(|(_, p)| !p.pinned);
+            let neighbor = if down {
+                visible.find(|(i, _)| *i > index)
+            } else {
+                visible.rfind(|(i, _)| *i < index)
+            };
+            let Some((to, _)) = neighbor else {
+                return Task::none();
+            };
+            (
+                Message::MoveProject(Some(space), index, to),
+                space,
+                Some(to),
+            )
         } else {
             let Some(to) =
                 step(space).filter(|&i| i < self.workspace.spaces.len() && !self.show_all_projects)

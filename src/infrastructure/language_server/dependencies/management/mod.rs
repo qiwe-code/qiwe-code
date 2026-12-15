@@ -1,6 +1,6 @@
 //! Review a command from the installed project reader and report actual package file changes.
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 use super::Reader;
 use crate::{domain::Failure, infrastructure::process};
 use serde::{Deserialize, Serialize};

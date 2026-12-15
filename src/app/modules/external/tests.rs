@@ -395,6 +395,26 @@ fn live_header_and_zone_forms_reveal_each_focused_control() {
         ui::{external_module_panel, focus, theme::iced},
     };
     use iced::keyboard::key::Named::*;
+    fn render(
+        app: &App,
+        placement: Placement,
+    ) -> iced_test::Simulator<'_, Message, crate::ui::theme::Theme> {
+        let view = if placement == Placement::Header {
+            external_module_panel::header_panel(app)
+        } else {
+            external_module_panel::zone_panel(app, placement)
+        };
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (320., 212.),
+            focus::panels(view, &app.workspace.preferences.shortcuts),
+        );
+        ui.tap_key(F6);
+        if placement != Placement::Header {
+            ui.tap_key(Tab);
+        }
+        ui
+    }
     let mut app = app();
     for placement in [Placement::Header, Placement::Bottom] {
         let name = if placement == Placement::Header {
@@ -439,20 +459,7 @@ fn live_header_and_zone_forms_reveal_each_focused_control() {
             },
         );
         app.external_sync_zones();
-        let view = if placement == Placement::Header {
-            external_module_panel::header_panel(&app)
-        } else {
-            external_module_panel::zone_panel(&app, placement)
-        };
-        let mut ui = iced_test::Simulator::with_size(
-            iced::Settings::default(),
-            (320., 212.),
-            focus::panels(view, &app.workspace.preferences.shortcuts),
-        );
-        ui.tap_key(F6);
-        if placement != Placement::Header {
-            ui.tap_key(Tab);
-        }
+        let mut ui = render(&app, placement);
         for _ in 1..18 {
             ui.tap_key(Tab);
         }
@@ -467,5 +474,57 @@ fn live_header_and_zone_forms_reveal_each_focused_control() {
             matches!(events.as_slice(),[Message::Module(modules::Event::External(Event::Widget(id,widget,WidgetAction::Click)))] if id==name && widget=="command-17"),
             "{events:?}"
         );
+
+        app.modules.external.sessions.get_mut(name).unwrap().panel = Some(read_only_panel());
+        verify_scroll(render(&app, placement));
     }
+}
+
+fn read_only_panel() -> crate::domain::modules::WidgetNode {
+    use crate::domain::modules::WidgetNode;
+    let mut children = vec![WidgetNode::Button {
+        id: "disabled".into(),
+        label: "Disabled".into(),
+        style: Default::default(),
+        disabled: true,
+    }];
+    children.extend((0..40).map(|n| WidgetNode::Text {
+        content: format!("Line {n}"),
+        style: Default::default(),
+    }));
+    WidgetNode::Column {
+        children,
+        spacing: 2,
+    }
+}
+
+fn verify_scroll(mut ui: iced_test::Simulator<'_, crate::app::Message, crate::ui::theme::Theme>) {
+    use iced::keyboard::key::Named::*;
+    assert!(ui.find("Line 39").unwrap().visible_bounds().is_none());
+    ui.tap_key(PageDown);
+    ui.tap_key(End);
+    assert!(ui.find("Line 39").unwrap().visible_bounds().is_some());
+    ui.tap_key(Home);
+    assert!(ui.find("Disabled").unwrap().visible_bounds().is_some());
+    assert!(ui.into_messages().next().is_none());
+}
+
+#[test]
+fn module_scroll_with_disabled_actions_remains_keyboard_readable() {
+    use crate::{
+        domain::modules::WidgetNode,
+        ui::{external_module_panel, focus, theme::iced},
+    };
+    let app = app();
+    let panel = WidgetNode::Scroll {
+        child: Box::new(read_only_panel()),
+    };
+    let view = focus::toolbar(external_module_panel::render("sample", &panel));
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        (320., 212.),
+        focus::panels(view, &app.workspace.preferences.shortcuts),
+    );
+    ui.tap_key(iced::keyboard::key::Named::F6);
+    verify_scroll(ui);
 }

@@ -173,16 +173,23 @@ fn file_history<'a>(app: &'a App, file: &'a FileLog) -> Element<'a, Message> {
     if has(Opt::Details)
         && let Some(row) = file.selected.and_then(|i| file.rows.get(i))
     {
-        left = left.push(divider()).push(
+        let details = column![
             container(
                 text(format!(
-                    "{} · {} · {}\n{}",
-                    row.commit.author, row.committed, row.commit.id, row.commit.subject
+                    "{} · {} · {}",
+                    row.commit.author, row.committed, row.commit.id
                 ))
-                .size(12),
+                .size(12)
             )
-            .padding(6),
-        );
+            .id("file-history-details-heading"),
+            text(&row.commit.subject).size(12),
+        ]
+        .width(Length::Fill)
+        .padding(6);
+        left = left.push(divider()).push(focus::panel(focus::reading(
+            "file-history-details",
+            container(scrollable(details).style(theme::scroll)).max_height(88),
+        )));
     }
     let mut right = Column::new().width(Length::Fill);
     if has(Opt::Affected) {
@@ -515,8 +522,9 @@ fn revision_list<'a>(app: &'a App, file: &'a FileLog, height: f32) -> Element<'a
             line = line.push(text(&c.id[..8]).size(12).font(iced::Font::MONOSPACE));
         }
         let action = history(Event::Select(index));
-        list = list.push(focus::tree_row(
+        list = list.push(focus::indexed_row(
             FileLog::row_id(id, index),
+            format!("revision:{id}:{}", c.id),
             button(line.push(ellipsis::text(c.subject.as_str(), 12.)))
                 .width(Length::Fill)
                 .height(24)
@@ -524,9 +532,6 @@ fn revision_list<'a>(app: &'a App, file: &'a FileLog, height: f32) -> Element<'a
                 .style(theme::tree_item(file.selected == Some(index)))
                 .on_press(action.clone()),
             action,
-            0,
-            None,
-            None,
         ));
     }
     list = list.push(space().height((total - end) as f32 * 24.));
@@ -538,12 +543,13 @@ fn revision_list<'a>(app: &'a App, file: &'a FileLog, height: f32) -> Element<'a
     let Some(entry) = file.result_index(window.first_visible()) else {
         return content.into();
     };
-    focus::virtual_list(
+    let list = focus::virtual_list(
         content,
         FileLog::row_id(id, entry).into(),
         move |row, key| {
             let (position, offset, _) = window.navigate(row, key)?;
             Some(history(Event::Focus(file.result_index(position)?, offset)))
         },
-    )
+    );
+    focus::retain_page(list, id, first)
 }

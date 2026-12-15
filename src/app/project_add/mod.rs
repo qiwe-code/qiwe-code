@@ -3,7 +3,7 @@
 use super::{App, Message as AppMessage, Navigation, spaces};
 pub(crate) use crate::domain::git::CloneError as Error;
 use crate::infrastructure::project_clone;
-use iced::{Task, widget::operation};
+use iced::Task;
 use std::{collections::BTreeMap, path::PathBuf};
 
 #[derive(Debug, Clone)]
@@ -33,7 +33,28 @@ pub(crate) enum Message {
     Cancel,
 }
 
+pub(crate) const SOURCE: &str = "project_add-directories";
+pub(crate) const DIALOG: &str = "project_add-dialog";
+
+fn focus_source(id: &'static str) -> Task<AppMessage> {
+    crate::ui::focus::focus_in(DIALOG, id)
+}
+
 impl App {
+    /// An unassigned project is only valid inside the new space form.
+    pub(crate) fn add_project_action(&self) -> Option<AppMessage> {
+        if !self.menu_actions_enabled() || self.picking {
+            return None;
+        }
+        let spaces = &self.workspace.spaces;
+        let index = self
+            .workspace
+            .selected_space
+            .filter(|&i| i < spaces.len())
+            .or_else(|| (spaces.len() == 1).then_some(0))?;
+        Some(AppMessage::ProjectAdd(Message::Open(Some(index))))
+    }
+
     pub(super) fn update_project_add(&mut self, message: Message) -> Task<AppMessage> {
         if let Message::Open(space) = message {
             if !self.loaded
@@ -98,7 +119,7 @@ impl App {
             self.modules.git.git_actions.close_menu();
             self.modules.git.git_actions.bulk.menu = None;
             self.space_request += 1;
-            return Task::none();
+            return focus_source(SOURCE);
         }
         let Some(draft) = self.project_add.as_mut() else {
             return Task::none();
@@ -116,7 +137,7 @@ impl App {
             }
             Message::Remote => {
                 draft.cloning = true;
-                return operation::focus("clone-url");
+                return focus_source("clone-url");
             }
             Message::Url(remote) => {
                 draft.remote = remote;
@@ -148,18 +169,21 @@ impl App {
                     draft.parent = parent;
                     draft.custom_destination = false;
                     let remote = draft.remote.clone();
-                    return self.update_project_add(Message::Url(remote));
+                    return self
+                        .update_project_add(Message::Url(remote))
+                        .chain(focus_source("project_add-parent"));
                 }
+                return focus_source("project_add-parent");
             }
             Message::Clone if draft.cloning => {
                 if project_clone::repository_name(&draft.remote).is_none() {
                     draft.error = Some(project_clone::Error::InvalidRemote);
-                    return Task::none();
+                    return focus_source("clone-url");
                 }
                 let destination = PathBuf::from(draft.destination.trim());
                 if !destination.is_absolute() || destination.file_name().is_none() {
                     draft.error = Some(project_clone::Error::Destination);
-                    return Task::none();
+                    return focus_source("clone-destination");
                 }
                 draft.pending = true;
                 draft.error = None;
@@ -189,7 +213,13 @@ impl App {
                             draft.directories.push(directory);
                         }
                     }
-                    Err(error) => draft.error = Some(error),
+                    Err(error) => {
+                        draft.error = Some(error);
+                        return focus_source(match error {
+                            Error::Destination | Error::Exists => "clone-destination",
+                            _ => "clone-url",
+                        });
+                    }
                 }
             }
             Message::Cancel => {

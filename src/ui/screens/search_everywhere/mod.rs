@@ -5,7 +5,7 @@ use crate::{
     app::{
         App, Message,
         search_everywhere::{
-            Event, INPUT_ID, RESULTS_ID, Row, Scope, WorkspaceAction, visible_window,
+            Event, INPUT_ID, RESULTS_ID, Row, Scope, WorkspaceAction, row_id, visible_window,
         },
     },
     i18n::Key,
@@ -105,11 +105,14 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                         ]);
                     }
                     results = results.push(
-                        button(preview)
-                            .width(Length::Fill)
-                            .padding([6, 10])
-                            .style(theme::search_result(index == dialog.selection))
-                            .on_press(Message::SearchEverywhere(Event::Activate(index))),
+                        container(
+                            button(preview)
+                                .width(Length::Fill)
+                                .padding([6, 10])
+                                .style(theme::search_result(index == dialog.selection))
+                                .on_press(Message::SearchEverywhere(Event::Activate(index))),
+                        )
+                        .id(row_id(index)),
                     );
                 }
                 Row::Space(space) => {
@@ -133,30 +136,24 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 | Row::CommitEditor => {
                     let (key, hint) = match entry {
                         Row::Workspace(action) => {
-                            let hint = if matches!(action, WorkspaceAction::Resize(..)) {
-                                app.i18n.text(Key::ResizeRepeat)
-                            } else {
-                                String::new()
+                            let hint = match action {
+                                WorkspaceAction::Resize(..) => app.i18n.text(Key::ResizeRepeat),
+                                WorkspaceAction::Section(..) => app.i18n.text(Key::Settings),
+                                _ => String::new(),
                             };
                             (action.title(app), hint)
                         }
-                        Row::CommitEditor => (
-                            Key::CommitEditor,
-                            app.workspace
-                                .preferences
-                                .shortcuts
-                                .commit_editor()
-                                .map(|binding| binding.compact_label())
-                                .unwrap_or_default(),
-                        ),
-                        Row::Command(command) => {
-                            let shortcuts = &app.workspace.preferences.shortcuts;
-                            let hint = if shortcuts.conflict(*command) {
-                                String::new()
+                        Row::CommitEditor | Row::Command(_) => {
+                            let key = if let Row::Command(command) = entry {
+                                crate::app::shortcuts::title(*command)
                             } else {
-                                shortcuts.binding(*command).compact_label()
+                                Key::CommitEditor
                             };
-                            (crate::app::shortcuts::title(*command), hint)
+                            let hint = entry
+                                .shortcut(app)
+                                .map(|binding| binding.compact_label())
+                                .unwrap_or_default();
+                            (key, hint)
                         }
                         Row::ProjectCommand(crate::domain::debugger::ProjectAction::Run) => {
                             (Key::RunProject, String::new())
@@ -255,7 +252,9 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         }
         _ => {
             for scope in Scope::SEARCH_TABS {
-                tabs = tabs.push(scope_chip(app, scope, dialog.scope));
+                if app.workspace.directory().is_some() || scope == Scope::Actions {
+                    tabs = tabs.push(scope_chip(app, scope, dialog.scope));
+                }
             }
         }
     }
@@ -333,7 +332,18 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                         *modifiers,
                     )
             };
-            if matches!(dialog.scope, Scope::Navigation(_)) && dialog.query.is_empty() {
+            if let K::Named(named @ (Named::Home | Named::End)) = key
+                && dialog.query.is_empty()
+                && modifiers.is_empty()
+            {
+                return Some(Message::SearchEverywhere(Event::Boundary(
+                    *named == Named::End,
+                )));
+            }
+            if matches!(dialog.scope, Scope::Navigation(_))
+                && dialog.query.is_empty()
+                && modifiers.is_empty()
+            {
                 match key {
                     K::Named(Named::ArrowLeft) => {
                         return Some(Message::SearchEverywhere(Event::Parent));
@@ -349,10 +359,13 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                     Scope::Actions,
                 )));
             }
-            if pressed(Command::NavigationBar) {
+            if pressed(Command::NavigationBar) && !app.workspace.spaces.is_empty() {
                 return Some(Message::SearchEverywhere(Event::ChangeScope(
                     Scope::Navigation(None),
                 )));
+            }
+            if app.workspace.directory().is_none() {
+                return key_event(event).map(Message::SearchEverywhere);
             }
             if pressed(Command::RecentLocations) {
                 return Some(Message::SearchEverywhere(Event::ChangeScope(
@@ -380,13 +393,10 @@ fn key_event(event: &iced::keyboard::Event) -> Option<Event> {
             ..
         } if modifiers.is_empty() => Some(Event::Page(*named == Named::PageDown)),
         KeyEvent::KeyPressed {
-            key: Key::Named(Named::ArrowDown),
+            key: Key::Named(named @ (Named::ArrowDown | Named::ArrowUp)),
+            modifiers,
             ..
-        } => Some(Event::Moved(true)),
-        KeyEvent::KeyPressed {
-            key: Key::Named(Named::ArrowUp),
-            ..
-        } => Some(Event::Moved(false)),
+        } if modifiers.is_empty() => Some(Event::Moved(*named == Named::ArrowDown)),
         KeyEvent::KeyPressed {
             key: Key::Named(named),
             modifiers,
@@ -510,7 +520,7 @@ fn row_button<'a>(
             .style(theme::search_result(index == selection))
             .on_press(Message::SearchEverywhere(Event::Activate(index))),
     )
-    .id(format!("search-everywhere-row-{index}"))
+    .id(row_id(index))
 }
 
 fn scope_chip<'a>(app: &'a App, scope: Scope, active: Scope) -> Element<'a, Message> {

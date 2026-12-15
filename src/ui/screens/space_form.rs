@@ -48,6 +48,19 @@ fn form<'a>(
     base: Element<'a, Message>,
     draft: &'a spaces::Draft,
 ) -> Element<'a, Message> {
+    modal::bounded_overlay(
+        base,
+        move |available| form_content(app, draft, available),
+        560.,
+        Message::Space(spaces::Message::Cancel),
+    )
+}
+
+fn form_content<'a>(
+    app: &'a App,
+    draft: &'a spaces::Draft,
+    available: f32,
+) -> Element<'a, Message> {
     let name = theme::labeled_field(
         app.i18n.text(Key::SpaceName),
         theme::text_field(&app.i18n.text(Key::SpaceNamePlaceholder), &draft.name)
@@ -89,14 +102,7 @@ fn form<'a>(
             let button = if app.picking {
                 button.into()
             } else {
-                crate::ui::focus::tree_row(
-                    format!("draft-folder-{index}"),
-                    button,
-                    remove,
-                    0,
-                    None,
-                    None,
-                )
+                crate::ui::focus::setting(format!("draft-folder-{index}"), button, remove)
             };
             let remove = tooltip::view(
                 container(button).id(format!("space-remove-project-{index}")),
@@ -113,7 +119,7 @@ fn form<'a>(
                     ))
                 },
             );
-            folders = folders.push(
+            folders = folders.push(crate::ui::focus::action_row(
                 container(
                     row![
                         icon(Icon::Drag, theme::FAINT),
@@ -135,7 +141,7 @@ fn form<'a>(
                 .height(theme::SPACE_PROJECT_HEIGHT)
                 .padding([8, 10])
                 .style(theme::tooltip),
-            );
+            ));
         }
         let count = draft.directories.len() as f32;
         let height = count * theme::SPACE_PROJECT_HEIGHT + (count - 1.) * theme::SPACE_PROJECT_GAP;
@@ -150,7 +156,7 @@ fn form<'a>(
             )
         };
         projects = projects.push(
-            scrollable(crate::ui::focus::rows(folders))
+            scrollable(folders)
                 .id("space-project-list")
                 .style(theme::scroll)
                 .height(
@@ -245,14 +251,13 @@ fn form<'a>(
             .style(theme::MUTED.text()),
     )
     .push(name)
-    .push(projects)
-    .push(actions);
-    modal::overlay(
-        base,
-        content.into(),
-        560.,
-        Message::Space(spaces::Message::Cancel),
-    )
+    .push(projects);
+    let footer = if draft.editing.is_some() { 92. } else { 54. };
+    let body = container(crate::ui::focus::rows(
+        scrollable(content).style(theme::scroll),
+    ))
+    .max_height((available - footer).max(theme::SPACE_PROJECT_HEIGHT));
+    column![body, actions].spacing(modal::CONTENT_GAP).into()
 }
 
 fn confirm_delete<'a>(app: &'a App, name: &'a str) -> Element<'a, Message> {

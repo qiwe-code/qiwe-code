@@ -27,7 +27,9 @@ its jobs. Use F6 to reach the search field. Press Down or Up to enter the result
 [pipeline navigation](workspace.md#pipelines) for stage popups and job controls.
 
 Git owns history panels, branch selection, branch operations, and their presentation state.
-Pipelines owns run lists, job details, status popups, caches, and provider adapters.
+Pipelines owns run lists, job details, status popups, caches, and provider adapters. The run list
+keeps the focused run when new results arrive. Escape returns to the list while jobs load. A pending
+job action cannot start again until the provider responds.
 
 Pipelines works with Git disabled. Shared repository discovery reads provider endpoints without
 loading history or branches. Disabling Git stops status polling and new working-file comparisons.
@@ -214,7 +216,8 @@ during initialization.
 Use F6 or Shift+F6 to reach an external panel or header controls. Use Left and Right on a tab strip.
 Home and End move to the first and last tabs. Press Enter or Space to select the focused tab. Tab
 and Shift+Tab visit enabled controls. Enter or Space activates buttons, switches and checkboxes.
-Text fields keep their editing keys. The host scrolls focused controls into view.
+Text fields keep their editing keys. The host scrolls focused controls into view. Use the arrow
+keys, page keys, Home and End to scroll panels that contain only text.
 
 In **Settings → Modules**, F6 switches between sections and the module list. Up and Down move
 between rows. Left and Right move between removal and activation controls. Use Tab to review actions

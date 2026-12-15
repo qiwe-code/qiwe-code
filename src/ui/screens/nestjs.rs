@@ -8,11 +8,14 @@ use crate::{
     },
     domain::nestjs::{Flag, ModuleTarget, Options, Schematic},
     i18n::{FluentArgs, Key},
-    ui::{modal, theme},
+    ui::{
+        focus::{self, KeyboardButton},
+        modal, theme,
+    },
 };
 use iced::{
     Element, Length,
-    widget::{column, row, scrollable, text},
+    widget::{column, container, row, scrollable, text},
 };
 use std::fmt;
 
@@ -29,10 +32,19 @@ impl<T> fmt::Display for Choice<T> {
 }
 
 pub(super) fn dialog<'a>(
-    app: &App,
-    draft: &Draft,
+    app: &'a App,
+    draft: &'a Draft,
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    modal::bounded_overlay(
+        base,
+        move |height| form(app, draft, height),
+        475.,
+        message(Event::Close),
+    )
+}
+
+fn form<'a>(app: &'a App, draft: &'a Draft, height: f32) -> Element<'a, Message> {
     let label = |key| app.i18n.text(key);
     let schematic = |value: Schematic| {
         let mut args = FluentArgs::new();
@@ -64,15 +76,13 @@ pub(super) fn dialog<'a>(
     };
     let mut content = modal::content(label(Key::NestGenerate))
         .push(text(label(Key::NestKind)).size(13))
-        .push(
-            theme::Select::Compact
-                .view(
-                    Schematic::ALL.map(schematic).to_vec(),
-                    Some(schematic(draft.schematic)),
-                    |choice| message(Event::Schematic(choice.value)),
-                )
-                .width(Length::Fill),
-        );
+        .push(focus::select(
+            "nestjs-schematic",
+            Schematic::ALL.map(schematic).to_vec(),
+            Some(schematic(draft.schematic)),
+            Length::Fill,
+            |choice| message(Event::Schematic(choice.value)),
+        ));
     let mut template = FluentArgs::new();
     template.set("kind", draft.schematic.label_id());
     content = content.push(
@@ -92,15 +102,13 @@ pub(super) fn dialog<'a>(
     if draft.allows_project() {
         content = content
             .push(text(label(Key::LanguageServerProject)).size(13))
-            .push(
-                theme::Select::Compact
-                    .view(
-                        projects,
-                        Some(project(selected_project.cloned())),
-                        |choice| message(Event::Project(choice.value)),
-                    )
-                    .width(Length::Fill),
-            );
+            .push(focus::select(
+                "nestjs-project",
+                projects,
+                Some(project(selected_project.cloned())),
+                Length::Fill,
+                |choice| message(Event::Project(choice.value)),
+            ));
     }
     content = content.push(text(folder).size(13)).push(
         theme::text_field(&label(Key::FileName), &draft.name)
@@ -127,11 +135,11 @@ pub(super) fn dialog<'a>(
         };
         content = content.push(text(module).size(13).style(theme::MUTED.text()));
     }
-    if let Some(error) = draft.error {
-        content = content.push(text(label(error)).size(13).style(theme::RED.text()));
-    }
     let actions = modal::actions()
-        .push(theme::text_button(label(Key::Cancel)).on_press(message(Event::Close)))
+        .push(
+            theme::text_button(label(Key::Cancel))
+                .keyboard_action("nestjs-cancel", message(Event::Close)),
+        )
         .push(
             theme::text_button(label(
                 if resolved.is_some_and(|(options, _)| options.dry_run) {
@@ -141,46 +149,69 @@ pub(super) fn dialog<'a>(
                 },
             ))
             .style(theme::primary)
-            .on_press_maybe(
+            .keyboard_action(
+                "nestjs-run",
                 (!draft.pending && !draft.name.trim().is_empty()).then_some(message(Event::Run)),
             ),
         );
-    super::modal::overlay(
-        base,
-        content.push(actions).into(),
-        475.,
-        message(Event::Close),
-    )
+    let footer = if draft.error.is_some() { 112. } else { 54. };
+    let body = container(focus::rows(scrollable(content).style(theme::scroll)))
+        .max_height((height - footer).max(64.));
+    let mut form = column![body].spacing(modal::CONTENT_GAP);
+    if let Some(error) = draft.error {
+        form = form.push(text(label(error)).size(13).style(theme::RED.text()));
+    }
+    form.push(actions).into()
 }
 
 fn checkbox_options<'a>(app: &App, options: &Options) -> Element<'a, Message> {
-    let label = |key| app.i18n.text(key);
+    let option = |id: &'static str, key, selected: bool, change: fn(bool) -> Event| {
+        focus::setting(
+            id,
+            theme::checkbox(selected)
+                .label(app.i18n.text(key))
+                .on_toggle(move |checked| message(change(checked))),
+            message(change(!selected)),
+        )
+    };
     let flat = options.flat;
     let spec = options.spec;
     row![
         column![
-            theme::checkbox(flat == Some(true))
-                .label(label(Key::NestFlat))
-                .on_toggle(|on| message(Event::Flat(on.then_some(true)))),
-            theme::checkbox(flat == Some(false))
-                .label(label(Key::NestNoFlat))
-                .on_toggle(|on| message(Event::Flat(on.then_some(false)))),
-            theme::checkbox(options.dry_run)
-                .label(label(Key::NestDryRun))
-                .on_toggle(|on| message(Event::DryRun(on))),
+            option("nestjs-flat", Key::NestFlat, flat == Some(true), |on| {
+                Event::Flat(on.then_some(true))
+            }),
+            option(
+                "nestjs-no-flat",
+                Key::NestNoFlat,
+                flat == Some(false),
+                |on| Event::Flat(on.then_some(false))
+            ),
+            option(
+                "nestjs-preview",
+                Key::NestDryRun,
+                options.dry_run,
+                Event::DryRun
+            ),
         ]
         .spacing(8)
         .width(Length::Fill),
         column![
-            theme::checkbox(spec == Some(true))
-                .label(label(Key::NestSpec))
-                .on_toggle(|on| message(Event::Spec(on.then_some(true)))),
-            theme::checkbox(spec == Some(false))
-                .label(label(Key::NestNoSpec))
-                .on_toggle(|on| message(Event::Spec(on.then_some(false)))),
-            theme::checkbox(options.skip_import)
-                .label(label(Key::NestSkipImport))
-                .on_toggle(|on| message(Event::SkipImport(on))),
+            option("nestjs-spec", Key::NestSpec, spec == Some(true), |on| {
+                Event::Spec(on.then_some(true))
+            }),
+            option(
+                "nestjs-no-spec",
+                Key::NestNoSpec,
+                spec == Some(false),
+                |on| Event::Spec(on.then_some(false))
+            ),
+            option(
+                "nestjs-skip-import",
+                Key::NestSkipImport,
+                options.skip_import,
+                Event::SkipImport
+            ),
         ]
         .spacing(8)
         .width(Length::Fill),
@@ -217,20 +248,31 @@ fn flag_options<'a>(app: &App, draft: &Draft) -> Element<'a, Message> {
                 Flag::Collection => Key::NestCollection,
                 Flag::SpecFileSuffix => Key::NestSpecFileSuffix,
             };
-            rows = rows.push(
-                iced::widget::button(
-                    row![
-                        text(flag.argument()).size(12),
-                        text(app.i18n.text(description))
-                            .size(12)
-                            .style(theme::MUTED.text()),
-                    ]
-                    .spacing(8),
-                )
-                .style(theme::action(false))
-                .width(Length::Fill)
-                .on_press_maybe((!draft.pending).then_some(message(Event::CompleteFlag(flag)))),
-            );
+            let complete = message(Event::CompleteFlag(flag));
+            let button = iced::widget::button(
+                row![
+                    text(flag.argument()).size(12),
+                    text(app.i18n.text(description))
+                        .size(12)
+                        .style(theme::MUTED.text()),
+                ]
+                .spacing(8),
+            )
+            .style(theme::action(false))
+            .width(Length::Fill)
+            .on_press_maybe((!draft.pending).then_some(complete.clone()));
+            if draft.pending {
+                rows = rows.push(button);
+            } else {
+                rows = rows.push(focus::tree_row(
+                    format!("nestjs-flag-{}", flag.argument()),
+                    button,
+                    complete,
+                    0,
+                    None,
+                    None,
+                ));
+            }
         }
         options = options.push(scrollable(rows).style(theme::scroll).height(112));
     }

@@ -513,6 +513,7 @@ fn keyboard_controls_in_about_and_installed_notes_use_current_preferences() {
     app.workspace.preferences.show_update_notes = true;
     let mut ui = iced_test::Simulator::new(crate::ui::focus::settings(
         crate::ui::updates::settings(&app),
+        &app.workspace.preferences.shortcuts,
     ));
     for key in [Tab, Enter, Tab, Space] {
         ui.tap_key(key);

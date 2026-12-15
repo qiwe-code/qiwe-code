@@ -6,6 +6,99 @@ use crate::{
 };
 use std::rc::Rc;
 
+/// Preserve widget state between keyboard events and the resulting application updates.
+pub(in crate::app) struct WorkspaceKeyboard {
+    renderer: iced_test::renderer::Renderer,
+    cache: iced_test::runtime::user_interface::Cache,
+}
+
+impl WorkspaceKeyboard {
+    pub(in crate::app) async fn new() -> Self {
+        use iced::advanced::renderer::Headless;
+        Self {
+            renderer: iced_test::renderer::Renderer::new(
+                theme::font(),
+                16.into(),
+                Some("tiny-skia"),
+            )
+            .await
+            .unwrap(),
+            cache: Default::default(),
+        }
+    }
+
+    pub(in crate::app) fn key(
+        named: iced::keyboard::key::Named,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> iced::Event {
+        let mut key = iced_test::simulator::press_key(named, None);
+        if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            modifiers: active, ..
+        }) = &mut key
+        {
+            *active = modifiers;
+        }
+        key
+    }
+
+    pub(in crate::app) fn keys(&mut self, app: &App, events: &[iced::Event]) -> Vec<Message> {
+        let mut ui = iced_test::runtime::UserInterface::build(
+            app.view(),
+            iced::Size::new(1080., 720.),
+            std::mem::take(&mut self.cache),
+            &mut self.renderer,
+        );
+        let mut messages = Vec::new();
+        ui.update(
+            events,
+            iced::mouse::Cursor::Unavailable,
+            &mut self.renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        self.cache = ui.into_cache();
+        messages
+    }
+
+    pub(in crate::app) async fn expect_focus(
+        &mut self,
+        app: &App,
+        task: Task<Message>,
+        expected: impl Into<iced::widget::Id>,
+    ) {
+        use iced::{
+            advanced::widget::{Operation, operation},
+            futures::StreamExt,
+        };
+        use iced_test::runtime::{Action, UserInterface, task};
+        let expected = expected.into();
+        let mut ui = UserInterface::build(
+            app.view(),
+            iced::Size::new(1080., 720.),
+            std::mem::take(&mut self.cache),
+            &mut self.renderer,
+        );
+        if let Some(mut stream) = task::into_stream(task) {
+            while let Some(action) = stream.next().await {
+                if let Action::Widget(mut op) = action {
+                    ui.operate(&self.renderer, op.as_mut());
+                    while let operation::Outcome::Chain(mut next) = op.finish() {
+                        ui.operate(&self.renderer, next.as_mut());
+                        op = next;
+                    }
+                }
+            }
+        }
+        let mut focused = operation::focusable::find_focused();
+        ui.operate(&self.renderer, &mut operation::black_box(&mut focused));
+        let operation::Outcome::Some(actual) = focused.finish() else {
+            panic!("Expected focus on {expected:?}");
+        };
+        assert_eq!(actual, expected);
+        self.cache = ui.into_cache();
+    }
+}
+
 fn app() -> App {
     let mut app = App::new(Rc::new(I18n::new(Language::English)));
     app.workspace
@@ -3905,6 +3998,97 @@ fn diff_toolbar_separates_scroll_offsets_and_resynchronizes() {
     assert_eq!(app.preview().side_offset(Side::After), (3., 5.));
 }
 
+#[tokio::test]
+async fn diff_toolbar_keeps_focus_during_stage_and_restore_without_submitting_twice() {
+    use crate::app::tabs::comparison::Event;
+    use iced::keyboard::{Modifiers, key::Named};
+    let mut keyboard = WorkspaceKeyboard::new().await;
+    for (target, stage) in [("diff-stage-action", true), ("diff-restore-action", false)] {
+        let mut app = comparison_fixture(true);
+        app.save_blocked = true;
+        let id = app.preview().id;
+        let _ = app.update(Message::Comparison(Event::Step(true)));
+        keyboard
+            .expect_focus(&app, iced::widget::operation::focus(target), target)
+            .await;
+        let enter = WorkspaceKeyboard::key(Named::Enter, Modifiers::NONE);
+        let actions = keyboard.keys(&app, std::slice::from_ref(&enter));
+        let [Message::Comparison(operation)] = actions.as_slice() else {
+            panic!("{actions:?}")
+        };
+        assert_eq!(matches!(operation, Event::Stage(..)), stage);
+        let _ = app.update(Message::Comparison(operation.clone()));
+        assert_eq!(app.preview().stage_pending, stage);
+        keyboard.expect_focus(&app, Task::none(), target).await;
+        assert!(keyboard.keys(&app, &[enter]).is_empty());
+        if stage {
+            let _ = app.update(Message::Comparison(Event::Staged(
+                app.generation,
+                id,
+                false,
+                Ok(()),
+            )));
+            keyboard.expect_focus(&app, Task::none(), target).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn diff_toolbar_file_menu_keeps_focus_while_switching_commit_files() {
+    check_commit_file_navigation(false).await;
+    check_commit_file_navigation(true).await;
+}
+
+async fn check_commit_file_navigation(read_error: bool) {
+    use crate::app::tabs::comparison::Event;
+    use iced::keyboard::{Modifiers, key::Named};
+    let mut app = comparison_app();
+    app.save_blocked = true;
+    app.preview_mut().commit_files = ["balance.py", "next.py"]
+        .map(|path| ChangedFile {
+            original: None,
+            path: path.into(),
+            status: 'M',
+        })
+        .into();
+    let mut keyboard = WorkspaceKeyboard::new().await;
+    let trigger = "diff-files-trigger";
+    keyboard
+        .expect_focus(&app, iced::widget::operation::focus(trigger), trigger)
+        .await;
+    let press = |key| WorkspaceKeyboard::key(key, Modifiers::NONE);
+    for message in keyboard.keys(&app, &[press(Named::Enter)]) {
+        let _ = app.update(message);
+    }
+    assert!(app.preview().commit_menu.is_some());
+    let document = app.preview().document.clone().unwrap();
+    let selected = keyboard.keys(&app, &[press(Named::End), press(Named::Enter)]);
+    assert!(
+        matches!(selected.as_slice(), [Message::Comparison(Event::File(1))]),
+        "{selected:?}"
+    );
+    let _ = app.update(selected.into_iter().next().unwrap());
+    assert!(app.preview().loading);
+    keyboard.expect_focus(&app, Task::none(), trigger).await;
+    let result = if read_error {
+        Err(crate::domain::Failure::Read)
+    } else {
+        Ok((*document).clone())
+    };
+    let loaded = app.finish_preview(app.preview().id, result);
+    keyboard.expect_focus(&app, loaded, trigger).await;
+    assert_eq!(app.preview().error.is_some(), read_error);
+    assert_eq!(app.preview().commit_index(), Some(1));
+    let events = keyboard.keys(&app, &[press(Named::Space)]);
+    assert!(
+        matches!(
+            events.as_slice(),
+            [Message::Comparison(Event::Files(Some(_)))]
+        ),
+        "{events:?}"
+    );
+}
+
 #[test]
 fn diff_toolbar_commit_files_stay_bound_to_the_original_commit() {
     use iced::{
@@ -4438,6 +4622,125 @@ fn keyboard_panel_cycle_reaches_tab_controls_diff_choices_and_commit_files() {
 }
 
 #[test]
+fn keyboard_empty_preview_supports_search_recent_locations_and_the_project_tree() {
+    use crate::app::search_everywhere::{Event, Scope};
+    use iced::keyboard::key::Named::*;
+    let mut app = app();
+    app.workspace.preferences.show_spaces_sidebar = false;
+    app.file_panel_visible = false;
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    for key in [
+        F6, Enter, ArrowDown, Space, Tab, Enter, ArrowDown, Enter, End, Enter,
+    ] {
+        ui.tap_key(key);
+    }
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                Message::SearchEverywhere(Event::Open(Scope::All)),
+                Message::SearchEverywhere(Event::Open(Scope::Files)),
+                Message::SearchEverywhere(Event::Open(Scope::Recent)),
+                Message::SearchEverywhere(Event::Open(Scope::Locations(false))),
+                Message::SelectFilePanel(crate::domain::workspace::FilePanel::Project),
+            ]
+        ),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn keyboard_tab_focus_follows_reorder_switch_close_and_empty_workspace() {
+    use iced::keyboard::{Modifiers, key::Named};
+    for tree in [true, false] {
+        let mut app = app();
+        app.save_blocked = true;
+        app.file_panel_visible = tree;
+        app.workspace
+            .preferences
+            .disabled_modules
+            .insert("git".into());
+        let path = PathBuf::from("project").join("last.txt");
+        app.tree.insert(
+            "project".into(),
+            vec![crate::domain::workspace::FileEntry {
+                name: "last.txt".into(),
+                path: path.clone(),
+                directory: false,
+            }],
+        );
+        let first = open(&mut app, "first.txt");
+        let _ = app.finish_preview(first, Ok(Document::plain("first".into())));
+        let last = open(&mut app, "last.txt");
+        let _ = app.finish_preview(last, Ok(Document::plain("last".into())));
+        let mut ui = WorkspaceKeyboard::new().await;
+        for (event, id) in [
+            (Message::CycleTab(false), first),
+            (Message::MoveActiveTab(true), first),
+            (Message::CloseActiveTab, last),
+        ] {
+            let task = app.update(event);
+            assert_eq!(app.preview().id, id);
+            ui.expect_focus(&app, task, format!("text-editor-{id}"))
+                .await;
+        }
+        let task = app.update(Message::CloseActiveTab);
+        assert!(!app.preview().is_open());
+        let expected = if tree {
+            format!("project:{}", path.display())
+        } else {
+            "empty-search".into()
+        };
+        ui.expect_focus(&app, task, expected).await;
+        let events = ui.keys(
+            &app,
+            &[WorkspaceKeyboard::key(Named::Enter, Modifiers::NONE)],
+        );
+        if tree {
+            assert!(
+                matches!(events.as_slice(), [Message::OpenFile(file)] if file == &path),
+                "{events:?}"
+            );
+        } else {
+            assert!(
+                matches!(events.as_slice(), [Message::SearchEverywhere(_)]),
+                "{events:?}"
+            );
+            let task = app.update(Message::ReopenClosedTab);
+            ui.expect_focus(&app, task, format!("text-editor-{}", app.preview().id))
+                .await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn keyboard_tab_switch_focuses_rendered_markdown_and_images() {
+    let mut app = app();
+    app.file_panel_visible = false;
+    app.workspace
+        .preferences
+        .disabled_modules
+        .insert("git".into());
+    app.workspace.preferences.markdown_view_mode = MarkdownViewMode::Preview;
+    let markdown = open(&mut app, "readme.md");
+    let _ = app.finish_preview(markdown, Ok(Document::plain("[link](docs.md)".into())));
+    let picture = open(&mut app, "icon.png");
+    let _ = app.update(Message::ImageLoaded(
+        app.generation,
+        picture,
+        Ok(iced::widget::image::Handle::from_rgba(1, 1, vec![255; 4])),
+    ));
+    let mut ui = WorkspaceKeyboard::new().await;
+    let task = app.update(Message::SelectTab(markdown));
+    ui.expect_focus(&app, task, crate::ui::markdown::PREVIEW_FOCUS)
+        .await;
+    let task = app.update(Message::SelectTab(picture));
+    ui.expect_focus(&app, task, format!("image-preview-{picture}"))
+        .await;
+}
+
+#[test]
 fn keyboard_file_parts_skip_unavailable_directions_for_working_files_and_revisions() {
     use iced::keyboard::key::Named::*;
     for revision in [false, true] {
@@ -4585,4 +4888,58 @@ fn keyboard_panel_cycle_keeps_editor_tab_input_and_markdown_controls_separate() 
         ),
         "{messages:?}"
     );
+}
+
+#[tokio::test]
+async fn keyboard_refresh_of_a_changed_large_file_keeps_focus_on_the_first_part() {
+    use iced::{futures::StreamExt, widget::operation};
+    use iced_test::runtime::{Action, task};
+    let root = tempfile::tempdir().unwrap();
+    let directory = dunce::canonicalize(root.path()).unwrap();
+    let path = directory.join("changed.txt");
+    std::fs::write(&path, "line\n".repeat(20_000)).unwrap();
+    let source = Source::Working {
+        root: directory,
+        path: path.clone(),
+        compare: false,
+    };
+    let start = source
+        .clone()
+        .read_page(TextCursor::default(), None)
+        .await
+        .unwrap()
+        .page
+        .unwrap();
+    let second = source
+        .clone()
+        .read_page(start.next.unwrap(), start.version)
+        .await
+        .unwrap();
+    let mut app = app();
+    app.save_blocked = true;
+    let id = open(&mut app, "changed.txt");
+    app.preview_mut().source = Some(source);
+    app.preview_mut().page_history = vec![start.cursor];
+    let _ = app.finish_preview(id, Ok(second));
+    let mut ui = WorkspaceKeyboard::new().await;
+    let refresh = "file-part-refresh";
+    ui.expect_focus(&app, operation::focus(refresh), refresh)
+        .await;
+    std::fs::write(&path, "updated\n").unwrap();
+    let mut actions = task::into_stream(app.read_file_part(id, PageDirection::Refresh)).unwrap();
+    ui.expect_focus(&app, Task::none(), refresh).await;
+    let mut result = None;
+    while let Some(action) = actions.next().await {
+        if let Action::Output(Message::FilePrepared(_, request, Preparation::Text, read)) = action {
+            assert_eq!(request, app.preview().id);
+            result = Some(read.unwrap());
+        }
+    }
+    let updated = result.unwrap();
+    assert_eq!(updated.page.unwrap().cursor, TextCursor::default());
+    let request = app.preview().id;
+    let _ = app.continue_preview(request, Preparation::Text, Ok(updated.clone()));
+    let task = app.finish_preview(request, Ok(updated));
+    ui.expect_focus(&app, task, refresh).await;
+    assert!(app.preview().page_history.is_empty());
 }

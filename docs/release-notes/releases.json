@@ -5952,6 +5952,102 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-git-selection",
+        "category": "added",
+        "text": {
+          "en": "Press Space to select branches or whole branch folders. Press Shift+F10 to review available actions.",
+          "ru": "Нажмите пробел, чтобы выбрать ветки или целые папки веток. Shift+F10 открывает меню действий.",
+          "es": "Pulsa Espacio para seleccionar ramas o carpetas de ramas. Usa Mayús+F10 para ver las acciones disponibles."
+        },
+        "sources": [
+          "src/modules/git/view/mod.rs",
+          "src/app/modules/git/branch_selection/tests.rs"
+        ]
+      },
+      {
+        "id": "keyboard-history-navigation",
+        "category": "added",
+        "text": {
+          "en": "Browse revision details with the keyboard. Escape cancels a pending read in the Git history dialog.",
+          "ru": "Просматривайте сведения о коммитах с клавиатуры. Escape отменяет чтение в диалоге истории Git.",
+          "es": "Consulta los detalles de las revisiones con el teclado. Escape cancela la lectura en el diálogo del historial de Git."
+        },
+        "sources": [
+          "src/modules/git/view/history.rs",
+          "src/app/modules/git/git_actions/history.rs",
+          "src/ui/screens/git.rs"
+        ]
+      },
+      {
+        "id": "keyboard-compact-forms",
+        "category": "added",
+        "text": {
+          "en": "Use the keyboard to choose NestJS generator options and complete project forms even at high zoom.",
+          "ru": "Выбирайте параметры генератора NestJS и заполняйте формы проекта с клавиатуры даже при крупном масштабе.",
+          "es": "Usa el teclado para elegir opciones del generador de NestJS y completar formularios de proyectos incluso con el zoom alto."
+        },
+        "sources": [
+          "src/ui/screens/nestjs.rs",
+          "src/ui/screens/space_form.rs",
+          "src/ui/screens/project_add.rs"
+        ]
+      },
+      {
+        "id": "keyboard-shortcut-lookup",
+        "category": "added",
+        "text": {
+          "en": "Search for actions by shortcut. Open settings sections or create a space before you open a project.",
+          "ru": "Ищите команды по сочетанию клавиш. Открывайте разделы настроек и создавайте пространства ещё до открытия проекта.",
+          "es": "Busca acciones por su atajo. Abre secciones de ajustes o crea un espacio antes de abrir un proyecto."
+        },
+        "sources": [
+          "src/app/search_everywhere/actions.rs",
+          "src/app/project_add/mod.rs"
+        ]
+      },
+      {
+        "id": "keyboard-focus-return",
+        "category": "fixed",
+        "text": {
+          "en": "Keep your place when Git updates a list, a file changes its name or you close a search.",
+          "ru": "При обновлении списка Git, переименовании файла и закрытии поиска фокус остаётся на нужной строке.",
+          "es": "El foco vuelve a la fila correspondiente al actualizar Git, cambiar el nombre de un archivo o cerrar una búsqueda."
+        },
+        "sources": [
+          "src/ui/focus/mod.rs",
+          "src/app/files.rs",
+          "src/ui/screens/git.rs"
+        ]
+      },
+      {
+        "id": "keyboard-settings-lists",
+        "category": "added",
+        "text": {
+          "en": "Use F6 and the arrow keys in settings, the shortcut list and the package store. Escape cancels the current dialog first.",
+          "ru": "Используйте F6 и стрелки в настройках, списке сочетаний клавиш и магазине пакетов. Escape сначала закрывает текущее диалоговое окно.",
+          "es": "Usa F6 y las flechas en los ajustes, la lista de atajos y la tienda de paquetes. Escape cierra primero el diálogo actual."
+        },
+        "sources": [
+          "src/ui/screens/settings.rs",
+          "src/ui/store/mod.rs",
+          "src/app/windows.rs"
+        ]
+      },
+      {
+        "id": "keyboard-layout-input",
+        "category": "fixed",
+        "text": {
+          "en": "Type characters with AltGr in text fields, the editor and the terminal without triggering other commands.",
+          "ru": "Вводите символы с AltGr в текстовых полях, редакторе и терминале без случайного запуска команд.",
+          "es": "Escribe caracteres con AltGr en los campos, el editor y el terminal sin activar otros comandos."
+        },
+        "sources": [
+          "src/ui/editor/mod.rs",
+          "src/modules/terminal/view/input.rs",
+          "vendor/iced_widget/src/text_input.rs"
+        ]
+      },
+      {
         "id": "keyboard-terminal-history",
         "category": "added",
         "text": {

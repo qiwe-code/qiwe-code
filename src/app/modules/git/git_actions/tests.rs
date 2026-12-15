@@ -3,6 +3,7 @@ use crate::domain::{
     git::Error,
     repository::{Branch, ReferenceKind},
 };
+use crate::modules::git::actions::history as git_history;
 use crate::ui::theme::iced;
 use crate::{
     domain::repository::Repository,
@@ -841,6 +842,147 @@ fn branch_delete_dismissal_finishes_after_one_transition() {
     let _ = app.update(AppMessage::FinishDialogDismissal(1));
     assert!(!app.dialog_dismissing());
     assert!(!app.modules.git.git_actions.has_dialog());
+}
+
+fn history_dialog(
+    action: git_history::Action,
+    output: Option<git_history::Output>,
+) -> git_history::Dialog {
+    git_history::Dialog {
+        target: git_history::Target::Branch(branch_key("refs/heads/main")),
+        action,
+        context: git_history::Context {
+            id: "a".repeat(40),
+            head: "b".repeat(40),
+            branch: "refs/heads/main".into(),
+            parents: vec![],
+            unfinished: None,
+            unpublished: false,
+            refs: vec![],
+            message: None,
+        },
+        input: Default::default(),
+        editor: Default::default(),
+        output,
+        error: None,
+    }
+}
+
+#[test]
+fn history_cancel_aborts_only_the_current_read_and_ignores_late_replies() {
+    use crate::modules::git::actions::history::{self, Event, Output};
+    use iced::keyboard::key::Named::{Enter, Escape, Tab};
+    let mut app = app();
+    app.workspace
+        .create_space("Team".into(), vec![PathBuf::from("/test")]);
+    app.workspace.preferences.show_git = true;
+    app.sync_panels();
+    let event = |e| Message::History(Box::new(e));
+    let mut previous = None;
+    for keys in [&[Escape][..], &[Tab, Enter][..]] {
+        app.modules.git.git_actions.history.dialog =
+            Some(history_dialog(history::Action::Compare, None));
+        let _read = app.update_git(event(Event::Submit));
+        let actions = &app.modules.git.git_actions;
+        let request = actions.request;
+        let handle = actions.history.pending_read.clone().unwrap();
+        if let Some(old) = previous {
+            let _ = app.update_git(event(Event::Finished(
+                old,
+                Ok(Output::Patch("stale".into())),
+                None,
+            )));
+            let _ = app.update_git(event(Event::CancelRead(old)));
+            let actions = &app.modules.git.git_actions;
+            assert!(actions.pending);
+            assert!(actions.history.dialog.as_ref().unwrap().output.is_none());
+            assert!(!handle.is_aborted());
+        }
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1000., 450.), app.view());
+        for key in keys {
+            ui.tap_key(*key);
+        }
+        let messages = ui
+            .into_messages()
+            .map(crate::app::modules::host_message)
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(), [AppMessage::Git(Message::History(e))] if matches!(e.as_ref(), Event::CancelRead(id) if *id == request)),
+            "{messages:?}"
+        );
+        let _ = app.update(messages.into_iter().next().unwrap());
+        assert!(handle.is_aborted());
+        assert!(!app.modules.git.git_actions.pending);
+        assert!(app.modules.git.git_actions.history.dialog.is_none());
+        previous = Some(request);
+    }
+    let actions = &mut app.modules.git.git_actions;
+    actions.history.dialog = Some(history_dialog(history::Action::Reset, None));
+    actions.pending = true;
+    let request = actions.request;
+    let _ = app.update_git(event(Event::CancelRead(request)));
+    let _ = app.update_git(Message::Close);
+    assert!(app.modules.git.git_actions.pending);
+    assert!(app.modules.git.git_actions.history.dialog.is_some());
+}
+
+#[test]
+fn history_outputs_page_through_files_and_revisions_and_keep_patch_read_only() {
+    use crate::modules::git::actions::history::{self, Event, Output};
+    use iced::keyboard::key::Named::*;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        app.workspace
+            .create_space("Team".into(), vec![PathBuf::from("/test")]);
+        app.workspace.preferences.show_git = true;
+        app.sync_panels();
+        let entries: Vec<_> = (0..48).map(|i| format!("row-{i:02}")).collect();
+        for (action, output) in [
+            (history::Action::Snapshot, Output::Snapshot(entries.clone())),
+            (history::Action::Children, Output::Navigate(entries.clone())),
+            (history::Action::Compare, Output::Patch(entries.join("\n"))),
+        ] {
+            app.modules.git.git_actions.history.dialog = Some(history_dialog(action, Some(output)));
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (1000., 450.),
+                app.view(),
+            );
+            for key in [
+                Tab, PageDown, Enter, End, ArrowUp, Enter, Home, Enter, Escape,
+            ] {
+                ui.tap_key(key);
+            }
+            let events = ui
+                .into_messages()
+                .map(crate::app::modules::host_message)
+                .collect::<Vec<_>>();
+            assert!(
+                matches!(events.last(), Some(AppMessage::Git(Message::Close))),
+                "{events:?}"
+            );
+            if action == history::Action::Compare {
+                assert_eq!(events.len(), 1, "{events:?}");
+            } else {
+                let row = |message: &AppMessage| match message {
+                    AppMessage::Git(Message::History(e)) => match e.as_ref() {
+                        Event::Navigate(id) if action == history::Action::Children => id.clone(),
+                        Event::ReadFile(path) if action == history::Action::Snapshot => {
+                            path.clone()
+                        }
+                        _ => panic!("{message:?}"),
+                    },
+                    _ => panic!("{message:?}"),
+                };
+                assert_eq!(events.len(), 4, "{events:?}");
+                assert!(row(&events[0]) > entries[1] && row(&events[0]) < entries[46]);
+                assert_eq!(row(&events[1]), entries[46]);
+                assert_eq!(row(&events[2]), entries[0]);
+            }
+        }
+    }
 }
 
 #[test]

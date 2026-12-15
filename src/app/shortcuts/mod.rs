@@ -432,10 +432,14 @@ impl App {
                     return Task::none();
                 }
                 if settings
+                    && self.editor.pending.is_none()
                     && self.settings_tab == SettingsTab::Shortcuts
                     && let Some(command) = self.shortcuts.recording
                 {
                     if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
+                        if status == Status::Captured {
+                            return Task::none();
+                        }
                         return self.finish_shortcut_recording();
                     }
                     // The subscription also receives the keystroke that opened the recorder.

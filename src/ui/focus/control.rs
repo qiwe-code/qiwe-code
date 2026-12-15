@@ -41,9 +41,32 @@ pub(crate) fn tree_row<'a, M: Clone + 'a>(
         content: content.into(),
         action: Some(action),
         role: Role::Tree {
+            identity: None,
             depth,
             expanded,
             toggle,
+            fold: None,
+        },
+        activate: |message, _| message,
+    })
+}
+
+/// Navigate by position but retain the same item when a live list is reordered.
+pub(crate) fn indexed_row<'a, M: Clone + 'a>(
+    id: String,
+    identity: String,
+    content: impl Into<Element<'a, M>>,
+    action: M,
+) -> Element<'a, M> {
+    Element::new(Control {
+        id: id.into(),
+        content: content.into(),
+        action: Some(action),
+        role: Role::Tree {
+            identity: Some(identity.into()),
+            depth: 0,
+            expanded: None,
+            toggle: None,
             fold: None,
         },
         activate: |message, _| message,
@@ -64,6 +87,7 @@ pub(crate) fn tree_link<'a, M: Clone + 'a>(
         content: content.into(),
         action: Some(open),
         role: Role::Tree {
+            identity: None,
             depth,
             expanded: Some(expanded),
             toggle: Some(fold.clone()),
@@ -219,6 +243,7 @@ enum Role<'a, M> {
     Adjust(Box<dyn Fn(bool) -> Option<M> + 'a>),
     Menu(Option<M>),
     Tree {
+        identity: Option<Id>,
         depth: usize,
         expanded: Option<bool>,
         toggle: Option<M>,
@@ -229,6 +254,24 @@ enum Role<'a, M> {
 struct Focus {
     id: Id,
     active: bool,
+    row: bool,
+}
+
+/// Remember a row only while the current widget tree owns focus.
+pub(super) fn focused_row(tree: &Tree) -> Option<(Id, usize)> {
+    fn visit(tree: &Tree, index: &mut usize) -> Option<(Id, usize)> {
+        if tree.tag == tree::Tag::of::<Focus>() {
+            let field = tree.state.downcast_ref::<Focus>();
+            if field.row {
+                if field.active {
+                    return Some((field.id.clone(), *index));
+                }
+                *index += 1;
+            }
+        }
+        tree.children.iter().find_map(|child| visit(child, index))
+    }
+    visit(tree, &mut 0)
 }
 
 impl Focusable for Focus {
@@ -251,21 +294,33 @@ struct Control<'a, M, F> {
     activate: F,
 }
 
+impl<M, F> Control<'_, M, F> {
+    fn identity(&self) -> &Id {
+        match &self.role {
+            Role::Tree {
+                identity: Some(id), ..
+            } => id,
+            _ => &self.id,
+        }
+    }
+}
+
 impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<'_, M, F> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Focus>()
     }
     fn state(&self) -> tree::State {
         tree::State::new(Focus {
-            id: self.id.clone(),
+            id: self.identity().clone(),
             active: false,
+            row: matches!(self.role, Role::Tree { .. }),
         })
     }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
     }
     fn diff(&self, tree: &mut Tree) {
-        if tree.state.downcast_ref::<Focus>().id != self.id {
+        if &tree.state.downcast_ref::<Focus>().id != self.identity() {
             tree.state = self.state();
             tree.children = self.children();
             return;
@@ -301,7 +356,7 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
         };
         if let Some((depth, expanded, menu)) = row {
             operation.custom(
-                Some(&self.id),
+                Some(self.identity()),
                 layout.bounds(),
                 &mut super::RowInfo {
                     menu,

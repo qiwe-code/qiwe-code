@@ -88,6 +88,17 @@ impl App {
             .filter(|s| self.workspace.directory() == Some(&s.root))
     }
 
+    fn focus_dependency_result(&self, id: &'static str) -> Task<Message> {
+        if !self.file_panel_visible
+            || self.file_panel != super::FilePanel::Dependencies
+            || self.panel_focus_blocked()
+            || self.dependency_session().is_none()
+        {
+            return Task::none();
+        }
+        crate::ui::focus::focus_if_idle(id)
+    }
+
     pub(super) fn manage_dependency(&mut self, event: Event) -> Task<Message> {
         if let Event::Start(action, index) = event {
             if self
@@ -201,11 +212,17 @@ impl App {
                 match result {
                     Ok(plan) => {
                         s.phase = Phase::Review(plan);
-                        return iced::widget::operation::focus("dependency-operation-close");
+                        return self.focus_dependency_result("dependency-operation-close");
                     }
                     Err(_) => {
                         s.phase = Phase::Input;
                         s.error = Some(Key::DependencyPlanError);
+                        let id = match s.request.action {
+                            Action::Add => "dependency-name",
+                            Action::Update => "dependency-version",
+                            Action::Remove => "dependency-operation-close",
+                        };
+                        return self.focus_dependency_result(id);
                     }
                 }
             }
@@ -245,13 +262,17 @@ impl App {
                 s.phase = Phase::Finished(plan.clone(), report);
                 return Task::batch([
                     self.refresh_preview(),
-                    iced::widget::operation::focus("dependency-operation-close"),
+                    self.focus_dependency_result("dependency-operation-close"),
                 ]);
             }
             Event::More => s.shown = s.shown.saturating_add(32),
             Event::Close if !matches!(s.phase, Phase::Running(_)) => {
                 self.dependency_operation.session = None;
-                return iced::widget::operation::focus("dependency-search");
+                if self.dependencies.loading {
+                    self.dependencies.focus_after_close = true;
+                } else {
+                    self.pending_filter = Some(super::FilePanel::Dependencies);
+                }
             }
             _ => {}
         }

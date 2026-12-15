@@ -817,6 +817,96 @@ fn git_activity_keyboard_reaches_conflicts_actions_and_footer_in_small_windows()
 }
 
 #[tokio::test]
+async fn worktree_refresh_reveals_the_original_file_then_the_nearest_row_and_refresh_button() {
+    use crate::domain::changes::{FileChange, FileStatus};
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        widget::Id,
+    };
+    use iced_test::runtime::{UserInterface, user_interface};
+    #[derive(Default)]
+    struct Scroll(f32);
+    impl Operation for Scroll {
+        fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+            visit(self)
+        }
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            _: iced::Rectangle,
+            _: iced::Rectangle,
+            offset: iced::Vector,
+            _: &mut dyn operation::Scrollable,
+        ) {
+            if id == Some(&Id::new("project-files-browser")) {
+                self.0 = offset.y;
+            }
+        }
+    }
+    let (mut app, roots) = folder_test_app(false);
+    app.loaded = true;
+    let mut renderer =
+        iced_test::renderer::Renderer::new(crate::ui::theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut cache = user_interface::Cache::default();
+    let size = iced::Size::new(1030., 580.);
+    for (step, names, expected) in [
+        (0, vec!["b.rs", "c.rs"], "file:b.rs"),
+        (1, vec!["b.rs", "c.rs"], "file:b.rs"),
+        (2, vec!["c.rs"], "file:c.rs"),
+        (3, vec![], "commit-RefreshWorkingChanges"),
+        (4, vec!["b.rs"], "commit-RefreshWorkingChanges"),
+    ] {
+        let mut status = Worktree {
+            roots: roots.clone(),
+            ..Default::default()
+        };
+        let added = if step == 1 || step == 2 { 80 } else { 0 };
+        for path in names
+            .iter()
+            .map(|s| s.to_string())
+            .chain((0..added).map(|i| format!("a{i:02}.rs")))
+        {
+            status.files.insert(
+                roots[0].join(path),
+                FileChange {
+                    status: FileStatus::Modified,
+                    original: None,
+                },
+            );
+        }
+        let _ = app.update_changes(Event::Loaded(
+            app.generation,
+            app.changes.request,
+            Ok(Arc::new(status)),
+        ));
+        let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+        if step == 0 {
+            ui.operate(
+                &renderer,
+                &mut operation::focusable::focus(Id::new("file:b.rs")),
+            );
+        }
+        let mut focused = operation::focusable::find_focused();
+        ui.operate(&renderer, &mut operation::black_box(&mut focused));
+        assert!(
+            matches!(focused.finish(),operation::Outcome::Some(id) if id==Id::new(expected)),
+            "{step} {expected}"
+        );
+        if step == 1 {
+            let mut scroll = Scroll::default();
+            ui.operate(&renderer, &mut scroll);
+            assert!(scroll.0 > 0.);
+        }
+        cache = ui.into_cache();
+    }
+}
+
+#[tokio::test]
 async fn git_activity_starts_on_a_safe_control_and_returns_to_the_indicator() {
     use iced::{
         advanced::{

@@ -6,6 +6,7 @@ use crate::{
     i18n::Key,
     infrastructure::nestjs::{Command, Error, Workspace, closest_module},
     modules::ModuleId,
+    ui::focus::focus_and_reveal,
 };
 use iced::{Task, widget::operation};
 use std::path::{Path, PathBuf};
@@ -199,11 +200,14 @@ impl App {
                     module_search: None,
                     module_target: None,
                 });
-                return Task::batch([operation::focus(NAME_INPUT), state.locate_module()]);
+                return Task::batch([focus_and_reveal(NAME_INPUT), state.locate_module()]);
             }
             Event::Close => {
+                if self.files.nestjs.draft.is_none() {
+                    return Task::none();
+                }
                 self.files.nestjs.reset();
-                return Task::none();
+                return self.restore_project_row();
             }
             Event::ModuleLocated(request, location) => {
                 let state = &mut self.files.nestjs;
@@ -238,7 +242,7 @@ impl App {
                         });
                     }
                 }
-                return Task::none();
+                return focus_and_reveal(NAME_INPUT);
             }
             _ => {}
         }
@@ -255,7 +259,7 @@ impl App {
             Event::CompleteFlag(flag) => {
                 draft.flags = flag.complete(&draft.flags);
                 return Task::batch([
-                    operation::focus(FLAGS_INPUT).chain(operation::move_cursor_to_end(FLAGS_INPUT)),
+                    focus_and_reveal(FLAGS_INPUT).chain(operation::move_cursor_to_end(FLAGS_INPUT)),
                     state.locate_module(),
                 ]);
             }
@@ -279,7 +283,7 @@ impl App {
                     Ok(resolved) => resolved,
                     Err(key) => {
                         draft.error = Some(key);
-                        return Task::none();
+                        return focus_and_reveal(FLAGS_INPUT);
                     }
                 };
                 if !options.dry_run

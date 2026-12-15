@@ -1646,6 +1646,20 @@ pub struct KeyPress {
     pub status: Status,
 }
 
+/// Returns printable text produced by a keyboard layout using Ctrl+Alt for AltGr.
+pub fn alt_graph_text(
+    modifiers: keyboard::Modifiers,
+    text: Option<&str>,
+) -> Option<&str> {
+    text.filter(|value| {
+        modifiers.control()
+            && modifiers.alt()
+            && !modifiers.logo()
+            && !value.is_empty()
+            && !value.chars().any(char::is_control)
+    })
+}
+
 impl<Message> Binding<Message> {
     /// Returns the default [`Binding`] for the given key press.
     pub fn from_key_press(event: KeyPress) -> Option<Self> {
@@ -1660,6 +1674,16 @@ impl<Message> Binding<Message> {
 
         if !matches!(status, Status::Focused { .. }) {
             return None;
+        }
+
+        if let Some(value) = alt_graph_text(modifiers, text.as_deref()) {
+            let mut chars = value.chars();
+            let first = chars.next()?;
+            return Some(if chars.as_str().is_empty() {
+                Self::Insert(first)
+            } else {
+                Self::Sequence(value.chars().map(Self::Insert).collect())
+            });
         }
 
         let combination = match key.to_latin(physical_key) {

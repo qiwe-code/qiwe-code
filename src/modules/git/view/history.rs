@@ -8,11 +8,11 @@ use crate::{
         error_key,
         history::{Action, Dialog, Event, Input, Output, Reset, Target},
     },
-    ui::{context_menu, ellipsis, icons::Icon, modal, theme},
+    ui::{context_menu, ellipsis, focus, icons::Icon, modal, theme},
 };
 use iced::{
     Element, Length, Size,
-    widget::{Column, container, scrollable, text},
+    widget::{Column, button, container, scrollable, text},
 };
 
 pub(super) fn event(value: Event) -> Message {
@@ -385,8 +385,19 @@ fn form<'a>(app: View<'a>, dialog: &'a Dialog) -> (Column<'a, Message>, bool) {
 
 fn results<'a>(app: View<'a>, output: &'a Output) -> Column<'a, Message> {
     let mut body = Column::new().spacing(8);
-    let result = |label, message| {
-        context_menu::row(ellipsis::text(label, context_menu::TEXT_SIZE)).on_press(message)
+    let result = |label: String, message: Message| {
+        focus::tree_row(
+            format!("git-history-result-{label}"),
+            button(ellipsis::text(label, context_menu::TEXT_SIZE))
+                .padding(context_menu::ROW_PADDING)
+                .width(Length::Fill)
+                .style(theme::action(false))
+                .on_press(message.clone()),
+            message,
+            0,
+            None,
+            None,
+        )
     };
     match output {
         Output::Patch(patch) => {
@@ -424,6 +435,28 @@ pub(super) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
     if app.hide_pending_confirmation(dialog.confirmation()) {
         return base;
     }
+    let dismiss = if app.state.git_actions.pending && dialog.action.reads() {
+        event(Event::CancelRead(app.state.git_actions.request))
+    } else {
+        close()
+    };
+    modal::bounded_overlay(
+        base,
+        {
+            let dismiss = dismiss.clone();
+            move |height| dialog_content(app, dialog, height, dismiss.clone())
+        },
+        if dialog.output.is_some() { 800. } else { 560. },
+        dismiss,
+    )
+}
+
+fn dialog_content<'a>(
+    app: View<'a>,
+    dialog: &'a Dialog,
+    height: f32,
+    dismiss: Message,
+) -> Element<'a, Message> {
     let pending = app.state.git_actions.pending;
     let mut body = modal::content(app.i18n.text(key(dialog.action)))
         .push(
@@ -453,12 +486,21 @@ pub(super) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
         body = body.push(text(dialog.context.branch.trim_start_matches("refs/heads/")).size(13));
     }
     let mut footer = modal::actions().push(
-        theme::text_button(app.i18n.text(Key::Cancel))
-            .keyboard_action("history-cancel", (!pending).then(close)),
+        theme::text_button(app.i18n.text(Key::Cancel)).keyboard_action(
+            "history-cancel",
+            (!pending || dialog.action.reads()).then_some(dismiss),
+        ),
     );
     if let Some(output) = &dialog.output {
-        body = body
-            .push(container(scrollable(results(app, output)).style(theme::scroll)).max_height(420));
+        let list = container(scrollable(results(app, output)).style(theme::scroll))
+            .max_height((height - 208.).clamp(48., 420.));
+        body = body.push(
+            if matches!(output, Output::Patch(patch) if !patch.is_empty()) {
+                focus::reading("git-history-patch", list)
+            } else {
+                focus::rows(list)
+            },
+        );
     } else if dialog.context.unfinished.is_some()
         && !dialog.action.reads()
         && !matches!(dialog.action, Action::Abort | Action::Continue)
@@ -519,10 +561,5 @@ pub(super) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                 .style(theme::RED.text()),
         );
     }
-    modal::overlay(
-        base,
-        body.push(footer).into(),
-        if dialog.output.is_some() { 800. } else { 560. },
-        close(),
-    )
+    body.push(footer).into()
 }

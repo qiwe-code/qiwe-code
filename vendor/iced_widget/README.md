@@ -34,8 +34,16 @@ that clip to draw text fragments in one shared layer.
 Disabled text fields and multiline editors reject focus operations. Tab skips these controls. The
 dialog interaction tests cover both widget types.
 
+Toolbars can opt into keyboard hints with `Tooltip::show_on_focus`. One focus group shares a single
+visible hint while the keyboard moves between icons. Pointer input restores normal hover timing. The
+widget reads the focused control directly and never simulates a mouse movement.
+
 On macOS, both text widgets use Command combinations for shortcuts and suppress their text. The
 single-line field reads modifiers from each key press, including after focus changes.
+
+Both text widgets accept printable Ctrl+Alt text from AltGr layouts before checking clipboard
+shortcuts. The source editor and terminal share the same check. Control bytes and combinations
+without text still reach their usual handlers.
 
 The Markdown parser preserves the contents of indented code blocks. Upstream only collects code from
 fenced blocks. QIWE uses the parser without its HTML output and command-line dependencies.

@@ -2392,6 +2392,107 @@ fn history_search_preloads_pages_and_branch_changes_invalidate_pending_reads() {
 }
 
 #[tokio::test]
+async fn git_refresh_keeps_the_same_commit_then_the_nearest_surviving_row() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    use iced::keyboard::{Modifiers, key::Named};
+    let mut app = history_state(8, false);
+    app.save_blocked = true;
+    // RepositoryLoaded synchronizes the pane grid with the saved panel state.
+    app.workspace.preferences.show_git = true;
+    app.panes = pane_grid::State::new(Panel::Workspace).0;
+    app.sync_panels();
+    let mut ui = WorkspaceKeyboard::new().await;
+    let initial = app.modules.git.history_row_id(2);
+    ui.expect_focus(&app, operation::focus(initial.clone()), initial)
+        .await;
+    let mut repo = app.repository.clone().unwrap();
+    let original = repo.commits[2].key();
+    let next = repo.commits[3].key();
+    let mut newest = repo.commits[0].clone();
+    newest.commit.id = "f".repeat(40);
+    newest.commit.subject = "New head".into();
+    repo.commits.insert(0, newest);
+    for key in [original, next] {
+        let _ = app.update(Message::RepositoryLoaded(
+            app.generation,
+            app.repo_request,
+            Ok(repo.clone()),
+        ));
+        ui.expect_focus(&app, Task::none(), app.modules.git.history_row_id(3))
+            .await;
+        let messages = ui
+            .keys(
+                &app,
+                &[WorkspaceKeyboard::key(Named::Enter, Modifiers::NONE)],
+            )
+            .into_iter()
+            .map(crate::app::modules::host_message)
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(), [Message::SelectCommit(selected)] if selected == &key),
+            "{messages:?}"
+        );
+        repo.commits.remove(3);
+    }
+}
+
+#[tokio::test]
+async fn git_refresh_keeps_the_branch_then_falls_back_to_the_branch_filter() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    let mut app = history_state(8, false);
+    app.save_blocked = true;
+    app.workspace.preferences.show_git = true;
+    let mut repo = app.repository.clone().unwrap();
+    let branch = |name: &str| crate::domain::repository::Branch {
+        name: name.into(),
+        reference: format!("refs/heads/{name}"),
+        current: false,
+        kind: crate::domain::repository::ReferenceKind::Local,
+    };
+    repo.active_mut().unwrap().branches.push(branch("topic"));
+    let _ = app.update(Message::RepositoryLoaded(0, 0, Ok(repo.clone())));
+    let mut ui = WorkspaceKeyboard::new().await;
+    let topic = "branch-refs/heads/topic";
+    ui.expect_focus(&app, operation::focus(topic), topic).await;
+    repo.active_mut().unwrap().branches.push(branch("alpha"));
+    let _ = app.update(Message::RepositoryLoaded(0, 0, Ok(repo.clone())));
+    ui.expect_focus(&app, Task::none(), topic).await;
+    repo.active_mut().unwrap().branches.clear();
+    let _ = app.update(Message::RepositoryLoaded(0, 0, Ok(repo)));
+    ui.expect_focus(&app, Task::none(), "git-branch-search")
+        .await;
+}
+
+#[tokio::test]
+async fn slow_history_load_keeps_focus_without_requesting_the_same_page_again() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    use iced::keyboard::{Modifiers, key::Named};
+    let mut app = history_state(250, true);
+    app.save_blocked = true;
+    app.modules.git.history_scroll_y = 240. * theme::COMMIT_ROW_HEIGHT;
+    app.modules.git.history_loading = true;
+    let mut ui = WorkspaceKeyboard::new().await;
+    let last = app.modules.git.history_row_id(249);
+    ui.expect_focus(&app, operation::focus(last.clone()), last.clone())
+        .await;
+    let key = |named| WorkspaceKeyboard::key(named, Modifiers::NONE);
+    let keys = [Named::ArrowDown, Named::PageDown, Named::End].map(key);
+    let messages = ui.keys(&app, &keys);
+    assert!(messages.is_empty(), "{messages:?}");
+    let _ = app.update(Message::HistoryLoaded(0, 0, 250, Err(Failure::Read)));
+    ui.expect_focus(&app, Task::none(), last).await;
+    let retry = ui
+        .keys(&app, &[key(Named::ArrowDown)])
+        .into_iter()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(retry.as_slice(), [Message::LoadMoreHistory]),
+        "{retry:?}"
+    );
+}
+
+#[tokio::test]
 async fn appending_older_commits_preserves_keyboard_focus_on_the_previous_page() {
     use iced::keyboard::key::Named;
     use iced_test::{
@@ -3010,6 +3111,50 @@ fn cancelled_authentication_cannot_update_the_selected_account() {
         },
     ));
     assert!(app.account_username.is_none());
+}
+
+#[tokio::test]
+async fn authentication_focuses_token_input_and_retry_after_errors() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    use iced::keyboard::{Modifiers, key::Named};
+    let mut app = history_state(1, false);
+    app.repository
+        .as_mut()
+        .unwrap()
+        .active_mut()
+        .unwrap()
+        .remote =
+        crate::domain::repository::Remote::parse("https://gitlab.example.com/team/app.git");
+    let mut ui = WorkspaceKeyboard::new().await;
+    let open = app.update(Message::SignIn);
+    ui.expect_focus(&app, open, auth::TOKEN_INPUT).await;
+    let _ = app.update(Message::Auth(auth::Message::TokenChanged(
+        crate::domain::auth::Secret::new("sample".into()),
+    )));
+    // Drop the network task, then simulate the provider response.
+    let _ = app.update(Message::Auth(auth::Message::SubmitToken));
+    let invalid = app.update(Message::Auth(auth::Message::Finished(
+        app.auth_request,
+        Err(Failure::InvalidToken),
+    )));
+    ui.expect_focus(&app, invalid, auth::TOKEN_INPUT).await;
+    app.repository
+        .as_mut()
+        .unwrap()
+        .active_mut()
+        .unwrap()
+        .remote = crate::domain::repository::Remote::parse("https://github.com/team/app.git");
+    let _ = app.update(Message::SignIn);
+    let failed = app.update(Message::Auth(auth::Message::Started(
+        app.auth_request,
+        Err(Failure::AuthNotConfigured),
+    )));
+    ui.expect_focus(&app, failed, auth::RETRY).await;
+    let enter = WorkspaceKeyboard::key(Named::Enter, Modifiers::NONE);
+    assert!(matches!(
+        ui.keys(&app, &[enter]).as_slice(),
+        [Message::SignIn]
+    ));
 }
 
 #[test]
@@ -4268,6 +4413,71 @@ fn file_history_keyboard_preserves_revision_identity_after_search_and_paging() {
         ),
         "{messages:?}"
     );
+}
+
+#[tokio::test]
+async fn file_history_keeps_revision_focus_after_a_late_preview_and_scrolls_long_details() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    use iced::{
+        keyboard::{Modifiers, key::Named},
+        widget::Id,
+    };
+    use logs::{Event, FileLog, OptionKey};
+    let mut app = history_state(3, false);
+    app.save_blocked = true;
+    app.workspace.preferences.show_git = true;
+    app.files.selected_path = Some("project/src/file.rs".into());
+    let _ = app.update_log(crate::modules::git::log::Action::History);
+    let id = app.logs.active;
+    let mut rows = app
+        .repository
+        .as_ref()
+        .unwrap()
+        .commits
+        .iter()
+        .map(|entry| repository::FileRevision {
+            commit: entry.commit.clone(),
+            path: "src/file.rs".into(),
+            signature: String::new(),
+            committed: String::new(),
+        })
+        .collect::<Vec<_>>();
+    rows[1].commit.subject = "Long revision description ".repeat(300);
+    let _ = app.update_file_history(Event::Loaded(id, 1, Ok(rows)));
+    let _ = app.update_file_history(Event::Toggle(OptionKey::Details));
+    let mut ui = WorkspaceKeyboard::new().await;
+    let target = FileLog::row_id(id, 1);
+    ui.expect_focus(&app, operation::focus(target.clone()), target.clone())
+        .await;
+    let messages = ui.keys(
+        &app,
+        &[WorkspaceKeyboard::key(Named::Enter, Modifiers::NONE)],
+    );
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::FileHistory(Event::Select(1))]
+        ),
+        "{messages:?}"
+    );
+    let _ = app.update(messages.into_iter().next().unwrap());
+    let _ = app.update_file_history(Event::Preview(id, 2, Ok((vec![], "stale".into()))));
+    ui.expect_focus(&app, Task::none(), target.clone()).await;
+    let file = app.logs.extra[&id].file.as_ref().unwrap();
+    assert!(file.busy && file.patch.is_empty());
+    let _ = app.update_file_history(Event::Preview(id, 3, Err(Failure::Read)));
+    ui.expect_focus(&app, Task::none(), target).await;
+
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (970., 420.), app.view());
+    let heading = Id::new("file-history-details-heading");
+    ui.click(Id::new("file-history-search")).unwrap();
+    ui.tap_key(Named::F6);
+    ui.tap_key(Named::F6);
+    assert!(ui.find(heading.clone()).unwrap().visible_bounds().is_some());
+    ui.tap_key(Named::End);
+    assert!(ui.find(heading.clone()).unwrap().visible_bounds().is_none());
+    ui.tap_key(Named::Home);
+    assert!(ui.find(heading).unwrap().visible_bounds().is_some());
 }
 
 #[test]

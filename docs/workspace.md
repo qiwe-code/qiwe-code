@@ -289,9 +289,9 @@ order across restarts. The current panel stays open during reordering. At startu
 first visible button from **Project files** and **Uncommitted files**.
 
 Press Command+F6 on macOS or Ctrl+F6 on Windows and Linux to focus the vertical toolbar. Use Up and
-Down to select a button. Home and End jump to the first and last buttons. Enter or Space toggles the
-selected panel. Alt+Shift+Up or Down moves a button within its group. Shift+F10 opens the visibility
-menu. Escape returns to the button or its nearest visible neighbor.
+Down to select a button and show its hint. Home and End jump to the first and last buttons. Enter or
+Space toggles the selected panel. Alt+Shift+Up or Down moves a button within its group. Shift+F10
+opens the visibility menu. Escape returns to the button or its nearest visible neighbor.
 
 Right-click the vertical toolbar to choose its buttons. Check a tool to show its button. Clear the
 check to hide the button and close its open panel. The menu stays open as you make changes. Click
@@ -772,11 +772,13 @@ choose whether a click filters history or jumps to the branch tip. Right-click a
 targets that branch. Unavailable actions remain disabled. Creation, renaming, pushing, and deletion
 use dialogs. See [Git actions](git-actions.md) for operation behavior.
 
-Hold Command on macOS or Ctrl on Windows and Linux to select several branches or branch folders.
-Folders select their nested branches. The counter below the branch list shows the selected branch
-count. Right-click the selection for bulk push, delete, and pull. These actions show a review dialog
-by default. An ordinary branch click or another workspace click clears selection. See
-[Git actions](git-actions.md#multiple-branches) for eligibility, confirmation, and retry behavior.
+Use Space to select or deselect the focused branch or branch folder. Shift+F10 opens actions for the
+selection. Enter opens a branch or toggles a folder. For multiple selections with the mouse, hold
+Command on macOS or Ctrl on Windows and Linux. Folders select their nested branches. The counter
+below the branch list shows the selected branch count. Right-click the selection for bulk push,
+delete, and pull. These actions show a review dialog by default. An ordinary branch click or another
+workspace click clears selection. See [Git actions](git-actions.md#multiple-branches) for
+eligibility, confirmation, and retry behavior.
 
 Operation results appear in the lower-right corner without resizing workspace panels. Git
 operations, pipeline actions, sign-in, and sign-out report their results. Background refreshes do
@@ -1044,13 +1046,22 @@ Home and End move to the first and last available items in trees and menus. On t
 Shift+Tab to select controls. Enter or Space activates a button. Use Left and Right to change
 comparison options.
 
+After a refresh, QIWE Code keeps focus on the same changed file when possible. If that file
+disappears, focus moves to the nearest row. An empty list sends focus to Refresh. After a rename,
+the tree reveals the new name. A delayed folder read respects a move to the editor. Closing the last
+tab returns focus to the selected file or an action in the empty workspace.
+
 Press Shift+F10 on a row with a context menu. Up and Down skip disabled menu items. Enter or Space
 runs the focused command. Right opens a submenu. Left returns to the parent menu.
 
-In Settings, Tab and Shift+Tab move between sections and keyboard controls. Use Up and Down in the
-section list and Enter to open a section. Use Left and Right to adjust language, theme, zoom,
-terminal profile, font, and line spacing. Space toggles a focused switch. Enter starts recording a
-focused shortcut.
+In Settings, F6 moves between the selected section and its controls. Tab and Shift+Tab move through
+the controls. Use Up and Down in the section list and Enter to open a section. Use Left and Right to
+adjust language, theme, zoom, terminal profile, font, and line spacing. Space toggles a focused
+switch. Enter starts recording a focused shortcut.
+
+In the package store, F6 reaches the search field. Use Left and Right to choose filters. Up and Down
+move between packages. Tab reaches details and installation controls. Escape cancels an open review
+or removal request before it closes Settings.
 
 Use Tab and Shift+Tab in sign-in, file, unsaved changes, Git and package review dialogs. Press Space
 to toggle the option to remember a decision. Cancel discards this temporary choice. Press Enter or
@@ -1066,18 +1077,21 @@ replace the previous configuration atomically. A damaged configuration is preser
 automatic overwriting. Set `QIWE_DATA_DIR` to use a separate configuration directory for
 development.
 
-In **Keyboard shortcuts**, select a shortcut with Tab and press Enter to open the recording dialog.
-Saving or cancelling returns focus to the same command. The dialog dims the settings window and
-shows instructions and errors. Escape or **Cancel** keeps the previous shortcut. Press Backspace
-during recording to restore the default. If another action owns the combination, the dialog
-identifies that action. Reassign it before restoring the default. Use a function key or combine
-Ctrl, Command, Super, or Alt with a letter, digit, or function key. Shift can supplement these
-modifiers. Combine Space with Ctrl, Command, or Super. QIWE Code rejects combinations assigned to
-another listed action or reserved application commands. A rejected combination keeps recording open
-and preserves the previous shortcut. Valid changes apply immediately and persist with workspace
-preferences. Shortcuts follow physical key positions across keyboard layouts. Text fields and the
-terminal retain their own keyboard controls. The settings-opening shortcut remains fixed. macOS also
-reserves its hide and quit shortcuts. The table lists the defaults.
+In **Keyboard shortcuts**, use Up and Down to select a command. Page Up and Page Down move by one
+page. Home and End reach the first and last commands. Press Enter to start recording. Saving or
+cancelling returns focus to the same command. The dialog dims the settings window and shows
+instructions and errors. Escape or **Cancel** keeps the previous shortcut. Press Backspace during
+recording to restore the default. If another action owns the combination, the dialog identifies that
+action. Reassign it before restoring the default. Use a function key or combine Ctrl, Command,
+Super, or Alt with a letter, digit, or function key. Shift can supplement these modifiers. Combine
+Space with Ctrl, Command, or Super. QIWE Code rejects combinations assigned to another listed action
+or reserved application commands. A rejected combination keeps recording open and preserves the
+previous shortcut. Valid changes apply immediately and persist with workspace preferences. Shortcuts
+follow physical key positions across keyboard layouts. Text fields and the terminal retain their own
+keyboard controls. The settings-opening shortcut remains fixed. macOS also reserves its hide and
+quit shortcuts. New assignments preserve Cut, Paste, Undo and Redo. On Windows and Linux, Alt+F4
+remains available to close windows. QIWE Code keeps existing assignments. The table lists the
+defaults.
 
 | Group   | macOS                 | Windows and Linux  | Action                           |
 | ------- | --------------------- | ------------------ | -------------------------------- |
@@ -1129,13 +1143,20 @@ Command+K or Ctrl+K takes precedence over this shortcut. The five commit tools a
 search when the Uncommitted Files panel is visible. Rollback requires a selection. Configure these
 five shortcuts under **Keyboard shortcuts**.
 
-Find action opens the Actions tab in the current project. Search for Settings, the Spaces sidebar,
-Copy path or Refresh Git repositories. During a Git operation you can also reopen its status dialog.
-Type part of a translated action name. Tab and Shift+Tab switch search tabs and keep the query. Use
-Up and Down to select a result. Press Enter to run it. Escape cancels search and returns focus to
-the previous control when available. The result shows the active shortcut. A saved assignment takes
-priority over a new default. If you assign F6 or Shift+F6, that assignment takes priority over
-workspace list navigation.
+Find action opens the Actions tab, even before you open a project. Search for a settings section or
+**New space**. **Add project** uses the selected space or the only available space. Tab through the
+project sources and press Enter. A clone error returns focus to the address or destination.
+
+With a project open, search for the Spaces sidebar, Copy path or Refresh Git repositories. During a
+Git operation you can also reopen its status dialog. Type part of a translated action name or the
+complete shortcut shown beside an action. Spaces around plus signs are optional. Tab and Shift+Tab
+switch search tabs and keep the query. Use Up and Down to select a result. Home and End select the
+first and last results when the query is empty. Otherwise they move the text cursor. Press Enter to
+run a command. Escape returns to the previous control across search tabs. If that control
+disappears, focus returns to the editor or an available workspace control.
+
+A saved assignment takes priority over a new default. If you assign F6 or Shift+F6, that assignment
+takes priority over workspace list navigation.
 
 Pressing Shift twice within 300 milliseconds also opens search everywhere. This double-press opening
 stays fixed and does not appear in settings.

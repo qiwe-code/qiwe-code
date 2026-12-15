@@ -235,6 +235,31 @@ pub(crate) enum SettingsTab {
     Shortcuts,
     About,
 }
+
+impl SettingsTab {
+    pub(crate) const SECTIONS: [(Self, Key, &'static str); 12] = [
+        (Self::General, Key::General, "general"),
+        (Self::Code, Key::Code, "code"),
+        (Self::EditorTabs, Key::EditorTabs, "editor-tabs"),
+        (Self::Terminal, Key::Terminal, "terminal"),
+        (Self::LanguageServers, Key::LanguageServers, "languages"),
+        (Self::Modules, Key::Modules, "modules"),
+        (Self::Store, Key::StoreTitle, "store"),
+        (Self::Connections, Key::DeploymentConnections, "connections"),
+        (Self::Deployment, Key::DeploymentProfiles, "deployment"),
+        (Self::Archive, Key::SpaceArchive, "archive"),
+        (Self::Shortcuts, Key::KeyboardShortcuts, "shortcuts"),
+        (Self::About, Key::About, "about"),
+    ];
+
+    pub(crate) fn section(self) -> (Key, &'static str) {
+        Self::SECTIONS
+            .into_iter()
+            .find(|(tab, _, _)| *tab == self)
+            .map_or((Key::General, "general"), |(_, key, id)| (key, id))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Panel {
     Workspace,
@@ -798,6 +823,7 @@ impl App {
         let task = self.handle_message(message);
         if document != (self.generation, self.preview().id) {
             self.editor.problem_filter.clear();
+            self.editor.dismiss_completion();
         }
         let task = self.apply_remembered_confirmations(&previous_confirmations, task);
         if let Some(before) = before {
@@ -1397,7 +1423,7 @@ impl App {
                 } else {
                     project_add::Message::Directories
                 };
-                return Task::batch([open, self.update_project_add(source)]);
+                return open.chain(self.update_project_add(source));
             }
             Message::CloseProjectMenu => self.project_menu = None,
             Message::SpaceMenu(index, _) | Message::OpenSpaceAddMenu(index)
@@ -1523,26 +1549,6 @@ impl App {
             Message::WindowShortcut(id, message) => {
                 if self.windows.is_secondary(id) {
                     return match *message {
-                        Message::DismissDialog
-                            if self.windows.settings == Some(id)
-                                && self.archive_delete_target().is_some() =>
-                        {
-                            self.update_archive_delete(spaces::ArchiveDelete::Cancel)
-                        }
-                        Message::DismissDialog if self.editor.pending.is_some() => {
-                            self.update_editor(editor::Event::Cancel)
-                        }
-                        Message::DismissDialog
-                            if self.windows.is_deployment(id)
-                                && self
-                                    .modules
-                                    .deployment
-                                    .has_settings_dialog(self.windows.connections == Some(id)) =>
-                        {
-                            self.update_module(modules::Event::Deployment(
-                                crate::modules::deployment::Event::CloseDialog,
-                            ))
-                        }
                         Message::DismissDialog | Message::CloseActiveTab => {
                             self.update_window(windows::Event::Close(id))
                         }
@@ -1685,37 +1691,49 @@ impl App {
                 return self.refresh_pipeline_overviews(false);
             }
             Message::SelectSettingsTab(tab) => {
+                if !self.can_select_settings_tab(tab) {
+                    return Task::none();
+                }
+                // Deployment windows have their own forms and leave the settings dialog intact.
+                if matches!(tab, SettingsTab::Connections | SettingsTab::Deployment) {
+                    let connections = tab == SettingsTab::Connections;
+                    let event = if connections {
+                        crate::modules::deployment::Event::OpenConnections
+                    } else {
+                        crate::modules::deployment::Event::OpenProfiles
+                    };
+                    return Task::batch([
+                        self.update_module(modules::Event::Deployment(event)),
+                        self.open_deployment_settings(connections),
+                    ]);
+                }
                 self.archive_delete_confirmation = None;
                 self.window_zoom_preview = None;
                 self.shortcuts = shortcuts::State::default();
+                self.settings_tab = tab;
                 if tab == SettingsTab::LanguageServers {
                     self.language_server_settings.query.clear();
                     self.language_server_settings.custom_only = false;
-                    self.settings_tab = tab;
                     return Task::batch([
                         LanguageServerSettings::scroll_to_top(),
-                        self.focus_server_control("language-server-search"),
+                        self.focus_settings_section(),
                     ]);
                 }
                 if tab == SettingsTab::Store {
-                    self.settings_tab = tab;
-                    return self.update_store(store::Event::Open);
+                    return Task::batch([
+                        self.update_store(store::Event::Open),
+                        self.focus_settings_section(),
+                    ]);
                 }
-                let (connections, event) = match tab {
-                    SettingsTab::Connections => {
-                        (true, crate::modules::deployment::Event::OpenConnections)
-                    }
-                    SettingsTab::Deployment => {
-                        (false, crate::modules::deployment::Event::OpenProfiles)
-                    }
-                    _ => {
-                        self.settings_tab = tab;
-                        return Task::none();
-                    }
-                };
+                if self.windows.settings.is_none() && self.navigation != Navigation::Settings {
+                    return Task::none();
+                }
                 return Task::batch([
-                    self.update_module(modules::Event::Deployment(event)),
-                    self.open_deployment_settings(connections),
+                    self.focus_settings_section(),
+                    iced::widget::operation::scroll_to(
+                        "settings-content",
+                        iced::widget::operation::AbsoluteOffset { x: 0., y: 0. },
+                    ),
                 ]);
             }
             Message::Shortcut(event) => return self.update_shortcuts(event),

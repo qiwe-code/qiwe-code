@@ -403,6 +403,81 @@ fn pipeline_provider_and_failure_controls_are_reachable_without_the_mouse() {
     ));
 }
 
+#[tokio::test]
+async fn pipeline_refresh_retains_runs_and_escape_leaves_loading_jobs() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    use iced::keyboard::{Modifiers, key::Named};
+    let mut app = app(Language::English);
+    app.save_blocked = true;
+    let mut ui = WorkspaceKeyboard::new().await;
+    let target = "pipeline-run-501";
+    ui.expect_focus(&app, iced::widget::operation::focus(target), target)
+        .await;
+    app.modules.pipelines.pipelines = PipelineState::Ready(vec![run(499), run(500), run(501)]);
+    ui.expect_focus(&app, Task::none(), target).await;
+    let press = |key| WorkspaceKeyboard::key(key, Modifiers::NONE);
+    let actions =
+        pipeline_actions(ui.keys(&app, &[press(Named::Enter)]).into_iter()).collect::<Vec<_>>();
+    assert!(
+        matches!(actions.as_slice(), [Message::Jobs(Event::Select(501))]),
+        "{actions:?}"
+    );
+    // Discard the provider request and send the late response explicitly.
+    let _ = app.update_jobs(Event::Select(501));
+    let jobs = &app.modules.pipelines.jobs;
+    let (epoch, request) = (jobs.epoch, jobs.request);
+    assert!(jobs.loading);
+    ui.expect_focus(
+        &app,
+        iced::widget::operation::focus("pipeline-search"),
+        "pipeline-search",
+    )
+    .await;
+    let actions =
+        pipeline_actions(ui.keys(&app, &[press(Named::Escape)]).into_iter()).collect::<Vec<_>>();
+    assert!(
+        matches!(actions.as_slice(), [Message::Jobs(Event::Back)]),
+        "{actions:?}"
+    );
+    let _ = app.update_jobs(Event::Back);
+    let _ = app.update_jobs(Event::Loaded(epoch, request, 501, Ok(details())));
+    assert!(app.modules.pipelines.jobs.selected.is_none());
+    assert!(app.modules.pipelines.jobs.details.is_none());
+    assert!(!app.modules.pipelines.jobs.loading);
+}
+
+#[tokio::test]
+async fn pipeline_controls_keep_focus_without_repeating_pending_actions() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    use iced::keyboard::{Modifiers, key::Named};
+    for (target, expected) in [
+        ("jobs-control-3-Play", Action::Job(3, JobAction::Play)),
+        ("jobs-cancel-pipeline", Action::CancelPipeline),
+    ] {
+        let mut app = selected();
+        app.save_blocked = true;
+        let mut ui = WorkspaceKeyboard::new().await;
+        ui.expect_focus(&app, iced::widget::operation::focus(target), target)
+            .await;
+        let enter = WorkspaceKeyboard::key(Named::Enter, Modifiers::NONE);
+        let actions = pipeline_actions(ui.keys(&app, std::slice::from_ref(&enter)).into_iter())
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(actions.as_slice(), [Message::Jobs(Event::Control(500, action))] if *action == expected),
+            "{actions:?}"
+        );
+        let _ = app.update_jobs(Event::Control(500, expected));
+        let jobs = &app.modules.pipelines.jobs;
+        let (epoch, request) = (jobs.epoch, jobs.action_request);
+        assert_eq!(jobs.pending, Some((500, expected)));
+        ui.expect_focus(&app, Task::none(), target).await;
+        assert!(ui.keys(&app, std::slice::from_ref(&enter)).is_empty());
+        let _ = app.update_jobs(Event::Controlled(epoch, request, 500, Err(Failure::Read)));
+        ui.expect_focus(&app, Task::none(), target).await;
+        assert!(ui.keys(&app, &[enter]).is_empty());
+    }
+}
+
 #[test]
 fn pipeline_page_keys_follow_the_viewport_and_the_filtered_jobs_skip_headings() {
     use iced::keyboard::key::Named::*;

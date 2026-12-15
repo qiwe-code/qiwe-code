@@ -2,7 +2,7 @@
 use super::{Event as Message, View};
 use crate::modules::git::actions::{
     self as git_actions, Message as GitMessage,
-    bulk::{Action, Event},
+    bulk::{Action, Dialog, Event},
 };
 use crate::ui::focus::KeyboardButton;
 use crate::ui::modal;
@@ -60,6 +60,15 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
     if app.hide_pending_confirmation(dialog.confirmation()) {
         return base;
     }
+    modal::bounded_overlay(
+        base,
+        move |height| dialog_content(app, dialog, height),
+        620.,
+        Message::Git(GitMessage::Close),
+    )
+}
+
+fn dialog_content<'a>(app: View<'a>, dialog: &'a Dialog, height: f32) -> Element<'a, Message> {
     let mut content = modal::content(app.i18n.text(dialog.action.label()))
         .push(text(count(app, dialog.targets.len())).size(14));
     let description = match dialog.action {
@@ -77,7 +86,7 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
     };
     content = content.push(text(app.i18n.text(description)).size(14));
     let mut targets = Column::new().spacing(12);
-    for target in &dialog.targets {
+    for (index, target) in dialog.targets.iter().enumerate() {
         let name = target
             .key
             .root
@@ -101,7 +110,7 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                     .style(theme::RED.text()),
             );
         }
-        targets = targets.push(entry);
+        targets = targets.push(container(entry).id(format!("git-bulk-target-{index}")));
     }
     let mut review = column![targets].spacing(16).width(Length::Fill);
     let mut review_height = dialog.targets.len() as f32 * 78.;
@@ -155,11 +164,12 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
             );
         }
     }
-    content = content.push(
+    content = content.push(crate::ui::focus::reading(
+        "git-bulk-review",
         scrollable(review)
-            .height(review_height.clamp(78., 220.))
+            .height(review_height.clamp(78., 220.).min((height - 240.).max(48.)))
             .style(theme::scroll),
-    );
+    ));
     if app.state.git_actions.pending {
         content = content.push(
             text(app.i18n.text(Key::GitWorking))
@@ -208,5 +218,5 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                 .id("git-bulk-confirm"),
             ),
     );
-    crate::ui::modal::overlay(base, content.into(), 620., Message::Git(GitMessage::Close))
+    content.into()
 }

@@ -209,3 +209,47 @@ fn resize_shortcut_stays_local_to_the_selected_action_and_supports_repetition() 
         assert_eq!(events, [expected, Event::Page(true), Event::Page(false)]);
     }
 }
+
+#[test]
+fn action_search_without_a_project_handles_list_keys_and_keeps_text_navigation() {
+    use keyboard::key::{Code, Named};
+    for (query, expected) in [
+        (
+            "",
+            vec![
+                Event::Boundary(true),
+                Event::Boundary(false),
+                Event::Moved(true),
+            ],
+        ),
+        ("text", vec![Event::Moved(true)]),
+    ] {
+        let mut app = app();
+        app.workspace.spaces.clear();
+        let dialog = app.search_everywhere.dialog.as_mut().unwrap();
+        dialog.scope = Scope::Actions;
+        dialog.query = query.to_owned();
+        let view = overlay(
+            &app,
+            container(button("Base"))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+        );
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (900., 700.), view);
+        ui.click(iced::widget::Id::new(INPUT_ID)).unwrap();
+        ui.simulate([
+            key_press(Named::End, Code::End),
+            key_press(Named::Home, Code::Home),
+            key_press(Named::ArrowDown, Code::ArrowDown),
+        ]);
+        let events = ui
+            .into_messages()
+            .filter_map(|message| match message {
+                Message::SearchEverywhere(event) => Some(event),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(events, expected);
+    }
+}

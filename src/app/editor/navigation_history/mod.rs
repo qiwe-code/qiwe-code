@@ -397,7 +397,10 @@ impl App {
             return Task::none();
         }
         let file_preview = self.is_file_preview();
-        let visible_editor = self.editor_buffer().is_some();
+        // A bookmark can target a different Markdown file that only just finished loading.
+        let show_source = pending.target.view.is_none()
+            && self.markdown_view_mode() == Some(MarkdownViewMode::Preview);
+        let visible_editor = show_source || self.editor_buffer().is_some();
         let preview = self.preview_mut();
         let Some(buffer) = preview.editor.as_mut().filter(|_| visible_editor) else {
             if preview.loading || pending.page_request.is_some() {
@@ -466,6 +469,9 @@ impl App {
         }
         let tab = pending.tab;
         self.editor.history.record(pending);
+        if show_source {
+            return self.set_markdown_view_mode(tab, MarkdownViewMode::Split);
+        }
         iced::widget::operation::focus(format!("text-editor-{tab}"))
     }
 

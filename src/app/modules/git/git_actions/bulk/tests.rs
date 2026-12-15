@@ -44,6 +44,60 @@ fn app() -> App {
 }
 
 #[test]
+fn bulk_review_scrolls_by_keyboard_before_any_confirmation() {
+    use iced::{keyboard::key::Named::*, widget::Id};
+    let mut app = app();
+    app.workspace
+        .create_space("Team".into(), vec!["/project".into()]);
+    app.workspace.preferences.show_git = true;
+    app.sync_panels();
+    let _ = app.update_bulk_git(Event::Choose(Action::Delete));
+    let dialog = app.modules.git.git_actions.bulk.dialog.as_mut().unwrap();
+    let template = dialog.targets[0].clone();
+    dialog.targets = (0..25)
+        .map(|i| {
+            let mut target = template.clone();
+            target.branch.name = format!("topic-{i}");
+            target.key.reference = format!("refs/heads/topic-{i}");
+            target
+        })
+        .collect();
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1000., 450.), app.view());
+    let last = Id::new("git-bulk-target-24");
+    assert!(ui.find(last.clone()).unwrap().visible_bounds().is_none());
+    for key in [Tab, PageDown, End, Enter, Space] {
+        ui.tap_key(key);
+    }
+    assert!(ui.find(last).unwrap().visible_bounds().is_some());
+    assert!(
+        ui.find(Id::new("git-bulk-confirm"))
+            .unwrap()
+            .visible_bounds()
+            .is_some()
+    );
+    ui.tap_key(Home);
+    assert!(
+        ui.find(Id::new("git-bulk-target-0"))
+            .unwrap()
+            .visible_bounds()
+            .is_some()
+    );
+    ui.tap_key(Escape);
+    let events = ui
+        .into_messages()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [AppMessage::Git(git_actions::Message::Close)]
+        ),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn batches_require_confirmation_and_keep_source_identity_and_destination_names() {
     let mut app = app();
     assert!(app.bulk_allowed(Action::Push));

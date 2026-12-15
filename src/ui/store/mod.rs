@@ -3,7 +3,7 @@
 mod card;
 mod symbol;
 
-use crate::ui::focus::KeyboardButton;
+use crate::ui::focus::{self, KeyboardButton};
 use crate::{
     app::{App, Message, store::Event},
     domain::store::{Kind, Package},
@@ -86,7 +86,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         Key::Refresh,
         (!state.busy).then_some(Message::Store(Event::Refresh)),
     ));
-    let mut head = column![query, filters.wrap()].spacing(10);
+    let mut head = column![query, focus::inline_strip(filters.wrap())].spacing(10);
     if let Some(error) = state.error {
         head = head.push(
             row![
@@ -172,7 +172,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         }
     }
     let inset = theme::SETTINGS_CONTENT_INSET;
-    column![
+    let content = column![
         container(head).width(Length::Fill).padding([12., inset]),
         divider(),
         scrollable(container(results).padding([0., inset]).width(Length::Fill))
@@ -181,8 +181,11 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             .height(Length::Fill),
     ]
     .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    .height(Length::Fill);
+    focus::filtered_rows(
+        focus::retain_rows(content, Some("store-search")),
+        "store-search",
+    )
 }
 
 fn matches(app: &App) -> Vec<&Package> {

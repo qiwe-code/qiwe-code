@@ -33,6 +33,7 @@ pub(crate) struct State {
     panel_target: Option<PathBuf>,
     pub graph: Option<Arc<Graph>>,
     pub loading: bool,
+    focus_after_close: bool,
     pub error: Option<Failure>,
     pub member: Option<String>,
     pub selected: Option<String>,
@@ -346,6 +347,18 @@ impl App {
                         state.match_paths();
                     }
                     Err(err) => state.error = Some(err),
+                }
+                if std::mem::take(&mut state.focus_after_close)
+                    && self.file_panel_visible
+                    && self.file_panel == FilePanel::Dependencies
+                    && !self.panel_focus_blocked()
+                    && self.dependency_session().is_none()
+                {
+                    return crate::ui::focus::focus_if_idle(if self.dependencies.graph.is_some() {
+                        "dependency-search"
+                    } else {
+                        "dependency-refresh"
+                    });
                 }
             }
             Event::Loaded(..) => {}

@@ -4,7 +4,7 @@ use crate::ui::theme::iced;
 use crate::{
     app::{
         App, Message,
-        project_add::{Error, Message as Event},
+        project_add::{DIALOG, Draft, Error, Message as Event, SOURCE},
     },
     i18n::Key,
     ui::{
@@ -14,13 +14,22 @@ use crate::{
 };
 use iced::{
     Alignment, Element, Length,
-    widget::{button, column, container, row, text},
+    widget::{button, column, container, row, scrollable, text},
 };
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(draft) = &app.project_add else {
         return crate::ui::context_menu::idle(base);
     };
+    modal::bounded_overlay(
+        base,
+        move |height| form(app, draft, height),
+        600.,
+        Message::ProjectAdd(Event::Cancel),
+    )
+}
+
+fn form<'a>(app: &'a App, draft: &'a Draft, height: f32) -> Element<'a, Message> {
     let available = !draft.pending && !draft.picking;
     let mut content = modal::content(app.i18n.text(if draft.cloning {
         Key::CloneRepository
@@ -91,18 +100,20 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         let choices = [
             (
                 "add-project-directories",
+                SOURCE,
                 Key::AddProjectFolder,
                 Icon::Folder,
                 Event::Directories,
             ),
             (
                 "add-project-remote",
+                "project_add-remote",
                 Key::CloneRepository,
                 Icon::Branch,
                 Event::Remote,
             ),
         ]
-        .map(|(id, key, symbol, event)| {
+        .map(|(id, focus, key, symbol, event)| {
             container(
                 button(
                     container(
@@ -119,7 +130,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 .width(Length::Fill)
                 .height(80)
                 .style(theme::secondary)
-                .keyboard_action("project_add-local-or-remote", Message::ProjectAdd(event)),
+                .keyboard_action(focus, Message::ProjectAdd(event)),
             )
             .id(id)
             .into()
@@ -151,12 +162,11 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             .id("clone-submit"),
         );
     }
-    modal::overlay(
-        base,
-        content.push(actions).into(),
-        600.,
-        Message::ProjectAdd(Event::Cancel),
-    )
+    let body =
+        container(scrollable(content).style(theme::scroll)).max_height((height - 52.).max(80.));
+    container(column![body, actions].spacing(modal::CONTENT_GAP))
+        .id(DIALOG)
+        .into()
 }
 
 fn error_key(error: Error) -> Key {

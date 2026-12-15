@@ -872,7 +872,10 @@ fn keyboard_connection_fields_and_transfer_decisions_do_not_start_transfers() {
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),
         (640., 600.),
-        focus::settings(connection_form(&state, &settings, &i18n)),
+        focus::settings(
+            connection_form(&state, &settings, &i18n),
+            &Default::default(),
+        ),
     );
     for key in [Tab, Tab, ArrowRight] {
         ui.tap_key(key);

@@ -1,6 +1,6 @@
 //! Controls shared by both comparison layouts.
 use super::*;
-use crate::ui::focus::{self, KeyboardButton};
+use crate::ui::focus;
 use crate::ui::theme::iced::widget::column;
 use crate::ui::{icons::Icon, presentation::IconButton};
 use crate::{
@@ -78,18 +78,23 @@ fn tool<'a>(
         }
     }
     let button = IconButton::Compact.button(symbol, action.clone(), active);
-    let control = match action {
-        Some(message) => focus::setting(format!("diff-{label:?}"), button, message),
-        None => button.into(),
+    let id = match label {
+        Key::ExpandUnchanged | Key::CollapseUnchanged => "diff-fold".to_owned(),
+        _ => format!("diff-{label:?}"),
     };
+    let control = focus::optional_setting(id, button, action);
     tooltip::view(control, text(hint).size(12), tooltip::Position::Bottom).into()
 }
 
 pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
     let tab = app.preview();
-    let document = tab.document.as_ref()?;
-    let comparison = document.comparison.as_ref()?;
-    let count = comparison.hunks.len();
+    let document = tab.document.as_ref().filter(|d| d.comparison.is_some());
+    if document.is_none() && tab.commit_index().is_none() {
+        return None;
+    }
+    let count = document
+        .and_then(|doc| doc.comparison.as_ref())
+        .map_or(0, |c| c.hunks.len());
     let selected = tab.selected_hunk.filter(|index| *index < count);
     let nav = |next, label, icon, id| {
         container(tool(
@@ -171,6 +176,10 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
                 tooltip::Position::Bottom,
             ));
     }
+    // Keep navigation available during loading and if Git cannot read this file.
+    let Some(document) = document else {
+        return Some(panel(row![actions]));
+    };
     let options = tab.diff_options;
     let mode = app.workspace.preferences.diff_view;
     let id = tab.id;
@@ -284,27 +293,29 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
                 .editor
                 .as_ref()
                 .is_some_and(|buffer| !buffer.protected() && buffer.error.is_none());
+        let action = saved.then_some(Message::Comparison(Event::MarkResolved(tab.id)));
         bar = bar.push(
-            container(
-                theme::compact_button(app.i18n.text(Key::GitMarkResolved)).keyboard_action(
-                    "diff-mark-resolved",
-                    saved.then_some(Message::Comparison(Event::MarkResolved(tab.id))),
-                ),
-            )
+            container(focus::optional_setting(
+                "diff-mark-resolved",
+                theme::compact_button(app.i18n.text(Key::GitMarkResolved))
+                    .on_press_maybe(action.clone()),
+                action,
+            ))
             .id("git-mark-resolved"),
         );
     } else if tab.working_comparison() {
         let message = |event: fn(u64, [u8; 32], usize) -> Event| {
             selected.map(|index| Message::Comparison(event(tab.id, document.fingerprint, index)))
         };
-        let restore = theme::compact_button(app.i18n.text(Key::DiffRestore)).keyboard_action(
+        let restore = message(Event::Restore).filter(|_| tab.can_restore_hunk());
+        let restore = focus::optional_setting(
             "diff-restore-action",
-            message(Event::Restore).filter(|_| tab.can_restore_hunk()),
+            theme::compact_button(app.i18n.text(Key::DiffRestore)).on_press_maybe(restore.clone()),
+            restore,
         );
-        let stage = theme::compact_button(app.i18n.text(Key::DiffStage)).keyboard_action(
-            "diff-stage-action",
-            message(Event::Stage).filter(|_| tab.can_stage_hunk()),
-        );
+        let action = message(Event::Stage).filter(|_| tab.can_stage_hunk());
+        let stage =
+            theme::compact_button(app.i18n.text(Key::DiffStage)).on_press_maybe(action.clone());
         let stage = container(stage).id("diff-stage-selected");
         let stage: Element<'_, Message> =
             if tab.editor.as_ref().is_some_and(|buffer| buffer.protected()) {
@@ -317,6 +328,7 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
             } else {
                 stage.into()
             };
+        let stage = focus::optional_setting("diff-stage-action", stage, action);
         let edits = row![container(restore).id("diff-restore-selected"), stage].spacing(4);
         bar = if options.spaces == SpacePolicy::Exact {
             bar.push(edits)
@@ -328,13 +340,17 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
             ))
         };
     }
-    Some(focus::toolbar(column![
+    Some(panel(bar))
+}
+
+fn panel(bar: Row<'_, Message>) -> Element<'_, Message> {
+    focus::toolbar(column![
         container(bar.wrap())
             .width(Length::Fill)
             .padding([2, 8])
             .style(theme::surface),
         divider()
-    ]))
+    ])
 }
 
 pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {

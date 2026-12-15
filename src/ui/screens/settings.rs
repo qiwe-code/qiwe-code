@@ -163,32 +163,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
     let t = |key| app.i18n.text(key);
     let preferences = &app.workspace.preferences;
     let mut tabs = column![].spacing(4);
-    let sections = [
-        (SettingsTab::General, Key::General, "general"),
-        (SettingsTab::Code, Key::Code, "code"),
-        (SettingsTab::EditorTabs, Key::EditorTabs, "editor-tabs"),
-        (SettingsTab::Terminal, Key::Terminal, "terminal"),
-        (
-            SettingsTab::LanguageServers,
-            Key::LanguageServers,
-            "languages",
-        ),
-        (SettingsTab::Modules, Key::Modules, "modules"),
-        (SettingsTab::Store, Key::StoreTitle, "store"),
-        (
-            SettingsTab::Connections,
-            Key::DeploymentConnections,
-            "connections",
-        ),
-        (
-            SettingsTab::Deployment,
-            Key::DeploymentProfiles,
-            "deployment",
-        ),
-        (SettingsTab::Archive, Key::SpaceArchive, "archive"),
-        (SettingsTab::Shortcuts, Key::KeyboardShortcuts, "shortcuts"),
-        (SettingsTab::About, Key::About, "about"),
-    ];
+    let sections = SettingsTab::SECTIONS;
     for &(tab, key, id) in &sections {
         if matches!(tab, SettingsTab::Connections | SettingsTab::Deployment) {
             continue;
@@ -224,7 +199,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
             Message::SelectSettingsTab(tab),
             0,
             None,
-            None,
+            Some(Message::SelectSettingsTab(tab)),
         ));
     }
     let section: Element<'_, Message> = match selected {
@@ -655,16 +630,13 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
         .spacing(24)
         .into(),
     };
-    let heading = sections
-        .iter()
-        .find(|(tab, _, _)| *tab == selected)
-        .map_or(Key::General, |(_, key, _)| *key);
-    let navigation = container(crate::ui::focus::file_list(
+    let (heading, selected_id) = selected.section();
+    let navigation = container(focus::virtual_list(
         scrollable(tabs.padding(12))
             .style(theme::scroll)
-            .height(Length::Fill)
-            .into(),
-        false,
+            .height(Length::Fill),
+        format!("settings:{selected_id}").into(),
+        |_, _| None,
     ))
     .id("settings-navigation")
     .width(theme::SETTINGS_SIDEBAR_WIDTH)
@@ -699,10 +671,12 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
         .height(Length::Fill)
         .into()
     };
-    let body = if matches!(selected, SettingsTab::Archive | SettingsTab::Modules) {
-        focus::file_list(body, false)
-    } else {
-        body
+    let body = match selected {
+        SettingsTab::Archive | SettingsTab::Modules | SettingsTab::Shortcuts => {
+            focus::file_list(body, false)
+        }
+        SettingsTab::LanguageServers | SettingsTab::Connections | SettingsTab::Deployment => body,
+        _ => focus::panel(body),
     };
     let content: Element<'_, Message> = if deployment.is_some() {
         body
@@ -730,7 +704,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
         ),
     };
     let base = if deployment.is_some() || app.shortcuts.recording.is_none() {
-        crate::ui::focus::settings(base)
+        crate::ui::focus::settings(base, &preferences.shortcuts)
     } else {
         base
     };
@@ -948,22 +922,22 @@ fn shortcut_setting(app: &App, command: Command, description: Option<Key>) -> El
         description
             .map(|key| app.i18n.text(key))
             .unwrap_or_default(),
-        shortcut_control(app, command),
+        focus::action_row(shortcut_control(app, command)),
     )
 }
 
 fn shortcut_control(app: &App, command: Command) -> Element<'_, Message> {
     use crate::app::shortcuts::Event;
-    let label = app.workspace.preferences.shortcuts.binding(command).label();
+    let binding = app.workspace.preferences.shortcuts.binding(command);
     let mut content = column![focus::setting(
         format!("record-{command:?}"),
-        theme::text_button(label)
+        theme::text_button(binding.label())
             .on_press(Message::Shortcut(Event::Record(command)))
             .style(theme::action(false)),
         Message::Shortcut(Event::Record(command))
     ),]
     .spacing(8);
-    if app.workspace.preferences.shortcuts.conflict(command) {
+    if binding.built_in() || app.workspace.preferences.shortcuts.conflict(command) {
         content = content.push(text(app.i18n.text(Key::ShortcutConflict)).size(13));
     }
     container(content)

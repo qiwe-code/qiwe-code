@@ -601,8 +601,18 @@ subsequence matcher. `app/search_everywhere/` builds result rows from the backgr
 and every space's projects, and activates them by opening files or switching projects. The dialog
 interlocks with the other workspace dialogs like Go to Line. `ui/screens/search_everywhere/` renders
 the popup and routes popup keys before the focused search input. The Actions scope ranks localized
-command titles without collecting files. Settings and action results share titles from
-`app/shortcuts/`. Selecting a command closes search before dispatching its regular message.
+command titles without collecting files. Settings and action results share command titles and
+effective shortcuts. The Actions scope also matches complete shortcuts and settings section names.
+The application rechecks each section before opening it to protect dialogs in other windows. Search
+commands switch scopes in place. Other commands close search before dispatching their regular
+messages.
+
+`ui/focus/` limits workspace focus restoration to the main window. It resolves the previous control
+after layout and reveals the replacement inside its scrollable ancestors. Live lists retain a stable
+row identity separately from its current index. If the row disappears, the list can select the
+closest remaining row or a designated control. This operation leaves other focused fields alone. The
+editor invalidates pending completion requests when the active document changes. Text controls and
+the terminal process printable AltGr input before matching shortcuts.
 
 Terminal, Docker, Kubernetes, Git, and Pipelines share one optional bottom panel position. The
 workspace guide lists platform-specific keyboard shortcuts. Middle-click closes the targeted tab.

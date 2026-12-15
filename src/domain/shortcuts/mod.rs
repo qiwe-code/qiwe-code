@@ -332,6 +332,10 @@ pub(crate) struct Binding {
 }
 
 impl Binding {
+    pub(crate) fn is_f6(&self, shift: bool) -> bool {
+        self.key == "F6" && self.shift == shift && !self.alt && !self.control && !self.super_key
+    }
+
     pub(crate) fn valid(&self) -> bool {
         if self.key == "Space" {
             return self.control || self.super_key;
@@ -382,6 +386,19 @@ impl Binding {
             && !self.control
             && !self.shift
             && (self.key == "H" || (!self.alt && self.key == "Q"))
+    }
+
+    /// Protect text input and native window closing on new assignments.
+    /// Keep earlier user assignments intact when loading saved settings.
+    pub(crate) fn built_in(&self) -> bool {
+        if !cfg!(target_os = "macos") && self.alt && !self.shift && !self.control && !self.super_key
+        {
+            return self.key == "F4";
+        }
+        !self.alt
+            && self.control != cfg!(target_os = "macos")
+            && self.super_key == cfg!(target_os = "macos")
+            && (self.key == "Z" || (!self.shift && matches!(self.key.as_str(), "X" | "V")))
     }
 
     pub(crate) fn compact_label(&self) -> String {
@@ -539,9 +556,7 @@ impl Shortcuts {
     }
 
     pub(crate) fn claims_f6(&self, shift: bool) -> bool {
-        self.0.values().any(|key| {
-            key.key == "F6" && key.shift == shift && !key.alt && !key.control && !key.super_key
-        })
+        self.0.values().any(|key| key.is_f6(shift))
     }
 
     #[cfg(any(target_os = "windows", test))]
@@ -558,7 +573,7 @@ impl Shortcuts {
     }
 
     pub(crate) fn assign(&mut self, command: Command, binding: Binding) -> Result<(), Rejection> {
-        if binding.reserved() {
+        if binding.reserved() || binding.built_in() {
             return Err(Rejection::Conflict);
         }
         if !binding.valid() {

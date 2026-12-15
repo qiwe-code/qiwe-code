@@ -5,6 +5,7 @@ use crate::infrastructure::editor::workspace_edits::Plan;
 use crate::{
     i18n::Key,
     infrastructure::file_operations::{self, Error, Operation, Request},
+    ui::focus::focus_and_reveal,
 };
 use iced::{Task, widget::operation};
 use std::{
@@ -206,7 +207,7 @@ impl App {
                 let destination = if let Some(parent) = &draft.parent {
                     if let Err(error) = file_operations::validate_name(&draft.name) {
                         draft.error = Some(error_key(error));
-                        return Task::none();
+                        return focus_and_reveal(NAME_INPUT);
                     }
                     let mut destination = parent.join(&draft.name);
                     if destination.extension().is_none()
@@ -218,7 +219,7 @@ impl App {
                         && draft.source.as_ref() == Some(&destination)
                     {
                         self.files.operations.draft = None;
-                        return Task::none();
+                        return self.restore_project_row();
                     }
                     Some(destination)
                 } else {
@@ -236,8 +237,11 @@ impl App {
                 }))
             }
             Cancel => {
-                self.files.operations.draft = None;
-                Task::none()
+                if self.files.operations.draft.take().is_some() {
+                    self.restore_project_row()
+                } else {
+                    Task::none()
+                }
             }
             Picked(generation, source, parent) => {
                 self.files.operations.busy = false;
@@ -509,9 +513,9 @@ impl App {
             error: None,
         });
         if input {
-            operation::focus(NAME_INPUT).chain(operation::select_range(NAME_INPUT, 0, select))
+            focus_and_reveal(NAME_INPUT).chain(operation::select_range(NAME_INPUT, 0, select))
         } else {
-            Task::none()
+            operation::focus("file-cancel")
         }
     }
 
@@ -533,7 +537,7 @@ impl App {
             if let Some(draft) = &mut self.files.operations.draft {
                 draft.error = Some(key);
                 return if focus {
-                    operation::focus(NAME_INPUT)
+                    focus_and_reveal(NAME_INPUT)
                 } else {
                     Task::none()
                 };
@@ -589,6 +593,17 @@ impl App {
             .map(Path::to_path_buf)
             .collect::<Vec<_>>();
         let refresh = self.refresh_file_paths(affected);
+        if matches!(
+            request.operation,
+            Operation::Move | Operation::Copy | Operation::CreateFolder
+        ) {
+            self.files.reveal = request.destination.clone().map(super::Reveal::Changed);
+        }
+        let restore = if request.operation == Operation::Trash {
+            self.restore_project_row()
+        } else {
+            Task::none()
+        };
         let open = if request.operation == Operation::CreateFile {
             request
                 .destination
@@ -597,7 +612,7 @@ impl App {
         } else {
             self.refresh_preview()
         };
-        Task::batch([refresh, tabs, open])
+        Task::batch([refresh, tabs, open, restore])
     }
 
     pub(in crate::app) fn refresh_file_paths(&mut self, affected: Vec<PathBuf>) -> Task<Message> {

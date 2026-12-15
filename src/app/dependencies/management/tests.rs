@@ -378,3 +378,110 @@ async fn installed_cargo_manages_a_workspace_members_locked_version() {
     .await;
     assert_eq!(fs::read(root.join("second/Cargo.toml")).unwrap(), before);
 }
+
+#[tokio::test]
+async fn keyboard_package_report_keeps_later_focus_and_close_waits_for_refresh() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    use iced::widget::operation;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let manifest = root.join("requirements.txt");
+    write(&root, "requirements.txt", "django==5.2.1\n");
+    let (reader, plan) = management::tests::review_fixture(&root);
+    for moved in [false, true] {
+        let mut app = App::new(Rc::new(I18n::new(Language::English)));
+        app.loaded = true;
+        app.save_blocked = true;
+        app.workspace
+            .create_space("Project".into(), vec![root.clone()]);
+        let panel = app.update(Message::SelectFilePanel(FilePanel::Dependencies));
+        finish(&mut app, panel).await;
+        let mut ui = WorkspaceKeyboard::new().await;
+        app.dependency_operation.session = Some(Session {
+            id: 1,
+            root: root.clone(),
+            member_id: "demo".into(),
+            manifest: manifest.clone(),
+            reader: reader.clone(),
+            member_name: "demo".into(),
+            shown: 16,
+            request: Request {
+                action: Action::Add,
+                name: "demo".into(),
+                version: String::new(),
+                alias: String::new(),
+                kind: String::new(),
+                platform: None,
+                resolved: String::new(),
+            },
+            phase: Phase::Preparing,
+            error: None,
+        });
+        let task = app.manage_dependency(Event::Prepared(1, Ok(plan.clone())));
+        ui.expect_focus(&app, task, "dependency-operation-close")
+            .await;
+        app.dependency_operation.session.as_mut().unwrap().phase = Phase::Running(plan.clone());
+        if moved {
+            ui.expect_focus(
+                &app,
+                operation::focus("dependency-refresh"),
+                "dependency-refresh",
+            )
+            .await;
+        } else {
+            ui.keys(&app, &[]);
+        }
+        let report = Report {
+            result: Ok(()),
+            changes: Vec::new(),
+        };
+        let graph = app.dependencies.graph.clone().unwrap();
+        let task = app.update(notification(Event::Finished(1, Arc::new(report))));
+        ui.expect_focus(
+            &app,
+            task,
+            if moved {
+                "dependency-refresh"
+            } else {
+                "dependency-operation-close"
+            },
+        )
+        .await;
+        let _ = app.update(notification(Event::Close));
+        assert!(app.dependency_session().is_none());
+        assert!(app.dependencies.loading);
+        assert!(app.dependencies.focus_after_close);
+        if moved {
+            ui.expect_focus(
+                &app,
+                operation::focus("dependency-refresh"),
+                "dependency-refresh",
+            )
+            .await;
+        } else {
+            ui.keys(&app, &[]);
+        }
+        let model = crate::infrastructure::language_server::dependencies::Model {
+            reader: Some(reader.clone()),
+            fallback_manifest: None,
+            graph,
+        };
+        let task = app.update(Message::Dependencies(Browse::Loaded(
+            app.dependencies.request,
+            root.clone(),
+            Ok(Some(model)),
+        )));
+        ui.expect_focus(
+            &app,
+            task,
+            if moved {
+                "dependency-refresh"
+            } else {
+                "dependency-search"
+            },
+        )
+        .await;
+        assert!(!app.dependencies.loading);
+        assert!(!app.dependencies.focus_after_close);
+    }
+}

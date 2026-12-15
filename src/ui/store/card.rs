@@ -85,7 +85,30 @@ pub(super) fn view<'a>(app: &'a App, item: &'a Package) -> Element<'a, Message> 
                 .style(theme::YELLOW.text()),
         );
     }
-    let mut actions = row![].align_y(Alignment::Center).spacing(4);
+    // Arrow navigation enters the details control before any installation action.
+    let expand = Message::Store(Event::Details(item.id.clone()));
+    let mut actions = row![
+        container(crate::ui::focus::tree_row(
+            format!("store-expand-{}", item.id),
+            IconButton::Tool.view(
+                &app.i18n,
+                if expanded { Icon::Up } else { Icon::Down },
+                if expanded {
+                    Key::StoreHideDetails
+                } else {
+                    Key::StoreDetails
+                },
+                Some(expand.clone()),
+            ),
+            expand.clone(),
+            0,
+            Some(expanded),
+            Some(expand),
+        ))
+        .id(format!("store-details-{}", item.id))
+    ]
+    .align_y(Alignment::Center)
+    .spacing(4);
     if installed.is_none_or(|v| v < &item.version) {
         let key = if installed.is_some() {
             Key::StoreUpdate
@@ -110,20 +133,6 @@ pub(super) fn view<'a>(app: &'a App, item: &'a Package) -> Element<'a, Message> 
             ),
         );
     }
-    actions = actions.push(
-        container(IconButton::Tool.keyboard_view(
-            format!("store-expand-{}", item.id),
-            &app.i18n,
-            if expanded { Icon::Up } else { Icon::Down },
-            if expanded {
-                Key::StoreHideDetails
-            } else {
-                Key::StoreDetails
-            },
-            Some(Message::Store(Event::Details(item.id.clone()))),
-        ))
-        .id(format!("store-details-{}", item.id)),
-    );
     let mut body = column![
         row![symbol::tile(item), info, actions]
             .spacing(12)

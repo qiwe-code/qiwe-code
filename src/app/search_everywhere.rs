@@ -20,6 +20,10 @@ pub(crate) use recent::Visit;
 pub(crate) const INPUT_ID: &str = "search-everywhere-input";
 pub(crate) const RESULTS_ID: &str = "search-everywhere-results";
 
+pub(crate) fn row_id(index: usize) -> iced::widget::Id {
+    format!("search-everywhere-row-{index}").into()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Scope {
     #[default]
@@ -112,6 +116,7 @@ pub(crate) enum Event {
     Changed(String),
     Moved(bool),
     Page(bool),
+    Boundary(bool),
     RepeatResize,
     CycleScope(bool),
     Parent,
@@ -126,8 +131,42 @@ pub(crate) enum Event {
 }
 
 impl App {
+    pub(super) fn restore_search_focus(&self, previous: Option<iced::widget::Id>) -> Task<Message> {
+        let fallback = if self.file_search().is_some() {
+            "file-search".into()
+        } else {
+            format!("text-editor-{}", self.preview().id).into()
+        };
+        crate::ui::focus::restore(previous, Some(fallback))
+    }
+
     pub(super) fn update_search_everywhere(&mut self, event: Event) -> Task<Message> {
+        let task = self.handle_search_everywhere(event);
+        let Some(dialog) = self.search_everywhere.dialog.as_ref() else {
+            return task;
+        };
+        if dialog.rows.is_empty() {
+            return task;
+        }
+        // Only part of the result window may fit at high zoom. Keep the input focused.
+        Task::batch([
+            task,
+            crate::ui::reveal_file::in_list(RESULTS_ID.into(), row_id(dialog.selection), 0.),
+        ])
+    }
+
+    fn handle_search_everywhere(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Open(scope) | Event::ChangeScope(scope)
+                if self.workspace.directory().is_none()
+                    && !matches!(scope, Scope::Actions)
+                    && (!matches!(scope, Scope::Navigation(_))
+                        || self.workspace.spaces.is_empty()) =>
+            {
+                if scope == Scope::All {
+                    return self.handle_search_everywhere(Event::Open(Scope::Actions));
+                }
+            }
             Event::Open(scope) if self.search_everywhere.dialog.is_some() => {
                 if self
                     .search_everywhere
@@ -135,21 +174,20 @@ impl App {
                     .as_ref()
                     .is_some_and(|d| d.scope != scope)
                 {
-                    return self.update_search_everywhere(Event::ChangeScope(scope));
+                    return self.handle_search_everywhere(Event::ChangeScope(scope));
                 }
                 return operation::focus(INPUT_ID);
             }
             Event::Open(scope)
-                if self.navigation != Navigation::Settings
-                    && (self.workspace.directory().is_some()
-                        || (matches!(scope, Scope::Navigation(_))
-                            && !self.workspace.spaces.is_empty()))
-                    && self.space_draft.is_none()
-                    && self.project_add.is_none()
-                    && self.auth_dialog.is_none()
-                    && self.line_navigation.is_none()
-                    && self.editor.pending.is_none()
-                    && !self.modules.git.git_actions.has_dialog() =>
+                if (self.loaded
+                    || self.workspace.directory().is_some()
+                    || matches!(scope, Scope::Navigation(_)))
+                    && !self.panel_focus_blocked()
+                    && !self.operations_visible()
+                    && self.files.operations.draft.is_none()
+                    && self.whats_new.is_none()
+                    && !self.modules.deployment.has_dialog()
+                    && self.line_navigation.is_none() =>
             {
                 self.remember_visit();
                 self.files.menu = None;
@@ -207,7 +245,11 @@ impl App {
             }
             Event::CycleScope(reverse) => {
                 if let Some(dialog) = self.search_everywhere.dialog.as_mut() {
-                    dialog.scope = dialog.scope.next(reverse);
+                    dialog.scope = if self.workspace.directory().is_none() {
+                        Scope::Actions
+                    } else {
+                        dialog.scope.next(reverse)
+                    };
                     dialog.symbols = None;
                     return self.refresh_search_rows();
                 }
@@ -234,6 +276,18 @@ impl App {
                 };
                 self.search_everywhere.dialog = Some(dialog);
                 return task;
+            }
+            Event::Boundary(end) => {
+                if let Some(dialog) = self.search_everywhere.dialog.as_mut() {
+                    if let Some(lookup) = &mut dialog.symbols {
+                        lookup.cancel_selection();
+                    }
+                    dialog.selection = if end {
+                        dialog.rows.len().saturating_sub(1)
+                    } else {
+                        0
+                    };
+                }
             }
             Event::Page(forward) => {
                 if let Some(dialog) = self.search_everywhere.dialog.as_mut()
@@ -281,11 +335,8 @@ impl App {
             Event::Located(id, symbol) => return self.open_located_symbol(id, symbol),
             Event::Symbols(id, found) => return self.receive_search_symbols(id, found),
             Event::Cancel if self.search_everywhere.dialog.take().is_some() => {
-                return self
-                    .search_everywhere
-                    .return_focus
-                    .take()
-                    .map_or_else(|| self.focus_active_editor(), operation::focus);
+                let previous = self.search_everywhere.return_focus.take();
+                return self.restore_search_focus(previous);
             }
             _ => {}
         }
@@ -293,6 +344,23 @@ impl App {
     }
 
     fn activate_search_row(&mut self) -> Task<Message> {
+        if let Some(dialog) = self.search_everywhere.dialog.as_mut() {
+            match dialog.rows.get(dialog.selection) {
+                None => return Task::none(),
+                Some(Row::Command(command)) => {
+                    if let Some(Message::SearchEverywhere(Event::Open(scope))) =
+                        super::shortcuts::command_message(*command)
+                    {
+                        // Keep the original focus across an action that opens another search.
+                        dialog.scope = scope;
+                        dialog.symbols = None;
+                        dialog.query.clear();
+                        return self.refresh_search_rows();
+                    }
+                }
+                _ => {}
+            }
+        }
         if let Some(dialog) = self.search_everywhere.dialog.as_ref()
             && dialog.scope == Scope::ProjectSymbols
             && let Some(Row::Symbol(symbol)) = dialog.rows.get(dialog.selection)
@@ -312,18 +380,30 @@ impl App {
         match dialog.rows.into_iter().nth(dialog.selection) {
             Some(Row::Workspace(action)) => self.run_workspace_action(action),
             Some(Row::Command(command)) => {
-                if let Some(message) = super::shortcuts::command_message(command) {
-                    self.update(message)
-                } else {
-                    Task::none()
-                }
+                let previous = self.search_everywhere.return_focus.take();
+                let Some(message) = super::shortcuts::command_message(command) else {
+                    return self.restore_search_focus(previous);
+                };
+                let focus = match command {
+                    Command::QuickDocumentation
+                    | Command::ParameterInfo
+                    | Command::CompleteSymbol
+                    | Command::DuplicateLine
+                    | Command::FormatCode
+                    | Command::CodeActions
+                    | Command::GoToDefinition
+                    | Command::GoToTypeDefinition
+                    | Command::GoToImplementation => self.restore_search_focus(None),
+                    _ => self.restore_search_focus(previous),
+                };
+                focus.chain(self.update(message))
             }
             Some(Row::CommitEditor) if self.panel_available(crate::modules::ModuleId::Git) => {
                 self.update(Message::Commit(super::commit::Event::Open))
             }
-            Some(Row::ExpandMacro) => {
-                self.update(super::editor::documentation::Event::ExpandMacro.message())
-            }
+            Some(Row::ExpandMacro) => self
+                .restore_search_focus(None)
+                .chain(self.update(super::editor::documentation::Event::ExpandMacro.message())),
             Some(Row::ProjectCommand(action)) => self.update(super::editor::debugger::message(
                 super::editor::debugger::Event::Project(action),
             )),

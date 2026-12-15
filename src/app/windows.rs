@@ -1,6 +1,6 @@
 //! Keep settings and deployment in independent secondary windows.
 
-use super::{App, Message};
+use super::{App, Message, SettingsTab};
 #[cfg(target_os = "macos")]
 use crate::infrastructure::window_effect;
 use crate::ui::theme::iced;
@@ -18,6 +18,14 @@ use std::time::{Duration, Instant};
 
 const ZOOM_FEEDBACK_HOLD: Duration = Duration::from_millis(1200);
 const ZOOM_FEEDBACK_FADE: Duration = Duration::from_millis(240);
+
+enum SettingsDialog<'a> {
+    Recorder,
+    Archive,
+    Module,
+    StoreReview,
+    StoreRemoval(&'a str),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ZoomFeedback {
@@ -208,15 +216,34 @@ impl App {
         open.map(Message::WindowOpened)
     }
 
+    pub(super) fn focus_settings_section(&self) -> Task<Message> {
+        match self.settings_tab {
+            SettingsTab::LanguageServers => self.focus_server_control("language-server-search"),
+            SettingsTab::Store => self.focus_store("store-search"),
+            tab => {
+                let (_, id) = tab.section();
+                crate::ui::focus::focus_and_reveal(format!("settings:{id}"))
+            }
+        }
+    }
+
     pub(super) fn window_opened(&mut self, id: window::Id) -> Task<Message> {
         if self.windows.is_secondary(id) {
+            // Action search can select the section before the new window has a widget tree.
+            let focus = if self.windows.settings == Some(id)
+                && self.can_select_settings_tab(self.settings_tab)
+            {
+                self.focus_settings_section()
+            } else {
+                Task::none()
+            };
             #[cfg(target_os = "macos")]
-            return Task::batch([
+            let focus = Task::batch([
+                focus,
                 window::run(id, window_effect::configure_resize).discard(),
                 self.align_window_controls(id),
             ]);
-            #[cfg(not(target_os = "macos"))]
-            return Task::none();
+            return focus;
         }
         if self.window_id.is_none() {
             self.window_id = Some(id);
@@ -310,6 +337,84 @@ impl App {
         .map(|()| Message::Window(Event::ZoomUpdated))
     }
 
+    fn settings_dialog(&self) -> Option<SettingsDialog<'_>> {
+        match self.settings_tab {
+            SettingsTab::Shortcuts if self.shortcuts.recording.is_some() => {
+                Some(SettingsDialog::Recorder)
+            }
+            SettingsTab::Archive if self.archive_delete_target().is_some() => {
+                Some(SettingsDialog::Archive)
+            }
+            SettingsTab::Modules if self.modules.external.confirm.is_some() => {
+                Some(SettingsDialog::Module)
+            }
+            SettingsTab::Store if !self.store.pending.is_empty() => {
+                Some(SettingsDialog::StoreReview)
+            }
+            SettingsTab::Store if self.store.confirm_remove => self
+                .store
+                .expanded
+                .as_deref()
+                .map(SettingsDialog::StoreRemoval),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn can_select_settings_tab(&self, tab: SettingsTab) -> bool {
+        if self.editor.pending.is_some() {
+            return false;
+        }
+        if matches!(tab, SettingsTab::Connections | SettingsTab::Deployment) {
+            let connections = tab == SettingsTab::Connections;
+            let window = if connections {
+                self.windows.connections
+            } else {
+                self.windows.deployment
+            };
+            return window.is_none() || !self.modules.deployment.has_settings_dialog(connections);
+        }
+        (self.windows.settings.is_none() && self.navigation != super::Navigation::Settings)
+            || self.settings_dialog().is_none()
+    }
+
+    /// A native close request and a keyboard shortcut dismiss the same topmost dialog.
+    fn close_secondary(&mut self, id: window::Id) -> Task<Message> {
+        use super::{editor, modules, shortcuts, spaces, store};
+        if self.editor.pending.is_some() {
+            return self.update_editor(editor::Event::Cancel);
+        }
+        if self.windows.settings == Some(id) {
+            match self.settings_dialog() {
+                Some(SettingsDialog::Recorder) => {
+                    return self.update_shortcuts(shortcuts::Event::Cancel);
+                }
+                Some(SettingsDialog::Archive) => {
+                    return self.update_archive_delete(spaces::ArchiveDelete::Cancel);
+                }
+                Some(SettingsDialog::Module) => {
+                    return self
+                        .update_module(modules::Event::External(modules::external::Event::Cancel));
+                }
+                Some(SettingsDialog::StoreReview) => {
+                    return self.update_store(store::Event::Cancel);
+                }
+                Some(SettingsDialog::StoreRemoval(id)) => {
+                    return self.update_store(store::Event::Details(id.to_owned()));
+                }
+                None => {}
+            }
+        } else if self
+            .modules
+            .deployment
+            .has_settings_dialog(self.windows.connections == Some(id))
+        {
+            return self.update_module(modules::Event::Deployment(
+                crate::modules::deployment::Event::CloseDialog,
+            ));
+        }
+        window::close(id)
+    }
+
     pub(super) fn update_window(&mut self, event: Event) -> Task<Message> {
         #[cfg(target_os = "macos")]
         if let Event::Closed(id) = &event
@@ -320,7 +425,7 @@ impl App {
         match event {
             #[cfg(target_os = "macos")]
             Event::ZoomTick => return self.tick_window_zoom(),
-            Event::Close(id) if self.windows.is_secondary(id) => return window::close(id),
+            Event::Close(id) if self.windows.is_secondary(id) => return self.close_secondary(id),
             Event::Close(id) if self.window_id == Some(id) => {
                 if self.protect_editor(&Message::Window(Event::Close(id))) {
                     return self.flush_editor();

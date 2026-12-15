@@ -61,14 +61,20 @@ The plus button opens an independent view of the current log. Refresh reloads th
 Opening a log or selecting a revision never changes the working tree. File history uses the selected
 repository and treats file names as literal paths.
 
+Use arrows and page keys to browse results. Focus a patch or revision details to scroll the text.
+Escape cancels a pending history read in its dialog. It leaves operations that write changes
+running. The next read ignores results from a cancelled request.
+
 ## Multiple branches
 
-Hold Command on macOS or Ctrl on Windows and Linux while clicking branches to toggle their
-selection. Clicking a folder with that modifier toggles all its nested branches, including hidden
-branches. Repository and local or remote groups support the same selection. Tags do not participate.
-The counter below the branch list shows the number of unique selected branches. Selection does not
-change the history filter. An ordinary branch click clears selection and filters history as before.
-Other workspace clicks, Escape, project changes, and focus loss clear selection.
+Use Space on a branch or folder to toggle its selection without changing the history filter. Press
+Shift+F10 on the selection to open the batch menu. With the mouse, hold Command on macOS or Ctrl on
+Windows and Linux while clicking branches. Clicking a folder with that modifier toggles all its
+nested branches, including hidden branches. Repository and local or remote groups support the same
+selection. Tags do not participate. The counter below the branch list shows the number of unique
+selected branches. Selection does not change the history filter. An ordinary branch click clears
+selection and filters history as before. Other workspace clicks, Escape, project changes, and focus
+loss clear selection.
 
 Right-click a selected branch or folder to show only **Push selected branches**, **Delete selected
 branches**, and **Pull selected branches**. An action requires every selected branch to support it.

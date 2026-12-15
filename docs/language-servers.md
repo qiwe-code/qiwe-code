@@ -111,16 +111,18 @@ find Nuxt in the store. QIWE suggests NestJS for TypeScript files in projects wi
 The NestJS package shows HTTP paths on route decorators. It can open a provider registration from a
 literal injection token. Install it to use these features alongside TypeScript support.
 
-With the NestJS package and Terminal enabled, right-click a file or folder in a Nest project. Open
-**New** to run the NestJS generator or create a module, controller, or service directly. QIWE finds
-the nearest `nest-cli.json` and uses the project's installed Nest CLI. In a monorepo, the generator
-preselects the project that contains the selected folder. Choose a template and enter a name or a
-relative path. The generator shows the nearest module for templates that register with one.
+Enable the NestJS package and Terminal. Select a file or folder in a Nest project and press
+Shift+F10. Open **New** to run the NestJS generator or create a module, controller, or service
+directly. QIWE finds the nearest `nest-cli.json` and uses the project's installed Nest CLI. In a
+monorepo, the generator preselects the project that contains the selected folder. Choose a template
+and enter a name or a relative path. The generator shows the nearest module for templates that
+register with one.
 
-Type `--` in **Generator flags** to see available flags. Select a suggestion or press Enter to use
-the first suggestion. Use `--dry-run` to preview changes in the terminal without writing files. The
-installed Nest CLI version determines which flags it accepts. Open **Settings → Code → NestJS** to
-add checkboxes or hide NestJS file icons. The file panel shows different icons for NestJS source
+Use Tab to reach each control. Use Left and Right to choose a template or project. Space toggles
+options. Type `--` in **Generator flags** to see suggestions. Use the arrow keys to select one and
+press Enter to insert it. Use `--dry-run` to preview changes in the terminal without writing files.
+The installed Nest CLI version determines which flags it accepts. Open **Settings → Code → NestJS**
+to add checkboxes or hide NestJS file icons. The file panel shows different icons for NestJS source
 files and their tests.
 
 The editor starts a server when an open document needs its features. Each profile can associate file

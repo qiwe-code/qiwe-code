@@ -61,6 +61,7 @@ pub(crate) fn modifier(key: &Key) -> bool {
         Key::Named(
             key::Named::Control
                 | key::Named::Alt
+                | key::Named::AltGraph
                 | key::Named::Shift
                 | key::Named::Super
                 | key::Named::Meta

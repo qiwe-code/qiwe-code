@@ -226,3 +226,85 @@ fn ambiguous_parents_use_the_fallback_and_canceled_pickers_cannot_change_new_dia
         project_clone::default_parent()
     );
 }
+
+#[tokio::test]
+async fn project_sources_and_clone_errors_focus_the_matching_control() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    use iced::keyboard::{Modifiers, key::Named};
+    let mut app = app();
+    app.save_blocked = true;
+    app.workspace.create_space("Team".into(), vec![]);
+    let mut ui = WorkspaceKeyboard::new().await;
+    let open = app.update_project_add(Message::Open(Some(0)));
+    ui.expect_focus(&app, open, SOURCE).await;
+    let keys = [Named::Tab, Named::Enter].map(|key| WorkspaceKeyboard::key(key, Modifiers::NONE));
+    let events = ui.keys(&app, &keys);
+    assert!(
+        matches!(events.as_slice(), [AppMessage::ProjectAdd(Message::Remote)]),
+        "{events:?}"
+    );
+    let task = app.update_project_add(Message::Remote);
+    ui.expect_focus(&app, task, "clone-url").await;
+    let _ = app.update_project_add(Message::PickParent);
+    let task = app.update_project_add(Message::ParentPicked(app.space_request, None));
+    ui.expect_focus(&app, task, "project_add-parent").await;
+    let task = app.update_project_add(Message::Clone);
+    assert_eq!(
+        app.project_add.as_ref().unwrap().error,
+        Some(Error::InvalidRemote)
+    );
+    ui.expect_focus(&app, task, "clone-url").await;
+    let _ = app.update_project_add(Message::Url("https://example.org/test.git".into()));
+    let _ = app.update_project_add(Message::Destination("relative".into()));
+    let task = app.update_project_add(Message::Clone);
+    ui.expect_focus(&app, task, "clone-destination").await;
+    let destination = tempfile::tempdir().unwrap();
+    let _ = app.update_project_add(Message::Destination(
+        destination.path().to_string_lossy().into_owned(),
+    ));
+    let _ = app.update_project_add(Message::Clone);
+    let task = app.update_project_add(Message::Finished(app.space_request, Err(Error::Exists)));
+    assert_eq!(app.project_add.as_ref().unwrap().error, Some(Error::Exists));
+    ui.expect_focus(&app, task, "clone-destination").await;
+    let _ = app.update_project_add(Message::Cancel);
+    let task = app.update(AppMessage::AddProjectFromMenu(0, true));
+    ui.expect_focus(&app, task, "clone-url").await;
+}
+
+#[test]
+fn compact_clone_form_reveals_the_folder_picker_and_keeps_actions_visible_after_errors() {
+    use iced::{keyboard::key::Named, widget::Id};
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        app.workspace.create_space("Work".into(), vec![]);
+        let _ = app.update_project_add(Message::Open(Some(0)));
+        let _ = app.update_project_add(Message::Remote);
+        let _ = app.update_project_add(Message::Url("https://example.org/repo.git".into()));
+        app.project_add.as_mut().unwrap().error = Some(Error::Failed);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (540., 360.), app.view());
+        ui.click(Id::new("clone-url")).unwrap();
+        for id in [
+            "clone-destination",
+            "clone-pick-parent",
+            "add-project-cancel",
+            "clone-submit",
+        ] {
+            ui.tap_key(Named::Tab);
+            let field = ui.find(Id::new(id)).unwrap();
+            let bounds = field
+                .visible_bounds()
+                .unwrap_or_else(|| panic!("{id} in {language:?}"));
+            assert!(
+                bounds.height >= 22. && bounds.y + bounds.height <= 360.,
+                "{id} {language:?} {bounds:?}"
+            );
+        }
+        ui.tap_key(Named::Escape);
+        assert!(matches!(
+            ui.into_messages().collect::<Vec<_>>().as_slice(),
+            [AppMessage::ProjectAdd(Message::Cancel)]
+        ));
+    }
+}

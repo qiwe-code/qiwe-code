@@ -163,19 +163,19 @@ fn selectable_group<'a>(
     content: iced::widget::Button<'a, Message>,
 ) -> Element<'a, Message> {
     let action = Message::ToggleBranchFolder(path.clone());
+    let selectable = app
+        .repository
+        .as_ref()
+        .is_some_and(|repos| !target.keys(repos).is_empty());
     let content = focus::tree_row(
         format!("branch-group:{path}"),
         content.on_press(action.clone()),
         action,
         depth,
         Some(expanded),
-        None,
+        selectable.then(|| Message::BranchSelection(SelectionEvent::Toggle(target.clone()))),
     );
     let menu_target = target.clone();
-    let selectable = app
-        .repository
-        .as_ref()
-        .is_some_and(|repos| !target.keys(repos).is_empty());
     context_menu::trigger(
         crate::ui::branch_selection::target(
             content,
@@ -454,7 +454,11 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                                     action,
                                     usize::from(multiple) + folders.len() + 1,
                                     None,
-                                    None,
+                                    (kind != ReferenceKind::Tag).then(|| {
+                                        Message::BranchSelection(SelectionEvent::Toggle(
+                                            SelectionTarget::Branch(key.clone()),
+                                        ))
+                                    }),
                                 ))
                                 .id(id)
                                 .width(Length::Fill),
@@ -528,7 +532,7 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
             .width(Length::Fill),
         ]);
     }
-    let content = container(contents)
+    let content = container(focus::retain_rows(contents, Some("git-branch-search")))
         .width(width)
         .height(Length::Fill)
         .style(theme::surface);
@@ -955,17 +959,15 @@ fn commit_table<'a>(
         let target = key.clone();
         let action = Message::SelectCommit(key);
         rows.push(context_menu::trigger(
-            container(focus::tree_row(
+            container(focus::indexed_row(
                 app.state.history_row_id(start + index),
+                format!("commit:{}:{:?}:{}", app.state.log_id, entry.root, commit.id),
                 button(item)
                     .on_press(action.clone())
                     .width(Length::Fill)
                     .padding([0, 6])
                     .style(theme::action(selected)),
                 action,
-                0,
-                None,
-                None,
             ))
             .id(format!("git-commit-{}", target.id)),
             move |point| {
@@ -977,12 +979,10 @@ fn commit_table<'a>(
         ));
     }
     let can_load = repo.next_history.is_some() && !app.loading && !app.state.history_loading;
-    container(focus::virtual_list(
+    let list = focus::virtual_list(
         scrollable(
             column![
                 space().height(start as f32 * theme::COMMIT_ROW_HEIGHT),
-                // Appending a page keeps the existing row states in place.
-                // Each control resets its own state when its row ID changes.
                 Column::with_children(rows),
                 space().height((matching.len() - end) as f32 * theme::COMMIT_ROW_HEIGHT),
                 container(history_footer(app)).width(available_width),
@@ -1008,9 +1008,8 @@ fn commit_table<'a>(
             let current = start + row;
             if current == total - 1
                 && matches!(key, Named::ArrowDown | Named::PageDown | Named::End)
-                && can_load
             {
-                return Some(Message::LoadMoreHistory);
+                return can_load.then_some(Message::LoadMoreHistory);
             }
             let (index, offset, remaining) = window.navigate(row, key)?;
             Some(Message::FocusHistory {
@@ -1019,11 +1018,12 @@ fn commit_table<'a>(
                 remaining,
             })
         },
-    ))
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .style(theme::surface)
-    .into()
+    );
+    container(focus::retain_page(list, app.state.log_id, start))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(theme::surface)
+        .into()
 }
 
 fn history_footer<'a>(app: View<'a>) -> Element<'a, Message> {
@@ -1241,7 +1241,7 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
                 .max_height((height * 0.31).min(112.)),
         )));
     }
-    content.height(Length::Fill).into()
+    focus::retain_rows(content.height(Length::Fill), Some("commit-view-action"))
 }
 
 use crate::{

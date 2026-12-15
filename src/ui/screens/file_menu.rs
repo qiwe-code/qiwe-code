@@ -193,7 +193,6 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
     let Some(draft) = &app.files.operations.draft else {
         return context_menu::idle(base);
     };
-    let msg = operations::message;
     let busy = app.files.operations.busy || app.editor.pending.is_some();
     let trash = crate::domain::confirmation::Kind::FileTrash;
     if draft.title == Key::FileTrash
@@ -207,6 +206,22 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
     {
         return context_menu::idle(base);
     }
+    modal::bounded_overlay(
+        base,
+        move |height| file_form(app, draft, busy, height),
+        480.,
+        Message::DismissDialog,
+    )
+}
+
+fn file_form<'a>(
+    app: &'a App,
+    draft: &'a operations::Draft,
+    busy: bool,
+    height: f32,
+) -> Element<'a, Message> {
+    let msg = operations::message;
+    let trash = crate::domain::confirmation::Kind::FileTrash;
     let confirmation = (draft.title == Key::FileTrash).then(|| app.confirmation(trash));
     let mut content = modal::content(app.i18n.text(draft.title));
     if let Some(parent) = &draft.parent {
@@ -234,9 +249,6 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
         args.set("name", draft.name.as_str());
         content = content.push(text(app.i18n.format(Key::FileTrashPrompt, &args)));
     }
-    if let Some(error) = draft.error {
-        content = content.push(text(app.i18n.text(error)).size(13).style(theme::RED.text()));
-    }
     if busy {
         content = content.push(text(app.i18n.text(Key::FileBusy)).size(13));
     }
@@ -255,7 +267,14 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
             ),
         );
     }
-    content = content.push(
+    let footer = if draft.error.is_some() { 124. } else { 58. };
+    let body =
+        container(scrollable(content).style(theme::scroll)).max_height((height - footer).max(64.));
+    let mut form = column![body].spacing(modal::CONTENT_GAP);
+    if let Some(error) = draft.error {
+        form = form.push(text(app.i18n.text(error)).size(13).style(theme::RED.text()));
+    }
+    form.push(
         actions
             .push(
                 container(
@@ -287,6 +306,6 @@ pub(super) fn dialog<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a
                 )
                 .id("file-operation-confirm"),
             ),
-    );
-    crate::ui::modal::overlay(base, content.into(), 480., Message::DismissDialog)
+    )
+    .into()
 }

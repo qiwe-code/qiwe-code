@@ -55,6 +55,9 @@ pub(super) fn encode(
     if modifiers.logo() {
         return None;
     }
+    if let Some(value) = iced::widget::text_editor::alt_graph_text(modifiers, text) {
+        return Some(value.as_bytes().to_vec());
+    }
     if modifiers.control()
         && let Key::Character(value) = key
     {

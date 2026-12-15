@@ -31,12 +31,17 @@ use crate::core::overlay;
 use crate::core::renderer;
 use crate::core::text;
 use crate::core::time::{Duration, Instant};
-use crate::core::widget::{self, Widget};
+use crate::core::widget::{self, Operation, Widget, operation};
 use crate::core::window;
 use crate::core::{
     Clipboard, Element, Event, Length, Padding, Pixels, Point, Rectangle,
     Shell, Size, Vector,
 };
+use std::{cell::RefCell, rc::Rc};
+
+/// A set of toolbar hints that share one active keyboard target.
+#[derive(Debug, Default, Clone)]
+pub struct FocusGroup(Rc<RefCell<Option<widget::Id>>>);
 
 /// An element to display a widget over another.
 ///
@@ -77,6 +82,7 @@ pub struct Tooltip<
     padding: f32,
     snap_within_viewport: bool,
     delay: Duration,
+    focus_group: Option<FocusGroup>,
     class: Theme::Class<'a>,
 }
 
@@ -104,6 +110,7 @@ where
             padding: Self::DEFAULT_PADDING,
             snap_within_viewport: true,
             delay: Duration::ZERO,
+            focus_group: None,
             class: Theme::default(),
         }
     }
@@ -125,6 +132,13 @@ where
     /// Set to [`Duration::ZERO`] to be shown immediately.
     pub fn delay(mut self, delay: Duration) -> Self {
         self.delay = delay;
+        self
+    }
+
+    /// Show a hint when keyboard focus enters its control. A mouse movement
+    /// restores normal hover behavior for every hint in the group.
+    pub fn show_on_focus(mut self, group: &FocusGroup) -> Self {
+        self.focus_group = Some(group.clone());
         self
     }
 
@@ -177,11 +191,11 @@ where
     }
 
     fn state(&self) -> widget::tree::State {
-        widget::tree::State::new(State::default())
+        widget::tree::State::new(Hints::default())
     }
 
     fn tag(&self) -> widget::tree::Tag {
-        widget::tree::Tag::of::<State>()
+        widget::tree::Tag::of::<Hints>()
     }
 
     fn size(&self) -> Size<Length> {
@@ -219,7 +233,7 @@ where
         if let Event::Mouse(_)
         | Event::Window(window::Event::RedrawRequested(_)) = event
         {
-            let state = tree.state.downcast_mut::<State>();
+            let state = &mut tree.state.downcast_mut::<Hints>().hover;
             let now = Instant::now();
             let cursor_position = cursor.position_over(layout.bounds());
 
@@ -280,6 +294,60 @@ where
             shell,
             viewport,
         );
+
+        let hints = tree.state.downcast_mut::<Hints>();
+        let Some(group) = &self.focus_group else {
+            hints.keyboard = false;
+            hints.focused = None;
+            return;
+        };
+        let redraw =
+            matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        let dismiss = matches!(
+            event,
+            Event::Mouse(_)
+                | Event::Touch(_)
+                | Event::Window(window::Event::Unfocused)
+                | Event::Keyboard(crate::core::keyboard::Event::KeyPressed {
+                    key: crate::core::keyboard::Key::Named(
+                        crate::core::keyboard::key::Named::Escape
+                    ),
+                    ..
+                })
+        );
+        if !redraw && !dismiss {
+            return;
+        }
+        // Read focus after the child handles a click. A pointer press must
+        // never bypass the hover delay by focusing the underlying button.
+        let mut query = operation::focusable::find_focused();
+        self.content.as_widget_mut().operate(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            &mut operation::black_box(&mut query),
+        );
+        let focused = match query.finish() {
+            operation::Outcome::Some(id) => Some(id),
+            _ => None,
+        };
+        let keyboard = !dismiss
+            && focused.is_some()
+            && (hints.keyboard || hints.focused != focused);
+        let mut active = group.0.borrow_mut();
+        // A rebuilt toolbar has a fresh group but can retain the focused widget.
+        let changed = keyboard != hints.keyboard || (keyboard && *active != focused);
+        if keyboard {
+            *active = focused.clone();
+        } else if hints.keyboard && *active == hints.focused {
+            *active = None;
+        }
+        if changed {
+            shell.invalidate_layout();
+            shell.request_redraw();
+        }
+        hints.keyboard = keyboard;
+        hints.focused = focused;
     }
 
     fn mouse_interaction(
@@ -328,7 +396,20 @@ where
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let state = tree.state.downcast_ref::<State>();
+        let hints = tree.state.downcast_ref::<Hints>();
+        let state = if let Some(group) = &self.focus_group
+            && let Some(id) = group.0.borrow().as_ref()
+        {
+            if hints.keyboard && hints.focused.as_ref() == Some(id) {
+                State::Open {
+                    cursor_position: layout.bounds().center(),
+                }
+            } else {
+                State::Idle
+            }
+        } else {
+            hints.hover
+        };
 
         let mut children = tree.children.iter_mut();
 
@@ -340,7 +421,7 @@ where
             translation,
         );
 
-        let tooltip = if let State::Open { cursor_position } = *state {
+        let tooltip = if let State::Open { cursor_position } = state {
             Some(overlay::Element::new(Box::new(Overlay {
                 position: layout.position() + translation,
                 tooltip: &mut self.tooltip,
@@ -416,6 +497,13 @@ pub enum Position {
     Right,
     /// The tooltip will follow the cursor.
     FollowCursor,
+}
+
+#[derive(Debug, Default)]
+struct Hints {
+    hover: State,
+    focused: Option<widget::Id>,
+    keyboard: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

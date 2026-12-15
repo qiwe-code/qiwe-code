@@ -108,7 +108,7 @@ fn file_items(app: &App) -> Element<'_, Message> {
         item(
             "menu-item-add-project",
             app.i18n.text(Key::AddProject),
-            enabled.then(|| Message::ProjectAdd(crate::app::project_add::Message::Open(None))),
+            app.add_project_action(),
         ),
         context_menu::separator(),
         item(

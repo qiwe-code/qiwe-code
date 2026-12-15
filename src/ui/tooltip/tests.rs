@@ -76,6 +76,84 @@ fn hint_bounds(
 }
 
 #[tokio::test]
+async fn keyboard_hints_follow_focus_without_overriding_pointer_delay_or_showing_twice() {
+    use iced::{advanced::widget::operation, widget::tooltip::FocusGroup};
+    use std::time::Duration;
+    let renderer = Renderer::new(iced::Font::DEFAULT, 16.into(), Some("tiny-skia"))
+        .await
+        .unwrap();
+    let viewport = Rectangle::with_size(Size::new(480., 320.));
+    let group = FocusGroup::default();
+    let mut buttons = [("first", 20., 0), ("second", 100., 60)].map(|(id, y, delay)| {
+        let control = crate::ui::focus::setting(id, button(id).width(80).height(40), ());
+        let mut element: Element<'_, ()> = view(control, text(id), Position::Right)
+            .show_on_focus(&group)
+            .delay(Duration::from_secs(delay))
+            .into();
+        let mut tree = Tree::new(&element);
+        let layout = element
+            .as_widget_mut()
+            .layout(
+                &mut tree,
+                &renderer,
+                &layout::Limits::new(Size::ZERO, viewport.size()),
+            )
+            .move_to(Point::new(20., y));
+        (element, tree, layout)
+    });
+    let mut hints = |focus: Option<&'static str>, event: Event, cursor| {
+        for (element, tree, node) in &mut buttons {
+            let widget = element.as_widget_mut();
+            let layout = Layout::new(node);
+            if let Some(id) = focus {
+                widget.operate(
+                    tree,
+                    layout,
+                    &renderer,
+                    &mut operation::focusable::focus(id.into()),
+                );
+            }
+            widget.update(
+                tree,
+                &event,
+                layout,
+                cursor,
+                &renderer,
+                &mut clipboard::Null,
+                &mut Shell::new(&mut Vec::new()),
+                &viewport,
+            );
+        }
+        buttons.each_mut().map(|(element, tree, node)| {
+            element
+                .as_widget_mut()
+                .overlay(tree, Layout::new(node), &renderer, &viewport, Vector::ZERO)
+                .is_some()
+        })
+    };
+    let redraw = || {
+        Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        ))
+    };
+    let pointer = mouse::Cursor::Available(Point::new(40., 40.));
+    let away = mouse::Cursor::Unavailable;
+    assert_eq!(hints(None, redraw(), pointer), [true, false]);
+    assert_eq!(hints(Some("second"), redraw(), pointer), [false, true]);
+    assert_eq!(hints(Some("first"), redraw(), away), [true, false]);
+    assert_eq!(hints(Some("menu"), redraw(), away), [false, false]);
+    assert_eq!(hints(Some("second"), redraw(), away), [false, true]);
+    assert_eq!(
+        hints(None, Event::Window(iced::window::Event::Unfocused), away),
+        [false, false]
+    );
+    let over_second = mouse::Cursor::Available(Point::new(40., 120.));
+    let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    assert_eq!(hints(None, press, over_second), [false, false]);
+    assert_eq!(hints(None, redraw(), over_second), [false, false]);
+}
+
+#[tokio::test]
 async fn hover_hints_keep_a_visible_gap_in_every_direction() {
     let renderer = Renderer::new(iced::Font::DEFAULT, 16.into(), Some("tiny-skia"))
         .await
@@ -144,5 +222,59 @@ fn tooltip_snapshot() {
             .unwrap()
             .matches_image(output.join(format!("tooltip-gap-{name}")))
             .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn rebuilt_toolbar_repositions_the_keyboard_hint_once_for_the_same_focus() {
+    use iced::{advanced::widget::operation, widget::tooltip::FocusGroup};
+    let renderer = Renderer::new(iced::Font::DEFAULT, 16.into(), Some("tiny-skia"))
+        .await
+        .unwrap();
+    let viewport = Rectangle::with_size(Size::new(480., 320.));
+    let mut tree = Tree::empty();
+    for first in [true, false] {
+        let control = crate::ui::focus::setting("tool", button("Tool").width(80).height(40), ());
+        let mut element: Element<'_, ()> = view(control, text("Open"), Position::Right)
+            .show_on_focus(&FocusGroup::default())
+            .into();
+        tree.diff(&element);
+        let widget = element.as_widget_mut();
+        let node = widget.layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(Size::ZERO, viewport.size()),
+        );
+        let layout = Layout::new(&node);
+        if first {
+            widget.operate(
+                &mut tree,
+                layout,
+                &renderer,
+                &mut operation::focusable::focus("tool".into()),
+            );
+        }
+        for expect_layout in [true, false] {
+            let mut messages = Vec::new();
+            let mut shell = Shell::new(&mut messages);
+            widget.update(
+                &mut tree,
+                &Event::Window(iced::window::Event::RedrawRequested(
+                    iced::time::Instant::now(),
+                )),
+                layout,
+                mouse::Cursor::Unavailable,
+                &renderer,
+                &mut clipboard::Null,
+                &mut shell,
+                &viewport,
+            );
+            assert_eq!(shell.is_layout_invalid(), expect_layout);
+            assert!(
+                widget
+                    .overlay(&mut tree, layout, &renderer, &viewport, Vector::ZERO)
+                    .is_some()
+            );
+        }
     }
 }

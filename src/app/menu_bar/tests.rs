@@ -318,3 +318,35 @@ async fn f10_and_switching_menus_use_the_title_bounds_and_preserve_workspace_foc
         cache = ui.into_cache();
     }
 }
+
+#[test]
+fn file_menu_adds_projects_only_to_an_unambiguous_space() {
+    use crate::app::project_add::Message::Open;
+    let mut app = app();
+    assert!(app.add_project_action().is_none());
+    app.workspace.create_space("One".into(), vec![]);
+    app.workspace.selected_space = None;
+    assert!(matches!(
+        app.add_project_action(),
+        Some(Message::ProjectAdd(Open(Some(0))))
+    ));
+    app.workspace
+        .create_space("Two".into(), vec!["/tmp/second".into()]);
+    app.workspace.selected_space = None;
+    assert!(app.add_project_action().is_none());
+    app.workspace.select_project(1, 0);
+    app.menu_bar = Some((Menu::File, Point::new(6., 38.)));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1024., 720.), menu_view(&app));
+    for key in [Named::Home, Named::ArrowDown, Named::Enter] {
+        ui.tap_key(key);
+    }
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(events.as_slice(), [Message::ProjectAdd(Open(Some(1)))]),
+        "{events:?}"
+    );
+    let _ = app.update(events.into_iter().next().unwrap());
+    assert_eq!(app.project_add.as_ref().unwrap().space, Some(1));
+    assert!(app.menu_bar.is_none());
+}

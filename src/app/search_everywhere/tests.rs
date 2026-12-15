@@ -568,3 +568,232 @@ fn resize_results_keep_focus_and_selection_at_the_limit_until_dismissed() {
         );
     }
 }
+
+#[test]
+fn action_search_without_a_project_opens_localized_settings_and_hides_unavailable_commands() {
+    use crate::{app::SettingsTab, i18n::Key, modules::ModuleId};
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = App::new(Rc::new(I18n::new(language)));
+        app.loaded = true;
+        app.workspace
+            .preferences
+            .disabled_modules
+            .insert(ModuleId::Deployment.key().to_owned());
+        let _ = app.update_search_everywhere(Event::Open(Scope::All));
+        let _ = app.update_search_everywhere(Event::CycleScope(false));
+        let _ = app.update_search_everywhere(Event::ChangeScope(Scope::Files));
+        let dialog = app.search_everywhere.dialog.as_ref().unwrap();
+        assert_eq!(dialog.scope, Scope::Actions);
+        assert!(
+            dialog
+                .rows
+                .contains(&Row::Workspace(WorkspaceAction::NewSpace))
+        );
+        assert!(!dialog.rows.iter().any(|row| matches!(
+            row,
+            Row::Workspace(
+                WorkspaceAction::AddProject
+                    | WorkspaceAction::Refresh
+                    | WorkspaceAction::Section(SettingsTab::Deployment | SettingsTab::Connections)
+            ) | Row::Command(Command::GoToFile | Command::ProjectFiles)
+        )));
+        let last = dialog.rows.len() - 1;
+        for (end, index) in [(true, last), (false, 0)] {
+            let _ = app.update_search_everywhere(Event::Boundary(end));
+            assert_eq!(
+                app.search_everywhere.dialog.as_ref().unwrap().selection,
+                index
+            );
+        }
+        let _ = app.update_search_everywhere(Event::Changed("xyzzy999zzz".into()));
+        let _ = app.update_search_everywhere(Event::Selected);
+        assert!(
+            app.search_everywhere
+                .dialog
+                .as_ref()
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        let _ = app.update_search_everywhere(Event::Changed(app.i18n.text(Key::KeyboardShortcuts)));
+        let _ = app.update_search_everywhere(Event::Selected);
+        assert!(app.search_everywhere.dialog.is_none());
+        assert!(app.windows.settings.is_some());
+        assert_eq!(app.settings_tab, SettingsTab::Shortcuts);
+    }
+}
+
+#[tokio::test]
+async fn nested_file_search_falls_back_to_the_editor_after_the_original_row_disappears() {
+    use crate::app::tabs::tests::WorkspaceKeyboard;
+    let mut app = app();
+    app.loaded = true;
+    app.save_blocked = true;
+    app.file_panel_visible = true;
+    app.navigation = Navigation::Files;
+    let _ = app.open_file("/tmp/alpha/lib.rs".into());
+    let id = app.preview().id;
+    let _ = app.finish_preview(
+        id,
+        Ok(crate::ui::code::Document::new("fn main() {}".into(), "rs")),
+    );
+    let mut ui = WorkspaceKeyboard::new().await;
+    let original = iced::widget::Id::from("project:/tmp/alpha/main.rs".to_owned());
+    let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+    app.search_everywhere.return_focus = Some(original.clone());
+    let _ = app.update_search_everywhere(Event::Changed(app.i18n.text(crate::i18n::Key::GoToFile)));
+    let _ = app.update_search_everywhere(Event::Selected);
+    assert_eq!(app.search_everywhere.return_focus, Some(original));
+    assert_eq!(
+        app.search_everywhere.dialog.as_ref().unwrap().scope,
+        Scope::Files
+    );
+    ui.expect_focus(&app, operation::focus(INPUT_ID), INPUT_ID)
+        .await;
+    app.tree
+        .get_mut(&PathBuf::from("/tmp/alpha"))
+        .unwrap()
+        .retain(|entry| entry.name != "main.rs");
+    let task = app.update_search_everywhere(Event::Cancel);
+    ui.expect_focus(&app, task, format!("text-editor-{id}"))
+        .await;
+}
+
+#[test]
+fn add_project_action_opens_the_source_dialog_and_prevents_a_second_search() {
+    let mut app = app();
+    app.loaded = true;
+    let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+    let _ =
+        app.update_search_everywhere(Event::Changed(app.i18n.text(crate::i18n::Key::AddProject)));
+    let _ = app.update_search_everywhere(Event::Selected);
+    assert_eq!(app.project_add.as_ref().unwrap().space, Some(0));
+    let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+    assert!(app.search_everywhere.dialog.is_none());
+}
+
+#[test]
+fn searching_for_a_shortcut_respects_custom_keys_and_suppressed_defaults() {
+    let mut app = app();
+    app.loaded = true;
+    let find = |app: &App, query: &str| app.action_rows(Scope::Actions, query).into_iter().next();
+    let keys = app.workspace.preferences.shortcuts.commit_editor().unwrap();
+    assert_eq!(find(&app, &keys.compact_label()), Some(Row::CommitEditor));
+    let old = app
+        .workspace
+        .preferences
+        .shortcuts
+        .binding(Command::ProjectFiles);
+    assert_eq!(
+        find(&app, &old.label()),
+        Some(Row::Command(Command::ProjectFiles))
+    );
+    app.workspace
+        .preferences
+        .shortcuts
+        .assign(Command::ProjectFiles, keys.clone())
+        .unwrap();
+    for query in [
+        keys.compact_label(),
+        keys.label().replace(' ', "").to_lowercase(),
+        if cfg!(target_os = "macos") {
+            "Cmd+K"
+        } else {
+            "Ctrl+K"
+        }
+        .into(),
+    ] {
+        assert_eq!(
+            find(&app, &query),
+            Some(Row::Command(Command::ProjectFiles))
+        );
+    }
+    assert_eq!(find(&app, &old.label()), None);
+    assert!(Row::CommitEditor.shortcut(&app).is_none());
+    assert!(app.search_everywhere.files.is_none());
+}
+
+#[tokio::test]
+async fn compact_action_search_reveals_both_ends_and_keeps_the_input_focused() {
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+        widget::Id,
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        app.loaded = true;
+        let mut cache = user_interface::Cache::default();
+        for event in [
+            Event::Open(Scope::Actions),
+            Event::Boundary(true),
+            Event::Moved(false),
+            Event::Page(false),
+            Event::Boundary(false),
+        ] {
+            let task = app.update_search_everywhere(event);
+            let target = row_id(app.search_everywhere.dialog.as_ref().unwrap().selection);
+            let mut ui = UserInterface::build(
+                app.view(),
+                iced::Size::new(540., 360.),
+                cache,
+                &mut renderer,
+            );
+            let check = task
+                .discard()
+                .chain(iced::widget::selector::find(target.clone()));
+            let mut stream = task::into_stream(check).unwrap();
+            let mut visible = None;
+            while let Some(action) = stream.next().await {
+                match action {
+                    Action::Widget(mut op) => {
+                        ui.operate(&renderer, op.as_mut());
+                        while let operation::Outcome::Chain(mut next) = op.finish() {
+                            ui.operate(&renderer, next.as_mut());
+                            op = next;
+                        }
+                    }
+                    Action::Output(Some(item)) => visible = item.visible_bounds(),
+                    _ => {}
+                }
+            }
+            let bounds = visible.unwrap_or_else(|| panic!("Missing {target:?} in {language:?}"));
+            assert!(
+                bounds.height >= theme::SEARCH_ROW_HEIGHT - 1. && bounds.y + bounds.height <= 361.,
+                "{language:?} {target:?} {bounds:?}"
+            );
+            let mut focused = operation::focusable::find_focused();
+            ui.operate(&renderer, &mut operation::black_box(&mut focused));
+            assert!(
+                matches!(focused.finish(),operation::Outcome::Some(id) if id==Id::new(INPUT_ID))
+            );
+            cache = ui.into_cache();
+        }
+    }
+}
+
+#[test]
+fn settings_sections_do_not_interrupt_the_shortcut_recorder_in_another_window() {
+    use crate::app::SettingsTab;
+    let mut app = app();
+    app.loaded = true;
+    app.windows.settings = Some(iced::window::Id::unique());
+    app.settings_tab = SettingsTab::Shortcuts;
+    app.shortcuts.recording = Some(Command::ProjectFiles);
+    let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+    let settings = Row::Workspace(WorkspaceAction::Settings);
+    let code = Row::Workspace(WorkspaceAction::Section(SettingsTab::Code));
+    let rows = &app.search_everywhere.dialog.as_ref().unwrap().rows;
+    assert!(rows.contains(&settings));
+    assert!(!rows.contains(&code));
+    assert_eq!(app.shortcuts.recording, Some(Command::ProjectFiles));
+}

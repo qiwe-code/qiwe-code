@@ -12,6 +12,13 @@ use crate::{
 use iced::Task;
 use tokio_util::sync::CancellationToken;
 
+pub(crate) const DIALOG: &str = "auth-dialog";
+pub(crate) const TOKEN_INPUT: &str = "auth-token-input";
+pub(crate) const COPY: &str = "auth-copy";
+pub(crate) const BROWSER: &str = "auth-browser";
+pub(crate) const RETRY: &str = "auth-retry";
+pub(crate) const CANCEL: &str = "auth-cancel";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stage {
     Starting,
@@ -27,6 +34,22 @@ pub(crate) struct Dialog {
     pub token: Secret,
     pub stage: Stage,
     pub error: Option<Failure>,
+}
+
+impl Dialog {
+    fn focus(&self) -> Task<AppMessage> {
+        let target = match self.stage {
+            Stage::Token => TOKEN_INPUT,
+            Stage::Waiting => match &self.prompt {
+                Some(prompt) if prompt.code.is_some() => COPY,
+                Some(_) => BROWSER,
+                None => CANCEL,
+            },
+            Stage::Failed => RETRY,
+            Stage::Connecting | Stage::Starting => CANCEL,
+        };
+        crate::ui::focus::focus_in(DIALOG, target)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -67,7 +90,7 @@ impl App {
         };
         self.cancel_auth();
         let browser = account.browser_login();
-        self.auth_dialog = Some(Dialog {
+        let dialog = Dialog {
             account: account.clone(),
             prompt: None,
             token: Secret::default(),
@@ -77,20 +100,22 @@ impl App {
                 Stage::Token
             },
             error: None,
-        });
+        };
+        let focus = dialog.focus();
+        self.auth_dialog = Some(dialog);
         let cancel = CancellationToken::new();
         self.auth_cancel = Some(cancel.clone());
         if !browser {
-            return Task::none();
+            return focus;
         }
         let request = self.auth_request;
         let service = self.auth_service.clone();
-        Task::perform(
+        focus.chain(Task::perform(
             async move {
                 tokio::select! { biased; _ = cancel.cancelled() => Err(Failure::AuthCancelled), result = service.start(account) => result }
             },
             move |result| AppMessage::Auth(Message::Started(request, result)),
-        )
+        ))
     }
 
     pub(super) fn update_auth(&mut self, message: Message) -> Task<AppMessage> {
@@ -111,6 +136,7 @@ impl App {
                         let cancel = self.auth_cancel.clone().unwrap_or_default();
                         let browser_message = self.i18n.text(Key::BrowserReturn);
                         return Task::batch([
+                            dialog.focus(),
                             Task::perform(pipelines::open_url(url), AppMessage::Opened),
                             Task::perform(
                                 async move {
@@ -125,6 +151,7 @@ impl App {
                     Err(error) => {
                         dialog.stage = Stage::Failed;
                         dialog.error = Some(error);
+                        return dialog.focus();
                     }
                 }
             }
@@ -150,6 +177,7 @@ impl App {
                             Stage::Token
                         };
                         dialog.error = Some(error);
+                        return dialog.focus();
                     }
                 }
             },
@@ -176,10 +204,10 @@ impl App {
                 let service = self.auth_service.clone();
                 let cancel = self.auth_cancel.clone().unwrap_or_default();
                 let request = self.auth_request;
-                return Task::perform(
+                return dialog.focus().chain(Task::perform(
                     async move { service.connect_token(account, token, cancel).await },
                     move |result| AppMessage::Auth(Message::Finished(request, result)),
-                );
+                ));
             }
             Message::CopyCode => {
                 if let Some(code) = self
