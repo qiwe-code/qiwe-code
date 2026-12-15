@@ -275,6 +275,16 @@ impl App {
         )
     }
 
+    pub(in crate::app) fn has_history(&self, forward: bool) -> bool {
+        let history = &self.editor.history;
+        self.generation == history.generation
+            && if forward {
+                !history.forward.is_empty()
+            } else {
+                !history.back.is_empty()
+            }
+    }
+
     pub(super) fn navigate_history(&mut self, forward: bool) -> Task<Message> {
         let history = &self.editor.history;
         if self.generation != history.generation {

@@ -1,6 +1,7 @@
 //! Search project files and switch projects from one keyboard-driven popup.
 
 use super::{App, Message, Navigation};
+use crate::domain::shortcuts::Command;
 use crate::{
     domain::{search, search::FileCandidate, workspace::Workspace},
     ui::theme,
@@ -11,6 +12,7 @@ use std::path::PathBuf;
 #[cfg(test)]
 mod tests;
 
+mod actions;
 mod recent;
 pub(crate) use recent::Visit;
 
@@ -23,6 +25,7 @@ pub(crate) enum Scope {
     All,
     Files,
     Projects,
+    Actions,
     FileSymbols,
     ProjectSymbols,
     Recent,
@@ -31,16 +34,24 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
-    fn next(self) -> Self {
+    pub(crate) const SEARCH_TABS: [Self; 6] = [
+        Self::All,
+        Self::Files,
+        Self::Projects,
+        Self::FileSymbols,
+        Self::ProjectSymbols,
+        Self::Actions,
+    ];
+
+    fn next(self, reverse: bool) -> Self {
+        if let Some(index) = Self::SEARCH_TABS.iter().position(|scope| *scope == self) {
+            let count = Self::SEARCH_TABS.len();
+            return Self::SEARCH_TABS[(index + if reverse { count - 1 } else { 1 }) % count];
+        }
         match self {
-            Self::All => Self::Files,
-            Self::Files => Self::Projects,
-            Self::Projects => Self::FileSymbols,
-            Self::FileSymbols => Self::ProjectSymbols,
-            Self::ProjectSymbols => Self::All,
             Self::Recent => Self::Locations(false),
             Self::Locations(_) => Self::Recent,
-            Self::Navigation(_) => Self::Navigation(None),
+            _ => Self::Navigation(None),
         }
     }
 }
@@ -49,12 +60,9 @@ impl Scope {
 pub(crate) enum Row {
     Visit(Visit),
     Space(usize),
-    CodeActions,
-    Problems,
-    CallHierarchy,
+    Command(Command),
     ExpandMacro,
-    DebugAtCaret,
-    RunTest,
+
     ProjectCommand(crate::domain::debugger::ProjectAction),
     Symbol(crate::domain::language::symbols::Symbol),
     File {
@@ -97,7 +105,7 @@ pub(crate) enum Event {
     ChangeScope(Scope),
     Changed(String),
     Moved(bool),
-    CycleScope,
+    CycleScope(bool),
     Parent,
     Activate(usize),
     Selected,
@@ -173,9 +181,9 @@ impl App {
                     return task;
                 }
             }
-            Event::CycleScope => {
+            Event::CycleScope(reverse) => {
                 if let Some(dialog) = self.search_everywhere.dialog.as_mut() {
-                    dialog.scope = dialog.scope.next();
+                    dialog.scope = dialog.scope.next(reverse);
                     dialog.symbols = None;
                     return self.refresh_search_rows();
                 }
@@ -236,26 +244,18 @@ impl App {
             return Task::none();
         };
         match dialog.rows.into_iter().nth(dialog.selection) {
-            Some(Row::CodeActions) => self.update(super::editor::actions::message(
-                super::editor::actions::Event::AtCaret,
-            )),
-            Some(Row::Problems) => self.update(Message::SelectFilePanel(
-                crate::domain::workspace::FilePanel::Problems,
-            )),
-            Some(Row::CallHierarchy) => self.update(super::editor::hierarchy::message(
-                super::editor::hierarchy::Event::Start,
-            )),
+            Some(Row::Command(command)) => {
+                if let Some(message) = super::shortcuts::command_message(command) {
+                    self.update(message)
+                } else {
+                    Task::none()
+                }
+            }
             Some(Row::ExpandMacro) => {
                 self.update(super::editor::documentation::Event::ExpandMacro.message())
             }
             Some(Row::ProjectCommand(action)) => self.update(super::editor::debugger::message(
                 super::editor::debugger::Event::Project(action),
-            )),
-            Some(Row::DebugAtCaret) => self.update(super::editor::debugger::message(
-                super::editor::debugger::Event::Start,
-            )),
-            Some(Row::RunTest) => self.update(super::editor::run_tests::message(
-                super::editor::run_tests::Event::AtCaret,
             )),
             Some(Row::Symbol(symbol))
                 if dialog.symbols.is_some_and(|lookup| lookup.matches(self)) =>
@@ -306,52 +306,21 @@ impl App {
                 .search_everywhere
                 .dialog
                 .as_ref()
-                .is_some_and(|dialog| dialog.scope != Scope::Projects && !dialog.query.is_empty())
+                .is_some_and(|dialog| {
+                    matches!(dialog.scope, Scope::All | Scope::Files) && !dialog.query.is_empty()
+                })
         {
             self.search_everywhere.files = Some(self.collect_file_candidates());
         }
-        let commands = [
-            (
-                self.can_request_code_actions(),
-                crate::i18n::Key::CodeActions,
-                Row::CodeActions,
-            ),
-            (
-                self.can_view_file_problems(),
-                crate::i18n::Key::Problems,
-                Row::Problems,
-            ),
-            (
-                self.can_explore_calls(),
-                crate::i18n::Key::CallHierarchy,
-                Row::CallHierarchy,
-            ),
-            (
-                self.can_expand_macro(),
-                crate::i18n::Key::ExpandMacro,
-                Row::ExpandMacro,
-            ),
-            (
-                self.can_debug(),
-                crate::i18n::Key::RunProject,
-                Row::ProjectCommand(crate::domain::debugger::ProjectAction::Run),
-            ),
-            (
-                self.can_debug(),
-                crate::i18n::Key::BuildProject,
-                Row::ProjectCommand(crate::domain::debugger::ProjectAction::Build),
-            ),
-            (
-                self.can_debug(),
-                crate::i18n::Key::DebugAtCaret,
-                Row::DebugAtCaret,
-            ),
-            (
-                self.can_run_test_at_caret(),
-                crate::i18n::Key::RunTest,
-                Row::RunTest,
-            ),
-        ];
+        let actions = match self.search_everywhere.dialog.as_ref() {
+            Some(dialog)
+                if dialog.scope == Scope::Actions
+                    || (dialog.scope == Scope::All && !dialog.query.trim().is_empty()) =>
+            {
+                self.action_rows(dialog.scope, &dialog.query)
+            }
+            _ => Vec::new(),
+        };
         let state = &mut self.search_everywhere;
         let Some(dialog) = state.dialog.as_mut() else {
             return Task::none();
@@ -362,13 +331,7 @@ impl App {
             state.files.as_deref().unwrap_or_default(),
             &self.workspace,
         );
-        if dialog.scope == Scope::All && !dialog.query.trim().is_empty() {
-            for (available, label, row) in commands {
-                if available && search::score(&dialog.query, &self.i18n.text(label)).is_some() {
-                    dialog.rows.insert(0, row);
-                }
-            }
-        }
+        dialog.rows.splice(..0, actions);
         dialog.selection = 0;
         Task::none()
     }
@@ -429,7 +392,7 @@ fn collect_rows(
     workspace: &Workspace,
 ) -> Vec<Row> {
     let mut rows = Vec::new();
-    if query.is_empty() {
+    if scope == Scope::Actions || query.is_empty() {
         return rows;
     }
     if scope != Scope::Projects {

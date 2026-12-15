@@ -5952,6 +5952,21 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-action-search",
+        "category": "added",
+        "text": {
+          "en": "Find actions with Command+Shift+P on macOS or Ctrl+Shift+P on Windows and Linux. Switch tabs with Ctrl+Tab and Ctrl+Shift+Tab. Customize panel shortcuts in Settings.",
+          "ru": "Ищите действия через Command+Shift+P на macOS или Ctrl+Shift+P на Windows и Linux. Переключайте вкладки через Ctrl+Tab и Ctrl+Shift+Tab. Назначайте сочетания для панелей в настройках.",
+          "es": "Busca acciones con Comando+Mayús+P en macOS o Ctrl+Mayús+P en Windows y Linux. Cambia de pestaña con Ctrl+Tab y Ctrl+Mayús+Tab. Personaliza los atajos de los paneles en Ajustes."
+        },
+        "sources": [
+          "src/app/search_everywhere/actions.rs",
+          "src/app/shortcuts/mod.rs",
+          "src/app/tabs.rs",
+          "src/ui/screens/settings.rs"
+        ]
+      },
+      {
         "id": "workspace-keyboard-navigation",
         "category": "added",
         "text": {

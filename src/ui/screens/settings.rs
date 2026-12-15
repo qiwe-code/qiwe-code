@@ -483,71 +483,35 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 t(Key::Code),
                 "settings-shortcuts-code",
                 vec![
-                    setting(
-                        t(Key::GoToLine),
-                        t(Key::GoToLineDescription),
-                        shortcut_control(app, Command::GoToLine),
+                    shortcut_setting(app, Command::GoToLine, Some(Key::GoToLineDescription)),
+                    shortcut_setting(
+                        app,
+                        Command::GoToDefinition,
+                        Some(Key::GoToDefinitionDescription)
                     ),
-                    setting(
-                        t(Key::GoToDefinition),
-                        t(Key::GoToDefinitionDescription),
-                        shortcut_control(app, Command::GoToDefinition),
+                    shortcut_setting(app, Command::FormatCode, Some(Key::FormatCodeDescription)),
+                    shortcut_setting(
+                        app,
+                        Command::DuplicateLine,
+                        Some(Key::DuplicateLineDescription)
                     ),
-                    setting(
-                        t(Key::FormatCode),
-                        t(Key::FormatCodeDescription),
-                        shortcut_control(app, Command::FormatCode),
-                    ),
-                    setting(
-                        t(Key::DuplicateLine),
-                        t(Key::DuplicateLineDescription),
-                        shortcut_control(app, Command::DuplicateLine),
-                    ),
-                    setting(
-                        t(Key::GoToFile),
-                        t(Key::GoToFileDescription),
-                        shortcut_control(app, Command::GoToFile),
-                    ),
-                    setting(
-                        t(Key::FindFile),
-                        t(Key::FindFile),
-                        shortcut_control(app, Command::Search),
-                    ),
-                    setting(
-                        t(Key::FindFiles),
-                        t(Key::FindFiles),
-                        shortcut_control(app, Command::FindInFiles),
-                    ),
-                    setting(
-                        t(Key::EditorSave),
-                        t(Key::EditorSaveDescription),
-                        shortcut_control(app, Command::SaveFile),
-                    ),
-                    setting(
-                        t(Key::CopyCodeSelection),
-                        t(Key::CopyCodeSelectionDescription),
-                        shortcut_control(app, Command::Copy),
-                    ),
-                    setting(
-                        t(Key::SelectAllCode),
-                        t(Key::SelectAllCodeDescription),
-                        shortcut_control(app, Command::SelectAll),
-                    ),
+                    shortcut_setting(app, Command::GoToFile, Some(Key::GoToFileDescription)),
+                    shortcut_setting(app, Command::Search, Some(Key::FindFile)),
+                    shortcut_setting(app, Command::FindInFiles, Some(Key::FindFiles)),
+                    shortcut_setting(app, Command::SaveFile, Some(Key::EditorSaveDescription)),
+                    shortcut_setting(app, Command::Copy, Some(Key::CopyCodeSelectionDescription)),
+                    shortcut_setting(app, Command::SelectAll, Some(Key::SelectAllCodeDescription)),
                 ],
             ),
             shortcut_group(
                 t(Key::ShortcutTabs),
                 "settings-shortcuts-tabs",
                 vec![
-                    setting(
-                        t(Key::CloseTab),
-                        t(Key::CloseActiveTabDescription),
-                        shortcut_control(app, Command::CloseTab),
-                    ),
-                    setting(
-                        t(Key::ReopenClosedTab),
-                        t(Key::ReopenClosedTabDescription),
-                        shortcut_control(app, Command::ReopenTab),
+                    shortcut_setting(app, Command::CloseTab, Some(Key::CloseActiveTabDescription)),
+                    shortcut_setting(
+                        app,
+                        Command::ReopenTab,
+                        Some(Key::ReopenClosedTabDescription)
                     ),
                 ],
             ),
@@ -555,148 +519,115 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 t(Key::NavigationAndDocumentation),
                 "settings-shortcuts-navigation",
                 vec![
-                    setting(
-                        t(Key::Bookmarks),
-                        t(Key::BookmarksDescription),
-                        shortcut_control(app, Command::Bookmarks)
+                    shortcut_setting(app, Command::Bookmarks, Some(Key::BookmarksDescription)),
+                    shortcut_setting(app, Command::Structure, Some(Key::StructureDescription)),
+                    shortcut_setting(
+                        app,
+                        Command::ToggleBookmark,
+                        Some(Key::ToggleBookmarkDescription)
                     ),
-                    setting(
-                        t(Key::Structure),
-                        t(Key::StructureDescription),
-                        shortcut_control(app, Command::Structure)
+                    shortcut_setting(app, Command::RecentFiles, Some(Key::RecentFilesDescription)),
+                    shortcut_setting(
+                        app,
+                        Command::RecentLocations,
+                        Some(Key::RecentLocationsDescription)
                     ),
-                    setting(
-                        t(Key::ToggleBookmark),
-                        t(Key::ToggleBookmarkDescription),
-                        shortcut_control(app, Command::ToggleBookmark)
+                    shortcut_setting(
+                        app,
+                        Command::NavigationBar,
+                        Some(Key::NavigationBarDescription)
                     ),
-                    setting(
-                        t(Key::RecentFiles),
-                        t(Key::RecentFilesDescription),
-                        shortcut_control(app, Command::RecentFiles)
+                    shortcut_setting(
+                        app,
+                        Command::NavigateBack,
+                        Some(Key::NavigateBackDescription)
                     ),
-                    setting(
-                        t(Key::RecentLocations),
-                        t(Key::RecentLocationsDescription),
-                        shortcut_control(app, Command::RecentLocations)
+                    shortcut_setting(
+                        app,
+                        Command::NavigateForward,
+                        Some(Key::NavigateForwardDescription)
                     ),
-                    setting(
-                        t(Key::NavigationBar),
-                        t(Key::NavigationBarDescription),
-                        shortcut_control(app, Command::NavigationBar)
+                    shortcut_setting(
+                        app,
+                        Command::QuickDocumentation,
+                        Some(Key::QuickDocumentationDescription)
                     ),
-                    setting(
-                        t(Key::NavigateBack),
-                        t(Key::NavigateBackDescription),
-                        shortcut_control(app, Command::NavigateBack),
+                    shortcut_setting(
+                        app,
+                        Command::GoToTypeDefinition,
+                        Some(Key::GoToTypeDefinitionDescription)
                     ),
-                    setting(
-                        t(Key::NavigateForward),
-                        t(Key::NavigateForwardDescription),
-                        shortcut_control(app, Command::NavigateForward),
+                    shortcut_setting(
+                        app,
+                        Command::GoToImplementation,
+                        Some(Key::GoToImplementationDescription)
                     ),
-                    setting(
-                        t(Key::QuickDocumentation),
-                        t(Key::QuickDocumentationDescription),
-                        shortcut_control(app, Command::QuickDocumentation),
+                    shortcut_setting(app, Command::CodeActions, Some(Key::CodeActionsShortcut)),
+                    shortcut_setting(app, Command::Problems, Some(Key::ProblemsShortcut)),
+                    shortcut_setting(
+                        app,
+                        Command::CallHierarchy,
+                        Some(Key::CallHierarchyDescription)
                     ),
-                    setting(
-                        t(Key::GoToTypeDefinition),
-                        t(Key::GoToTypeDefinitionDescription),
-                        shortcut_control(app, Command::GoToTypeDefinition),
+                    shortcut_setting(
+                        app,
+                        Command::ParameterInfo,
+                        Some(Key::ParameterInfoDescription)
                     ),
-                    setting(
-                        t(Key::GoToImplementation),
-                        t(Key::GoToImplementationDescription),
-                        shortcut_control(app, Command::GoToImplementation),
+                    shortcut_setting(
+                        app,
+                        Command::FileStructure,
+                        Some(Key::FileStructureDescription)
                     ),
-                    setting(
-                        t(Key::CodeActions),
-                        t(Key::CodeActionsShortcut),
-                        shortcut_control(app, Command::CodeActions),
+                    shortcut_setting(
+                        app,
+                        Command::ProjectSymbols,
+                        Some(Key::ProjectSymbolsDescription)
                     ),
-                    setting(
-                        t(Key::Problems),
-                        t(Key::ProblemsShortcut),
-                        shortcut_control(app, Command::Problems),
+                    shortcut_setting(app, Command::Dependencies, Some(Key::DependencyShortcut)),
+                    shortcut_setting(
+                        app,
+                        Command::SymbolPackage,
+                        Some(Key::SymbolPackageDescription)
                     ),
-                    setting(
-                        t(Key::CallHierarchy),
-                        t(Key::CallHierarchyDescription),
-                        shortcut_control(app, Command::CallHierarchy),
-                    ),
-                    setting(
-                        t(Key::ParameterInfo),
-                        t(Key::ParameterInfoDescription),
-                        shortcut_control(app, Command::ParameterInfo),
-                    ),
-                    setting(
-                        t(Key::FileStructure),
-                        t(Key::FileStructureDescription),
-                        shortcut_control(app, Command::FileStructure),
-                    ),
-                    setting(
-                        t(Key::ProjectSymbols),
-                        t(Key::ProjectSymbolsDescription),
-                        shortcut_control(app, Command::ProjectSymbols),
-                    ),
-                    setting(
-                        t(Key::Dependencies),
-                        t(Key::DependencyShortcut),
-                        shortcut_control(app, Command::Dependencies),
-                    ),
-                    setting(
-                        t(Key::SymbolPackage),
-                        t(Key::SymbolPackageDescription),
-                        shortcut_control(app, Command::SymbolPackage),
-                    ),
-                    setting(
-                        t(Key::DebugAtCaret),
-                        t(Key::DebugShortcut),
-                        shortcut_control(app, Command::DebugAtCaret)
-                    ),
-                    setting(
-                        t(Key::RunTest),
-                        t(Key::RunTestDescription),
-                        shortcut_control(app, Command::RunTest),
-                    ),
+                    shortcut_setting(app, Command::DebugAtCaret, Some(Key::DebugShortcut)),
+                    shortcut_setting(app, Command::RunTest, Some(Key::RunTestDescription)),
                 ],
             ),
             shortcut_group(
                 t(Key::Git),
                 "settings-shortcuts-git",
                 vec![
-                    setting(
-                        t(Key::OpenWorkingSource),
-                        t(Key::OpenWorkingSourceDescription),
-                        shortcut_control(app, Command::OpenWorkingSource),
+                    shortcut_setting(
+                        app,
+                        Command::OpenWorkingSource,
+                        Some(Key::OpenWorkingSourceDescription)
                     ),
-                    setting(
-                        t(Key::DiffPreviousChange),
-                        String::new(),
-                        shortcut_control(app, Command::PreviousChange),
-                    ),
-                    setting(
-                        t(Key::DiffNextChange),
-                        String::new(),
-                        shortcut_control(app, Command::NextChange),
-                    ),
+                    shortcut_setting(app, Command::PreviousChange, None),
+                    shortcut_setting(app, Command::NextChange, None),
                 ],
             ),
             shortcut_group(
                 t(Key::Deployment),
                 "settings-shortcuts-deployment",
                 vec![
-                    setting(
-                        t(Key::DeploymentCompare),
-                        String::new(),
-                        shortcut_control(app, Command::DeploymentCompare)
-                    ),
-                    setting(
-                        t(Key::DeploymentUpload),
-                        String::new(),
-                        shortcut_control(app, Command::DeploymentUpload)
-                    ),
+                    shortcut_setting(app, Command::DeploymentCompare, None),
+                    shortcut_setting(app, Command::DeploymentUpload, None),
+                ]
+            ),
+            shortcut_group(
+                t(Key::SearchScopeActions),
+                "settings-shortcuts-actions",
+                vec![
+                    shortcut_setting(app, Command::FindAction, None),
+                    shortcut_setting(app, Command::NextTab, None),
+                    shortcut_setting(app, Command::PreviousTab, None),
+                    shortcut_setting(app, Command::ProjectFiles, None),
+                    shortcut_setting(app, Command::WorkingChanges, None),
+                    shortcut_setting(app, Command::Git, None),
+                    shortcut_setting(app, Command::Terminal, None),
+                    shortcut_setting(app, Command::Docker, None),
+                    shortcut_setting(app, Command::Pipelines, None),
                 ]
             ),
         ]
@@ -995,6 +926,16 @@ fn shortcut_group<'a>(
     .into()
 }
 
+fn shortcut_setting(app: &App, command: Command, description: Option<Key>) -> Element<'_, Message> {
+    setting(
+        app.i18n.text(crate::app::shortcuts::title(command)),
+        description
+            .map(|key| app.i18n.text(key))
+            .unwrap_or_default(),
+        shortcut_control(app, command),
+    )
+}
+
 fn shortcut_control(app: &App, command: Command) -> Element<'_, Message> {
     use crate::app::shortcuts::Event;
     let label = app.workspace.preferences.shortcuts.binding(command).label();
@@ -1027,6 +968,9 @@ pub(crate) fn shortcut_recording_overlay<'a>(
             .size(13)
             .style(theme::MUTED.text()),
     );
+    if let Some(owner) = app.shortcuts.owner {
+        content = content.push(text(app.i18n.text(crate::app::shortcuts::title(owner))).size(14));
+    }
     if let Some(error) = app.shortcuts.error {
         content = content.push(text(app.i18n.text(error)).size(13).style(theme::RED.text()));
     }

@@ -71,10 +71,13 @@ pub(crate) fn file_list<'a, Message: 'a>(
     })
 }
 
-pub(crate) fn panels<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+pub(crate) fn panels<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    shortcuts: &crate::domain::shortcuts::Shortcuts,
+) -> Element<'a, Message> {
     Element::new(Input {
         content,
-        scope: Scope::Panels,
+        scope: Scope::Panels([shortcuts.claims_f6(false), shortcuts.claims_f6(true)]),
     })
 }
 
@@ -95,7 +98,7 @@ pub(crate) fn menu<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a
 #[derive(Clone, Copy, PartialEq)]
 enum Scope {
     Modal,
-    Panels,
+    Panels([bool; 2]),
     Settings,
     Menu,
     Form,
@@ -163,8 +166,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
         }) = event
         {
             let target = match (self.scope, key) {
-                (Scope::Panels | Scope::Settings, Named::F6)
-                    if modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT =>
+                (Scope::Panels(_) | Scope::Settings, Named::F6)
+                    if (modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT)
+                        && !matches!(self.scope, Scope::Panels(claimed) if claimed[usize::from(modifiers.shift())]) =>
                 {
                     let mut panels = Panels::default();
                     self.operate(tree, layout, renderer, &mut panels);

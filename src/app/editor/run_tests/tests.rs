@@ -207,7 +207,10 @@ async fn command_search_runs_individual_typescript_javascript_and_php_tests() {
             app.i18n.text(Key::RunTest),
         )));
         let dialog = app.search_everywhere.dialog.as_ref().unwrap();
-        assert_eq!(dialog.rows.first(), Some(&Row::RunTest));
+        assert_eq!(
+            dialog.rows.first(),
+            Some(&Row::Command(crate::domain::shortcuts::Command::RunTest))
+        );
         let selected = app.update(Message::SearchEverywhere(Search::Selected));
         finish(&mut app, selected).await;
         let session = app.current_test().unwrap();

@@ -466,6 +466,15 @@ impl Default for State {
 }
 
 impl State {
+    pub(super) fn adjacent(&self, forward: bool) -> Option<u64> {
+        let count = self.files.len();
+        if count < 2 {
+            return None;
+        }
+        let step = if forward { 1 } else { count - 1 };
+        Some(self.files[(self.active + step) % count].id)
+    }
+
     fn trim_closed_documents(&mut self, budget: usize) {
         trim_documents(self.closed.iter_mut(), budget, false);
     }

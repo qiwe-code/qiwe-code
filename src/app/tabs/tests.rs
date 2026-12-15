@@ -4110,3 +4110,40 @@ async fn conflict_wand_is_scoped_to_working_files_and_ignores_stale_results() {
         assert_eq!(buffer.document.text, original);
     }
 }
+
+#[test]
+fn control_tab_wraps_in_display_order_and_preserves_modal_focus() {
+    use iced::keyboard::{Key, Modifiers, key};
+    let mut app = app();
+    let cycle = |app: &mut App, shift| {
+        let modifiers = if shift {
+            Modifiers::CTRL | Modifiers::SHIFT
+        } else {
+            Modifiers::CTRL
+        };
+        let msg = crate::app::shortcuts::key_message(
+            &Key::Named(key::Named::Tab),
+            key::Physical::Code(key::Code::Tab),
+            modifiers,
+            &app.workspace.preferences.shortcuts,
+        )
+        .unwrap();
+        let _ = app.update(msg);
+    };
+    let first = open(&mut app, "one.rs");
+    cycle(&mut app, true);
+    assert_eq!(app.preview().id, first);
+    let second = open(&mut app, "two.rs");
+    let third = open(&mut app, "three.rs");
+    cycle(&mut app, false);
+    assert_eq!(app.preview().id, first);
+    cycle(&mut app, true);
+    assert_eq!(app.preview().id, third);
+    cycle(&mut app, true);
+    assert_eq!(app.preview().id, second);
+    let _ = app.update(Message::SearchEverywhere(
+        crate::app::search_everywhere::Event::Open(crate::app::search_everywhere::Scope::All),
+    ));
+    cycle(&mut app, false);
+    assert_eq!(app.preview().id, second);
+}

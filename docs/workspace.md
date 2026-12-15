@@ -933,6 +933,8 @@ appears while the module is enabled and opens the connections and servers window
 the settings window on its **About** section. Modal dialogs disable workspace actions in these
 menus, and any other interaction closes an open menu. Linux retains its existing sidebar controls.
 
+See the [keyboard coverage matrix](keyboard.md) for supported actions and verification limits.
+
 Press F6 to move between visible navigation lists. Shift+F6 moves in reverse order. These lists
 include spaces, projects, files, branches, commits, and files in a commit. Up and Down move focus
 without opening the item. Enter activates the focused item. Right expands a group or moves to its
@@ -957,25 +959,42 @@ development.
 
 In **Keyboard shortcuts**, click a shortcut button to open the recording dialog. The dialog dims the
 settings window and shows instructions and errors. Escape or **Cancel** keeps the previous shortcut.
-Use a function key or combine Ctrl, Command, Super, or Alt with a letter, digit, or function key.
-Shift can supplement these modifiers. QIWE Code rejects combinations assigned to another listed
-action or reserved application commands. A rejected combination keeps recording open and preserves
-the previous shortcut. Valid changes apply immediately and persist with workspace preferences.
-Shortcuts follow physical key positions across keyboard layouts. Text fields and the terminal retain
-their own keyboard controls. The settings-opening shortcut remains fixed. macOS also reserves its
-hide and quit shortcuts. The table lists the defaults.
+Press Backspace during recording to restore the default. If another action owns the combination, the
+dialog identifies that action. Reassign it before restoring the default. Use a function key or
+combine Ctrl, Command, Super, or Alt with a letter, digit, or function key. Shift can supplement
+these modifiers. QIWE Code rejects combinations assigned to another listed action or reserved
+application commands. A rejected combination keeps recording open and preserves the previous
+shortcut. Valid changes apply immediately and persist with workspace preferences. Shortcuts follow
+physical key positions across keyboard layouts. Text fields and the terminal retain their own
+keyboard controls. The settings-opening shortcut remains fixed. macOS also reserves its hide and
+quit shortcuts. The table lists the defaults.
 
-| Group | macOS               | Windows and Linux | Action                          |
-| ----- | ------------------- | ----------------- | ------------------------------- |
-| Code  | Command + L         | Ctrl + G          | Go to a source line             |
-| Code  | Command + F         | Ctrl + F          | Find text in the current file   |
-| Code  | Command + Shift + F | Ctrl + Shift + F  | Find text in project files      |
-| Code  | Shift + Command + O | Ctrl + Shift + N  | Open search with files only     |
-| Code  | F4                  | F4                | Open the working file from Git  |
-| Code  | Command + C         | Ctrl + C          | Copy selected source text       |
-| Code  | Command + A         | Ctrl + A          | Select all source text          |
-| Tabs  | Command + W         | Ctrl + W          | Close the active file tab       |
-| Tabs  | Command + Shift + T | Ctrl + Shift + T  | Reopen the last closed file tab |
+| Group   | macOS               | Windows and Linux  | Action                          |
+| ------- | ------------------- | ------------------ | ------------------------------- |
+| Actions | Command + Shift + P | Ctrl + Shift + P   | Find an action                  |
+| Actions | Command + 1         | Ctrl + 1           | Toggle project files            |
+| Actions | Command + 3         | Ctrl + 3           | Toggle Git                      |
+| Actions | Command + 4         | Ctrl + 4           | Toggle Terminal                 |
+| Actions | Command + 5         | Ctrl + 5           | Toggle Docker                   |
+| Actions | Command + 6         | Ctrl + 6           | Toggle Pipelines                |
+| Actions | Command + 9         | Ctrl + 9           | Toggle uncommitted files        |
+| Code    | Command + L         | Ctrl + G           | Go to a source line             |
+| Code    | Command + F         | Ctrl + F           | Find text in the current file   |
+| Code    | Command + Shift + F | Ctrl + Shift + F   | Find text in project files      |
+| Code    | Shift + Command + O | Ctrl + Shift + N   | Open search with files only     |
+| Code    | F4                  | F4                 | Open the working file from Git  |
+| Code    | Command + C         | Ctrl + C           | Copy selected source text       |
+| Code    | Command + A         | Ctrl + A           | Select all source text          |
+| Tabs    | Ctrl + Tab          | Ctrl + Tab         | Select the next tab             |
+| Tabs    | Ctrl + Shift + Tab  | Ctrl + Shift + Tab | Select the previous tab         |
+| Tabs    | Command + W         | Ctrl + W           | Close the active file tab       |
+| Tabs    | Command + Shift + T | Ctrl + Shift + T   | Reopen the last closed file tab |
+
+Find action opens the Actions tab in the current project. Type part of a translated action name. Tab
+and Shift+Tab switch search tabs and keep the query. Use Up and Down to select a result. Press Enter
+to run it or Escape to cancel. The result shows the active shortcut. A saved assignment takes
+priority over a new default. If you assign F6 or Shift+F6, that assignment takes priority over
+workspace list navigation.
 
 Pressing Shift twice within 300 milliseconds also opens search everywhere. This double-press opening
 stays fixed and does not appear in settings.

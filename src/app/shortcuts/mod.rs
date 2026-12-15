@@ -16,18 +16,93 @@ const DOUBLE_PRESS_WINDOW: Duration = Duration::from_millis(300);
 pub(crate) struct State {
     pub recording: Option<Command>,
     pub error: Option<Key>,
+    pub owner: Option<Command>,
     last_shift: Option<Instant>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Record(Command),
+    Panel(crate::modules::ModuleId),
     Cancel,
     Key(window::Id, keyboard::Event, Status),
 }
 
+pub(crate) fn title(command: Command) -> Key {
+    match command {
+        Command::GoToLine => Key::GoToLine,
+        Command::GoToDefinition => Key::GoToDefinition,
+        Command::FormatCode => Key::FormatCode,
+        Command::DuplicateLine => Key::DuplicateLine,
+        Command::GoToFile => Key::GoToFile,
+        Command::Search => Key::FindFile,
+        Command::FindInFiles => Key::FindFiles,
+        Command::SaveFile => Key::EditorSave,
+        Command::Copy => Key::CopyCodeSelection,
+        Command::SelectAll => Key::SelectAllCode,
+        Command::NextTab => Key::NextTab,
+        Command::PreviousTab => Key::PreviousTab,
+        Command::CloseTab => Key::CloseTab,
+        Command::ReopenTab => Key::ReopenClosedTab,
+        Command::Bookmarks => Key::Bookmarks,
+        Command::Structure => Key::Structure,
+        Command::ToggleBookmark => Key::ToggleBookmark,
+        Command::RecentFiles => Key::RecentFiles,
+        Command::RecentLocations => Key::RecentLocations,
+        Command::NavigationBar => Key::NavigationBar,
+        Command::NavigateBack => Key::NavigateBack,
+        Command::NavigateForward => Key::NavigateForward,
+        Command::QuickDocumentation => Key::QuickDocumentation,
+        Command::GoToTypeDefinition => Key::GoToTypeDefinition,
+        Command::GoToImplementation => Key::GoToImplementation,
+        Command::CodeActions => Key::CodeActions,
+        Command::Problems => Key::Problems,
+        Command::CallHierarchy => Key::CallHierarchy,
+        Command::ParameterInfo => Key::ParameterInfo,
+        Command::FileStructure => Key::FileStructure,
+        Command::ProjectSymbols => Key::ProjectSymbols,
+        Command::Dependencies => Key::Dependencies,
+        Command::SymbolPackage => Key::SymbolPackage,
+        Command::DebugAtCaret => Key::DebugAtCaret,
+        Command::RunTest => Key::RunTest,
+        Command::OpenWorkingSource => Key::OpenWorkingSource,
+        Command::PreviousChange => Key::DiffPreviousChange,
+        Command::NextChange => Key::DiffNextChange,
+        Command::DeploymentCompare => Key::DeploymentCompare,
+        Command::DeploymentUpload => Key::DeploymentUpload,
+        Command::FindAction => Key::FindAction,
+        Command::ProjectFiles => Key::ProjectFiles,
+        Command::WorkingChanges => Key::WorkingChanges,
+        Command::Git => Key::Git,
+        Command::Terminal => Key::Terminal,
+        Command::Docker => Key::Docker,
+        Command::Pipelines => Key::Pipelines,
+    }
+}
+
 pub(crate) fn command_message(command: Command) -> Option<Message> {
     match command {
+        Command::FindAction => Some(Message::SearchEverywhere(search_everywhere::Event::Open(
+            search_everywhere::Scope::Actions,
+        ))),
+        Command::ProjectFiles => Some(Message::ToggleFilePanel(
+            crate::domain::workspace::FilePanel::Project,
+        )),
+        Command::WorkingChanges => Some(Message::ToggleFilePanel(
+            crate::domain::workspace::FilePanel::Changes,
+        )),
+        Command::Git => Some(Message::Shortcut(Event::Panel(
+            crate::modules::ModuleId::Git,
+        ))),
+        Command::Terminal => Some(Message::Shortcut(Event::Panel(
+            crate::modules::ModuleId::Terminal,
+        ))),
+        Command::Docker => Some(Message::Shortcut(Event::Panel(
+            crate::modules::ModuleId::Docker,
+        ))),
+        Command::Pipelines => Some(Message::Shortcut(Event::Panel(
+            crate::modules::ModuleId::Pipelines,
+        ))),
         Command::DebugAtCaret => Some(super::editor::debugger::message(
             super::editor::debugger::Event::Start,
         )),
@@ -102,6 +177,9 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
         Command::PreviousChange | Command::NextChange => Some(Message::Comparison(
             super::tabs::comparison::Event::Step(command == Command::NextChange),
         )),
+        Command::NextTab | Command::PreviousTab => {
+            Some(Message::CycleTab(command == Command::NextTab))
+        }
         Command::CloseTab => Some(Message::CloseActiveTab),
         Command::ReopenTab => Some(Message::ReopenClosedTab),
         Command::Copy | Command::SelectAll => None,
@@ -199,9 +277,15 @@ impl App {
 
     pub(super) fn update_shortcuts(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Panel(id) => {
+                if self.panel_available(id) {
+                    return self.update(Message::TogglePanel(super::Panel::Module(id)));
+                }
+            }
             Event::Record(command) => {
                 self.shortcuts.recording = Some(command);
                 self.shortcuts.error = None;
+                self.shortcuts.owner = None;
             }
             Event::Cancel => self.shortcuts = State::default(),
             Event::Key(
@@ -235,14 +319,20 @@ impl App {
                     if shortcuts::modifier(&key) {
                         return Task::none();
                     }
-                    let result = shortcuts::binding(&key, physical_key, modifiers)
+                    let binding = if modifiers.is_empty()
+                        && key == keyboard::Key::Named(keyboard::key::Named::Backspace)
+                    {
+                        Some(command.default_binding())
+                    } else {
+                        shortcuts::binding(&key, physical_key, modifiers)
+                    };
+                    let bindings = &mut self.workspace.preferences.shortcuts;
+                    self.shortcuts.owner = binding
+                        .as_ref()
+                        .and_then(|value| bindings.owner(command, value));
+                    let result = binding
                         .ok_or(Rejection::Invalid)
-                        .and_then(|binding| {
-                            self.workspace
-                                .preferences
-                                .shortcuts
-                                .assign(command, binding)
-                        });
+                        .and_then(|binding| bindings.assign(command, binding));
                     match result {
                         Ok(()) => {
                             self.shortcuts = State::default();

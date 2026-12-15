@@ -65,7 +65,10 @@ fn popup_keys_map_to_search_events() {
     );
     assert_eq!(key_event(&press(Named::ArrowUp)), Some(Event::Moved(false)));
     assert_eq!(key_event(&press(Named::Enter)), Some(Event::Selected));
-    assert_eq!(key_event(&press(Named::Tab)), Some(Event::CycleScope));
+    assert_eq!(
+        key_event(&press(Named::Tab)),
+        Some(Event::CycleScope(false))
+    );
     assert_eq!(key_event(&press(Named::Escape)), Some(Event::Cancel));
     // Typing keys stay with the input.
     assert_eq!(key_event(&press(Named::Backspace)), None);
@@ -129,4 +132,41 @@ fn only_a_press_outside_the_search_panel_dismisses_it() {
         messages.as_slice(),
         [Message::SearchEverywhere(Event::Cancel)]
     ));
+}
+
+#[test]
+fn localized_action_search_shows_the_effective_shortcut_and_accepts_enter() {
+    use crate::domain::shortcuts::Command;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        let mut binding = Command::ProjectFiles.default_binding();
+        binding.key = "F6".into();
+        binding.control = false;
+        binding.super_key = false;
+        app.workspace
+            .preferences
+            .shortcuts
+            .assign(Command::ProjectFiles, binding.clone())
+            .unwrap();
+        let dialog = app.search_everywhere.dialog.as_mut().unwrap();
+        dialog.scope = Scope::Actions;
+        dialog.rows = vec![Row::Command(Command::ProjectFiles)];
+        let view = overlay(
+            &app,
+            container(button("Background")).center(Length::Fill).into(),
+        );
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (900., 700.), view);
+        let label = ui.find(app.i18n.text(Key::ProjectFiles)).unwrap().bounds();
+        let shortcut = ui.find(binding.compact_label()).unwrap().bounds();
+        assert!(label.x < shortcut.x && shortcut.x + shortcut.width < 900.);
+        ui.click(iced::widget::Id::new(INPUT_ID)).unwrap();
+        ui.tap_key(keyboard::key::Named::Enter);
+        assert_eq!(
+            ui.into_messages()
+                .filter(|m| matches!(m, Message::SearchEverywhere(Event::Selected)))
+                .count(),
+            1
+        );
+    }
 }

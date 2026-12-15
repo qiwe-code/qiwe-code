@@ -48,6 +48,7 @@ fn recording_rejects_conflicts_then_applies_new_binding_without_executing_it() {
     let _ = app.update_shortcuts(Event::Record(Command::CloseTab));
     let _ = app.update_shortcuts(press(id, "c", key::Code::KeyC, Modifiers::COMMAND));
     assert_eq!(app.shortcuts.error, Some(Key::ShortcutConflict));
+    assert_eq!(app.shortcuts.owner, Some(Command::Copy));
     assert_eq!(app.shortcuts.recording, Some(Command::CloseTab));
     assert_eq!(
         app.workspace
@@ -434,4 +435,77 @@ fn recent_and_navigation_keys_dispatch_on_physical_keys() {
             matches!(message,Some(Message::SearchEverywhere(search_everywhere::Event::Open(value))) if scope==value)
         );
     }
+}
+
+#[test]
+fn find_action_uses_physical_p_and_respects_an_existing_binding() {
+    let mut shortcuts = crate::domain::shortcuts::Shortcuts::default();
+    let press = |bindings: &crate::domain::shortcuts::Shortcuts| {
+        key_message(
+            &KeyboardKey::Character("З".into()),
+            key::Physical::Code(key::Code::KeyP),
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            bindings,
+        )
+    };
+    assert!(matches!(
+        press(&shortcuts),
+        Some(Message::SearchEverywhere(search_everywhere::Event::Open(
+            search_everywhere::Scope::Actions
+        )))
+    ));
+    shortcuts = serde_json::from_value(
+        serde_json::json!({"GoToFile":Command::FindAction.default_binding()}),
+    )
+    .unwrap();
+    shortcuts.normalize();
+    assert!(shortcuts.conflict(Command::FindAction));
+    assert!(matches!(
+        press(&shortcuts),
+        Some(Message::SearchEverywhere(search_everywhere::Event::Open(
+            search_everywhere::Scope::Files
+        )))
+    ));
+}
+
+#[test]
+fn unavailable_panel_shortcut_preserves_pending_panel_preferences() {
+    let mut app = workspace_app();
+    let before = (
+        app.workspace.preferences.show_pipelines,
+        app.workspace.preferences.show_git,
+    );
+    let _ = app.update(command_message(Command::Pipelines).unwrap());
+    assert_eq!(
+        before,
+        (
+            app.workspace.preferences.show_pipelines,
+            app.workspace.preferences.show_git
+        )
+    );
+}
+
+#[test]
+fn backspace_restores_the_default_during_recording() {
+    let mut app = workspace_app();
+    let id = window::Id::unique();
+    app.windows.settings = Some(id);
+    app.settings_tab = SettingsTab::Shortcuts;
+    let _ = app.update_shortcuts(Event::Record(Command::Git));
+    let _ = app.update_shortcuts(press(id, "k", key::Code::KeyK, Modifiers::COMMAND));
+    assert_ne!(
+        app.workspace.preferences.shortcuts.binding(Command::Git),
+        Command::Git.default_binding()
+    );
+    let _ = app.update_shortcuts(Event::Record(Command::Git));
+    let mut backspace = press(id, "", key::Code::Backspace, Modifiers::NONE);
+    if let Event::Key(_, keyboard::Event::KeyPressed { key, .. }, _) = &mut backspace {
+        *key = KeyboardKey::Named(key::Named::Backspace);
+    }
+    let _ = app.update_shortcuts(backspace);
+    assert!(app.shortcuts.recording.is_none());
+    assert_eq!(
+        app.workspace.preferences.shortcuts.binding(Command::Git),
+        Command::Git.default_binding()
+    );
 }

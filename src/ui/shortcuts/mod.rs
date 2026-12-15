@@ -17,7 +17,8 @@ pub(crate) fn binding(key: &Key, physical: key::Physical, modifiers: Modifiers) 
                 value.to_ascii_uppercase()
             }
             Key::Named(
-                named @ (key::Named::ArrowUp
+                named @ (key::Named::Tab
+                | key::Named::ArrowUp
                 | key::Named::F1
                 | key::Named::F2
                 | key::Named::F3

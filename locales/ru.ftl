@@ -329,6 +329,10 @@ search-everywhere-description = Ищите файлы проекта и пере
 search-placeholder = Поиск файлов и проектов
 search-start = Начните вводить запрос.
 search-no-results = Подходящих файлов и проектов нет.
+next-tab = Следующая вкладка
+previous-tab = Предыдущая вкладка
+find-action = Найти действие
+search-scope-actions = Действия
 search-scope-all = Все
 search-scope-files = Файлы
 search-scope-projects = Проекты
@@ -736,7 +740,7 @@ clone-destination-exists = Эта директория уже существуе
 clone-failed = Не удалось клонировать репозиторий. Проверьте доступ через Git и выберите новую директорию перед повтором.
 
 shortcut-recording = Нажмите сочетание…
-shortcut-instructions = Нажмите функциональную клавишу или сочетание клавиш. Нажмите Escape для отмены.
+shortcut-instructions = Нажмите функциональную клавишу или сочетание клавиш. Нажмите Escape для отмены. Нажмите Backspace, чтобы вернуть исходное сочетание.
 shortcut-invalid = Нажмите F1–F12 или сочетайте Ctrl, Command, Super или Alt с буквой, цифрой или функциональной клавишей.
 shortcut-conflict = Это сочетание уже используется. Выберите другое сочетание.
 

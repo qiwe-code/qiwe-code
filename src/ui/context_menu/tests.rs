@@ -256,10 +256,10 @@ fn shift_f10_opens_the_focused_rows_menu_without_a_pointer() {
         None,
         None,
     );
-    let mut ui = iced_test::simulator(crate::ui::focus::panels(crate::ui::focus::file_list(
-        trigger(item, |_| Message::Close),
-        false,
-    )));
+    let mut ui = iced_test::simulator(crate::ui::focus::panels(
+        crate::ui::focus::file_list(trigger(item, |_| Message::Close), false),
+        &Default::default(),
+    ));
     ui.tap_key(Named::F6);
     ui.simulate([Event::Keyboard(keyboard::Event::KeyPressed {
         key: keyboard::Key::Named(Named::F10),

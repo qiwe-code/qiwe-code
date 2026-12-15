@@ -1,0 +1,78 @@
+//! Rank localized commands without scanning the project tree.
+use super::{App, Command, Row, Scope, search};
+use crate::{domain::debugger::ProjectAction, i18n::Key, modules::ModuleId};
+
+impl App {
+    fn action_available(&self, command: Command) -> bool {
+        use Command::*;
+        match command {
+            FindAction | Copy | SelectAll | DeploymentUpload | DeploymentCompare => false,
+            ProjectFiles | GoToFile | RecentFiles | RecentLocations | NavigationBar | Bookmarks
+            | Structure | Dependencies | FindInFiles | ProjectSymbols => true,
+            WorkingChanges | Git => self.panel_available(ModuleId::Git),
+            Terminal => self.panel_available(ModuleId::Terminal),
+            Docker => self.panel_available(ModuleId::Docker),
+            Pipelines => self.panel_available(ModuleId::Pipelines),
+            DebugAtCaret => self.can_debug(),
+            RunTest => self.can_run_test_at_caret(),
+            CodeActions => self.can_request_code_actions(),
+            Problems => self.can_view_file_problems(),
+            CallHierarchy => self.can_explore_calls(),
+            CloseTab => self.preview().is_open(),
+            NextTab | PreviousTab => self.tabs.files.len() > 1,
+            ReopenTab => self.recently_closed().next().is_some(),
+            Search | GoToLine | ToggleBookmark => {
+                self.preview().document.is_some() || self.editor_buffer().is_some()
+            }
+            PreviousChange | NextChange | OpenWorkingSource => self
+                .preview()
+                .document
+                .as_ref()
+                .is_some_and(|d| d.comparison.is_some()),
+            NavigateBack | NavigateForward => self.has_history(command == NavigateForward),
+            DuplicateLine | SaveFile | FormatCode | QuickDocumentation | GoToDefinition
+            | GoToTypeDefinition | GoToImplementation | ParameterInfo | FileStructure
+            | SymbolPackage => self.editor_buffer().is_some(),
+        }
+    }
+
+    pub(super) fn action_rows(&self, scope: Scope, query: &str) -> Vec<Row> {
+        let query = query.trim().to_lowercase();
+        let mut rows = Vec::new();
+        let mut add = |key, row| {
+            let label = self.i18n.text(key).to_lowercase();
+            let score = if query.is_empty() {
+                0
+            } else if let Some(score) = search::score(&query, &label) {
+                score
+            } else {
+                return;
+            };
+            rows.push((std::cmp::Reverse(score), label, row));
+        };
+        for command in Command::ALL {
+            if (scope == Scope::Actions
+                || matches!(
+                    command,
+                    Command::DebugAtCaret
+                        | Command::RunTest
+                        | Command::CodeActions
+                        | Command::Problems
+                        | Command::CallHierarchy
+                ))
+                && self.action_available(command)
+            {
+                add(crate::app::shortcuts::title(command), Row::Command(command));
+            }
+        }
+        if self.can_expand_macro() {
+            add(Key::ExpandMacro, Row::ExpandMacro);
+        }
+        if self.can_debug() {
+            add(Key::RunProject, Row::ProjectCommand(ProjectAction::Run));
+            add(Key::BuildProject, Row::ProjectCommand(ProjectAction::Build));
+        }
+        rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        rows.into_iter().map(|(_, _, row)| row).collect()
+    }
+}

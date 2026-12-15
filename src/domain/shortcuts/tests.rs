@@ -151,3 +151,23 @@ fn window_zoom_shortcuts_cannot_be_assigned_to_editor_commands() {
         assert!(shortcuts.assign(Command::Copy, binding).is_err());
     }
 }
+
+#[test]
+fn restoring_defaults_never_displaces_a_user_assignment() {
+    let mut shortcuts = Shortcuts::default();
+    let default = Command::Terminal.default_binding();
+    let mut custom = default.clone();
+    custom.key = "F8".into();
+    shortcuts.assign(Command::Terminal, custom.clone()).unwrap();
+    shortcuts.assign(Command::Git, default.clone()).unwrap();
+    assert_eq!(
+        shortcuts.assign(Command::Terminal, default.clone()),
+        Err(Rejection::Conflict)
+    );
+    assert_eq!(shortcuts.binding(Command::Terminal), custom);
+    shortcuts
+        .assign(Command::Git, Command::Git.default_binding())
+        .unwrap();
+    shortcuts.assign(Command::Terminal, default).unwrap();
+    assert!(shortcuts.0.is_empty());
+}

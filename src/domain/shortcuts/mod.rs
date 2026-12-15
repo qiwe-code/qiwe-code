@@ -39,14 +39,23 @@ pub(crate) enum Command {
     SaveFile,
     Copy,
     SelectAll,
+    PreviousTab,
+    NextTab,
     CloseTab,
     ReopenTab,
     DeploymentCompare,
     DeploymentUpload,
+    FindAction,
+    ProjectFiles,
+    WorkingChanges,
+    Git,
+    Terminal,
+    Docker,
+    Pipelines,
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 38] = [
+    pub(crate) const ALL: [Self; 47] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -81,15 +90,32 @@ impl Command {
         Self::SaveFile,
         Self::Copy,
         Self::SelectAll,
+        Self::PreviousTab,
+        Self::NextTab,
         Self::CloseTab,
         Self::ReopenTab,
         Self::DeploymentCompare,
         Self::DeploymentUpload,
+        Self::FindAction,
+        Self::ProjectFiles,
+        Self::WorkingChanges,
+        Self::Git,
+        Self::Terminal,
+        Self::Docker,
+        Self::Pipelines,
     ];
 
     pub(crate) fn default_binding(self) -> Binding {
         Binding {
             key: match self {
+                Self::FindAction => "P",
+                Self::ProjectFiles => "1",
+                Self::WorkingChanges => "9",
+                Self::Git => "3",
+                Self::Terminal => "4",
+                Self::Docker => "5",
+                Self::Pipelines => "6",
+
                 Self::DuplicateLine => "D",
                 Self::FormatCode => "L",
                 Self::QuickDocumentation => "Q",
@@ -120,23 +146,28 @@ impl Command {
                 Self::Copy | Self::DeploymentCompare => "C",
                 Self::SelectAll | Self::DeploymentUpload => "A",
                 Self::SaveFile => "S",
+                Self::NextTab | Self::PreviousTab => "Tab",
                 Self::CloseTab => "W",
                 Self::ReopenTab => "T",
             }
             .to_owned(),
-            control: matches!(self, Self::QuickDocumentation | Self::CallHierarchy)
-                || (!cfg!(target_os = "macos")
-                    && !matches!(
-                        self,
-                        Self::CodeActions
-                            | Self::ToggleBookmark
-                            | Self::OpenWorkingSource
-                            | Self::PreviousChange
-                            | Self::NextChange
-                    )),
+            control: matches!(
+                self,
+                Self::NextTab | Self::PreviousTab | Self::QuickDocumentation | Self::CallHierarchy
+            ) || (!cfg!(target_os = "macos")
+                && !matches!(
+                    self,
+                    Self::CodeActions
+                        | Self::ToggleBookmark
+                        | Self::OpenWorkingSource
+                        | Self::PreviousChange
+                        | Self::NextChange
+                )),
             super_key: !matches!(
                 self,
-                Self::QuickDocumentation
+                Self::NextTab
+                    | Self::PreviousTab
+                    | Self::QuickDocumentation
                     | Self::CallHierarchy
                     | Self::CodeActions
                     | Self::OpenWorkingSource
@@ -156,7 +187,9 @@ impl Command {
             ),
             shift: matches!(
                 self,
-                Self::GoToTypeDefinition
+                Self::PreviousTab
+                    | Self::FindAction
+                    | Self::GoToTypeDefinition
                     | Self::RunTest
                     | Self::Problems
                     | Self::Dependencies
@@ -183,6 +216,9 @@ pub(crate) struct Binding {
 
 impl Binding {
     pub(crate) fn valid(&self) -> bool {
+        if self.key == "Tab" {
+            return self.control && !self.super_key && !self.alt;
+        }
         let key = self.key.as_bytes();
         let supported = matches!(
             self.key.as_str(),
@@ -294,7 +330,16 @@ impl Shortcuts {
     pub(crate) fn conflict(&self, command: Command) -> bool {
         matches!(
             command,
-            Command::FindInFiles
+            Command::NextTab
+                | Command::PreviousTab
+                | Command::FindAction
+                | Command::ProjectFiles
+                | Command::WorkingChanges
+                | Command::Git
+                | Command::Terminal
+                | Command::Docker
+                | Command::Pipelines
+                | Command::FindInFiles
                 | Command::RecentFiles
                 | Command::RecentLocations
                 | Command::NavigationBar
@@ -330,6 +375,18 @@ impl Shortcuts {
             .unwrap_or_else(|| command.default_binding())
     }
 
+    pub(crate) fn claims_f6(&self, shift: bool) -> bool {
+        self.0.values().any(|key| {
+            key.key == "F6" && key.shift == shift && !key.alt && !key.control && !key.super_key
+        })
+    }
+
+    pub(crate) fn owner(&self, command: Command, binding: &Binding) -> Option<Command> {
+        Command::ALL.into_iter().find(|other| {
+            *other != command && self.binding(*other) == *binding && !self.conflict(*other)
+        })
+    }
+
     pub(crate) fn assign(&mut self, command: Command, binding: Binding) -> Result<(), Rejection> {
         if binding.reserved() {
             return Err(Rejection::Conflict);
@@ -337,13 +394,14 @@ impl Shortcuts {
         if !binding.valid() {
             return Err(Rejection::Invalid);
         }
-        if Command::ALL
-            .into_iter()
-            .any(|other| other != command && self.binding(other) == binding)
-        {
+        if self.owner(command, &binding).is_some() {
             return Err(Rejection::Conflict);
         }
-        self.0.insert(command, binding);
+        if binding == command.default_binding() {
+            self.0.remove(&command);
+        } else {
+            self.0.insert(command, binding);
+        }
         Ok(())
     }
 

@@ -24,6 +24,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         Scope::Recent => Key::RecentFiles,
         Scope::Locations(_) => Key::RecentLocations,
         Scope::Files => Key::FilesPlaceholder,
+        Scope::Actions => Key::FindAction,
         Scope::Navigation(_) => Key::NavigationBarDescription,
         _ => Key::SearchPlaceholder,
     };
@@ -123,29 +124,31 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                         ));
                     }
                 }
-                Row::CodeActions
-                | Row::Problems
-                | Row::CallHierarchy
-                | Row::ProjectCommand(_)
-                | Row::DebugAtCaret
-                | Row::RunTest
-                | Row::ExpandMacro => {
+                Row::Command(_) | Row::ProjectCommand(_) | Row::ExpandMacro => {
+                    let (key, hint) = match entry {
+                        Row::Command(command) => {
+                            let shortcuts = &app.workspace.preferences.shortcuts;
+                            let hint = if shortcuts.conflict(*command) {
+                                String::new()
+                            } else {
+                                shortcuts.binding(*command).compact_label()
+                            };
+                            (crate::app::shortcuts::title(*command), hint)
+                        }
+                        Row::ProjectCommand(crate::domain::debugger::ProjectAction::Run) => {
+                            (Key::RunProject, String::new())
+                        }
+                        Row::ProjectCommand(crate::domain::debugger::ProjectAction::Build) => {
+                            (Key::BuildProject, String::new())
+                        }
+                        _ => (Key::ExpandMacro, String::new()),
+                    };
                     results = results.push(row_button(
-                        text(app.i18n.text(match entry {
-                            Row::CodeActions => Key::CodeActions,
-                            Row::Problems => Key::Problems,
-                            Row::CallHierarchy => Key::CallHierarchy,
-                            Row::ExpandMacro => Key::ExpandMacro,
-                            Row::ProjectCommand(crate::domain::debugger::ProjectAction::Run) => {
-                                Key::RunProject
-                            }
-                            Row::ProjectCommand(crate::domain::debugger::ProjectAction::Build) => {
-                                Key::BuildProject
-                            }
-                            Row::DebugAtCaret => Key::DebugAtCaret,
-                            _ => Key::RunTest,
-                        }))
-                        .size(14),
+                        row![
+                            text(app.i18n.text(key)).size(14).width(Length::Fill),
+                            text(hint).size(12).style(theme::MUTED.text())
+                        ]
+                        .align_y(Alignment::Center),
                         index,
                         dialog.selection,
                     ));
@@ -228,13 +231,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             }
         }
         _ => {
-            for scope in [
-                Scope::All,
-                Scope::Files,
-                Scope::Projects,
-                Scope::FileSymbols,
-                Scope::ProjectSymbols,
-            ] {
+            for scope in Scope::SEARCH_TABS {
                 tabs = tabs.push(scope_chip(app, scope, dialog.scope));
             }
         }
@@ -259,7 +256,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
 
     let content = column![
         crate::ui::tooltip::view(
-            tabs,
+            tabs.wrap(),
             text(app.i18n.text(description)),
             crate::ui::tooltip::Position::Bottom
         ),
@@ -311,6 +308,11 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                     _ => {}
                 }
             }
+            if pressed(Command::FindAction) {
+                return Some(Message::SearchEverywhere(Event::ChangeScope(
+                    Scope::Actions,
+                )));
+            }
             if pressed(Command::NavigationBar) {
                 return Some(Message::SearchEverywhere(Event::ChangeScope(
                     Scope::Navigation(None),
@@ -346,11 +348,12 @@ fn key_event(event: &iced::keyboard::Event) -> Option<Event> {
         } => Some(Event::Moved(false)),
         KeyEvent::KeyPressed {
             key: Key::Named(named),
+            modifiers,
             repeat: false,
             ..
         } if matches!(named, Named::Enter | Named::Tab | Named::Escape) => match named {
             Named::Enter => Some(Event::Selected),
-            Named::Tab => Some(Event::CycleScope),
+            Named::Tab => Some(Event::CycleScope(modifiers.shift())),
             _ => Some(Event::Cancel),
         },
         _ => None,
@@ -475,6 +478,7 @@ fn scope_chip<'a>(app: &'a App, scope: Scope, active: Scope) -> Element<'a, Mess
         Scope::Locations(_) => Key::RecentLocations,
         Scope::Navigation(_) => Key::NavigationBar,
         Scope::All => Key::SearchScopeAll,
+        Scope::Actions => Key::SearchScopeActions,
         Scope::Files => Key::SearchScopeFiles,
         Scope::Projects => Key::SearchScopeProjects,
         Scope::FileSymbols => Key::FileStructure,

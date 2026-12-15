@@ -328,6 +328,10 @@ search-everywhere-description = Search project files and switch projects in one 
 search-placeholder = Search files and projects
 search-start = Start typing to search.
 search-no-results = No matching files or projects.
+next-tab = Next tab
+previous-tab = Previous tab
+find-action = Find action
+search-scope-actions = Actions
 search-scope-all = All
 search-scope-files = Files
 search-scope-projects = Projects
@@ -734,7 +738,7 @@ clone-destination-exists = This folder already exists. Choose a new repository f
 clone-failed = Could not clone the repository. Check Git access and choose a new folder before retrying.
 
 shortcut-recording = Press a shortcut…
-shortcut-instructions = Press a function key or a key combination. Press Escape to cancel.
+shortcut-instructions = Press a function key or a key combination. Press Escape to cancel. Press Backspace to restore the default shortcut.
 shortcut-invalid = Press F1–F12, or combine Ctrl, Command, Super, or Alt with a letter, digit, or function key.
 shortcut-conflict = This shortcut is already in use. Choose another shortcut.
 

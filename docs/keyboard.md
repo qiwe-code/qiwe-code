@@ -1,0 +1,54 @@
+# Keyboard coverage
+
+Use the [workspace guide](workspace.md) for default shortcuts. This matrix tracks implementation and
+verification separately. A shortcut that opens a panel covers entry only. Each panel also needs a
+way to select content, activate controls and return to the previous task.
+
+## Workspace and tools
+
+| Surface                       | Current keyboard path                                           | Remaining checks and gaps                                              |
+| ----------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Spaces and projects           | F6, arrows, Enter, Shift+F10, navigation bar                    | Header selectors, pinning, moving and restoring projects               |
+| Project files                 | F6, arrows, Enter, Shift+F10, project files shortcut            | File operations, nested dialogs, focus after rename                    |
+| Uncommitted files             | Panel shortcut, arrows, Space for files and folders             | Commit options, grouping, history and rollback focus                   |
+| Branches and history          | Git shortcut, F6, arrows, Enter, row menus                      | Filters, multiple repositories, pagination and branch dialogs          |
+| Commit files                  | Arrows, Enter and change navigation                             | Focus after switching comparisons                                      |
+| Comparison                    | Previous and next change, open working source                   | View options, stage, restore and conflict resolution                   |
+| File tabs                     | Ctrl+Tab, Ctrl+Shift+Tab, close and reopen shortcuts            | Tab list, reorder and overflow                                         |
+| Search everywhere             | Double Shift, Tab, Shift+Tab, arrows, Enter and Escape          | Return focus                                                           |
+| Actions                       | Search by localized title, display active binding, Enter to run | Extend context checks and cover additional menu actions                |
+| Text search                   | Current file and project shortcuts, Enter and Shift+Enter       | Filters, replacement options and results traversal                     |
+| Editor                        | Text editing, save, formatting, definitions, navigation history | Completion, rename, documentation popups and context menu parity       |
+| Structure and bookmarks       | Panel shortcuts and tree keys                                   | Filter focus, group controls and return to editor                      |
+| Problems and dependencies     | Panel commands                                                  | Result rows, details and links                                         |
+| Markdown, images and diagrams | Open from file tree                                             | Preview modes, links, zoom and diagram controls                        |
+| Debugger and tests            | Run, build, test and debug actions                              | Session controls, frames, output and stop                              |
+| Terminal                      | Panel command, shell input and terminal key handling            | Session switching, find, exit focus without intercepting shell input   |
+| Docker                        | Panel command                                                   | Lists, logs, graph, operation dialogs and confirmations                |
+| Pipelines                     | Panel command and panel search                                  | Runs, jobs, logs, provider selection and retry                         |
+| Kubernetes                    | Module code exists outside the bundled catalog                  | Verify availability before exposing actions                            |
+| Deployment                    | Compare and upload shortcuts                                    | Connection forms, remote tree, transfer decisions and separate windows |
+| External modules              | Host renders module controls                                    | Verify host actions separately from module-defined content             |
+
+## Windows and dialogs
+
+| Surface                          | Current keyboard path                                 | Remaining checks and gaps                                       |
+| -------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------- |
+| Settings                         | Fixed settings shortcut, Tab, arrows and Space        | Archive, language servers, module store and nested forms        |
+| Shortcut recording               | Enter, combination, Escape, Backspace, conflict owner | System-level shortcut interception on each platform             |
+| Context menus                    | Shift+F10, arrows, Enter, Space and Escape            | Check every trigger, nested menus and focus restoration         |
+| New space and project            | Tab traversal and form actions                        | File picker return and validation errors                        |
+| Authentication and confirmations | Escape and existing dialog handlers                   | Tab order, cancellation, explicit confirmation and return focus |
+| Application menus and toolbar    | Platform menu commands and panel shortcuts            | Windows menu bar, status controls, panel resizing and ordering  |
+| Notifications and updates        | Existing dialog handlers                              | History, dismissal, download and installation controls          |
+
+## Verification
+
+The shortcut tests use physical keys with alternate layout characters. Search tests cover English,
+Russian and Spanish. Iced simulation checks keyboard routing and translated layouts. It cannot
+establish which combinations a desktop environment reserves. Native checks need separate sessions on
+macOS, Windows and Linux.
+
+Keep copy and select-all with the focused widget. Keep direct deployment actions outside general
+search until the target and confirmation flow are visible. Never execute destructive operations
+during a navigation test against a real project.

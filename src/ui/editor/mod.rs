@@ -330,6 +330,7 @@ fn source_view<'a>(
             }
             if key.key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)
                 && !key.modifiers.macos_command()
+                && !key.modifiers.control()
             {
                 let unit = buffer.tab_unit();
                 return Some(Binding::Custom(Message::Editor(Event::Action(

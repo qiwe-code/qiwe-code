@@ -812,8 +812,10 @@ fn tab_shortcuts_support_keyboard_layouts_without_extra_shortcuts() {
         assert!(shortcut(event("w", key::Code::KeyW, modifiers, false)).is_none());
     }
     assert!(shortcut(event("w", key::Code::KeyW, Modifiers::COMMAND, true)).is_none());
-    assert!(shortcut(event("1", key::Code::Digit1, Modifiers::COMMAND, false)).is_none());
+    assert!(shortcut(event("8", key::Code::Digit8, Modifiers::COMMAND, false)).is_none());
     for (name, code, panel) in [
+        ("1", key::Code::Digit1, FilePanel::Project),
+        ("9", key::Code::Digit9, FilePanel::Changes),
         ("2", key::Code::Digit2, FilePanel::Bookmarks),
         ("7", key::Code::Digit7, FilePanel::Structure),
     ] {

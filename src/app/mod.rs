@@ -569,6 +569,7 @@ pub(crate) enum Message {
     CommitIdCopied(u64, String),
     ClearCopiedCommit(u64),
     SelectTab(u64),
+    CycleTab(bool),
     KeepPreviewTab(u64),
     CloseTab(u64),
     CloseActiveTab,
@@ -926,6 +927,7 @@ impl App {
                     | Message::RevealRepositoryBranches(_)
                     | Message::RemoveProjectFromSpace
                     | Message::SelectFilePanel(_)
+                    | Message::TogglePanel(_)
                     | Message::ToggleFilePanel(_)
                     | Message::ToggleSpacesSidebar
                     | Message::ResizeSpacesSidebar(..)
@@ -938,6 +940,7 @@ impl App {
                     | Message::SelectCommit(_)
                     | Message::CopyCommitId(_)
                     | Message::OpenWorkingSource
+                    | Message::CycleTab(_)
                     | Message::SelectTab(_)
                     | Message::KeepPreviewTab(_)
                     | Message::CloseTabs(_)
@@ -2575,6 +2578,13 @@ impl App {
             }
             Message::ClearCopiedCommit(request) if request == self.modules.git.copy_request => {
                 self.modules.git.copied_commit = None;
+            }
+            Message::CycleTab(forward) => {
+                if self.navigation != Navigation::Settings
+                    && let Some(id) = self.tabs.adjacent(forward)
+                {
+                    return self.update(Message::SelectTab(id));
+                }
             }
             Message::SelectTab(id) => {
                 self.text_search.pinned = false;

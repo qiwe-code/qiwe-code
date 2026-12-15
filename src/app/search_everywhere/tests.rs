@@ -123,7 +123,7 @@ fn scope_cycling_and_direct_changes_rebuild_rows() {
     let mut app = app();
     let _ = app.update_search_everywhere(Event::Open(Scope::All));
     let _ = app.update_search_everywhere(Event::Changed("al".into()));
-    let _ = app.update_search_everywhere(Event::CycleScope);
+    let _ = app.update_search_everywhere(Event::CycleScope(false));
     let dialog = app.search_everywhere.dialog.as_ref().unwrap();
     assert_eq!(dialog.scope, Scope::Files);
     assert!(dialog.rows.is_empty());
@@ -304,4 +304,64 @@ fn navigation_visits_spaces_before_switching_projects() {
     let _ = app.update_search_everywhere(Event::Selected);
     assert_eq!(app.workspace.selected_project, Some(1));
     assert!(app.search_everywhere.dialog.is_none());
+}
+
+#[test]
+fn actions_rank_localized_labels_without_loading_files_and_use_the_regular_handler() {
+    for (language, query) in [
+        (Language::English, "project files"),
+        (Language::Russian, "файлы проекта"),
+        (Language::Spanish, "ARCHIVOS DEL PROYECTO"),
+    ] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+        let dialog = app.search_everywhere.dialog.as_ref().unwrap();
+        assert!(dialog.rows.contains(&Row::Command(Command::GoToFile)));
+        assert!(!dialog.rows.contains(&Row::Command(Command::SaveFile)));
+        assert!(
+            !dialog
+                .rows
+                .contains(&Row::Command(Command::DeploymentUpload))
+        );
+        assert!(!dialog.rows.contains(&Row::Command(Command::Pipelines)));
+        let _ = app.update_search_everywhere(Event::Changed(query.into()));
+        assert_eq!(
+            app.search_everywhere.dialog.as_ref().unwrap().rows,
+            [Row::Command(Command::ProjectFiles)]
+        );
+        assert!(app.search_everywhere.files.is_none());
+        app.file_panel_visible = false;
+        let _ = app.update_search_everywhere(Event::Selected);
+        assert!(app.search_everywhere.dialog.is_none());
+        assert!(app.file_panel_visible);
+        assert_eq!(app.file_panel, crate::domain::workspace::FilePanel::Project);
+    }
+}
+
+#[test]
+fn action_opens_a_fresh_file_search_without_leaking_its_query() {
+    let mut app = app();
+    let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+    let _ = app.update_search_everywhere(Event::Changed(app.i18n.text(crate::i18n::Key::GoToFile)));
+    let _ = app.update_search_everywhere(Event::Selected);
+    let dialog = app.search_everywhere.dialog.as_ref().unwrap();
+    assert_eq!(dialog.scope, Scope::Files);
+    assert!(dialog.query.is_empty());
+}
+
+#[test]
+fn reverse_tab_from_all_opens_actions_and_preserves_the_query() {
+    let mut app = app();
+    let _ = app.update_search_everywhere(Event::Open(Scope::All));
+    let _ = app.update_search_everywhere(Event::Changed("project files".into()));
+    let _ = app.update_search_everywhere(Event::CycleScope(true));
+    let dialog = app.search_everywhere.dialog.as_ref().unwrap();
+    assert_eq!(dialog.scope, Scope::Actions);
+    assert_eq!(dialog.rows, [Row::Command(Command::ProjectFiles)]);
+    let _ = app.update_search_everywhere(Event::CycleScope(false));
+    assert_eq!(
+        app.search_everywhere.dialog.as_ref().unwrap().scope,
+        Scope::All
+    );
 }

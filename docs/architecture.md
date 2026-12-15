@@ -600,7 +600,9 @@ shortcut.
 subsequence matcher. `app/search_everywhere/` builds result rows from the background directory tree
 and every space's projects, and activates them by opening files or switching projects. The dialog
 interlocks with the other workspace dialogs like Go to Line. `ui/screens/search_everywhere/` renders
-the popup and routes popup keys before the focused search input.
+the popup and routes popup keys before the focused search input. The Actions scope ranks localized
+command titles without collecting files. Settings and action results share titles from
+`app/shortcuts/`. Selecting a command closes search before dispatching its regular message.
 
 Terminal, Docker, Kubernetes, Git, and Pipelines share one optional bottom panel position. The
 workspace guide lists platform-specific keyboard shortcuts. Middle-click closes the targeted tab.
