@@ -9,6 +9,21 @@ use crate::{
 use iced::{Point, Task};
 use std::path::PathBuf;
 
+pub(crate) const SETUP: &str = "explain-setup";
+pub(crate) const LOCATE: &str = "explain-locate";
+
+fn focus_setup() -> Task<Message> {
+    use iced::advanced::widget::{
+        operate,
+        operation::{self, focusable},
+    };
+    // Leave the original workspace control focused behind the modal.
+    operate(operation::scope(
+        SETUP.into(),
+        focusable::focus(LOCATE.into()),
+    ))
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     pub menu: Option<(Target, Point)>,
@@ -55,7 +70,12 @@ impl App {
                 return self.launch_explanation(None);
             }
             Event::Install => {
-                if self.explain.setup.is_some() {
+                if self
+                    .explain
+                    .setup
+                    .as_ref()
+                    .is_some_and(|request| !request.busy)
+                {
                     return Task::done(Message::OpenUrl("https://chatgpt.com/codex".into()));
                 }
             }
@@ -75,6 +95,7 @@ impl App {
                     if path.is_some() {
                         return self.launch_explanation(path);
                     }
+                    return focus_setup();
                 }
             }
             Event::Retry => return self.launch_explanation(None),
@@ -100,6 +121,7 @@ impl App {
                         }
                         return copy;
                     }
+                    return focus_setup();
                 }
             }
             Event::Cancel => {

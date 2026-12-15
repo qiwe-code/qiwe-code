@@ -906,8 +906,20 @@ pub(crate) fn panel<'a>(
             if let Some(item) = selected {
                 let properties = properties(state, item, i18n, terminal);
                 if split {
+                    let bounds = limits.clone();
+                    let divider = focus::adjustable(
+                        "docker-properties-divider",
+                        vertical_divider(),
+                        move |right| {
+                            // The pane is on the right. Moving the divider left widens it.
+                            let delta = if right { -32. } else { 32. };
+                            let width =
+                                (properties_width + delta).clamp(*bounds.start(), *bounds.end());
+                            (width != properties_width).then_some(Event::ResizeProperties(width))
+                        },
+                    );
                     body = body
-                        .push(vertical_divider())
+                        .push(divider)
                         .push(container(properties).width(properties_width));
                 } else {
                     body = body.push(properties);

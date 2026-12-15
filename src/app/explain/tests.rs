@@ -101,3 +101,109 @@ fn failed_launch_keeps_the_request_for_installation_or_retry() {
     assert!(app.explain.setup.is_none());
     assert!(app.workspace.preferences.assistant_paths.is_empty());
 }
+
+#[test]
+fn keyboard_codex_setup_traverses_available_actions_and_allows_cancel_while_busy() {
+    use iced::keyboard::key::Named::*;
+    let mut app = App::new(std::rc::Rc::new(I18n::new(crate::i18n::Language::English)));
+    let _ = app.update_explain(Event::Choose(
+        Target::File("/workspace/file.rs".into()),
+        Agent::Codex,
+    ));
+    let events = |app: &App| {
+        let view = crate::ui::explain::overlay(app, iced::widget::space().into());
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (720., 480.), view);
+        for key in [Tab, Enter, Tab, Space, Tab, Enter, Tab, Space, Escape] {
+            ui.tap_key(key);
+        }
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    let busy = events(&app);
+    assert_eq!(busy.len(), 5);
+    assert!(
+        busy.iter()
+            .all(|message| matches!(message, Message::Explain(Event::Cancel)))
+    );
+    let _ = app.update_explain(Event::Launched(app.explain.request, None, false));
+    let ready = events(&app);
+    assert!(
+        matches!(
+            ready.as_slice(),
+            [
+                Message::Explain(Event::Locate),
+                Message::Explain(Event::Install),
+                Message::Explain(Event::Retry),
+                Message::Explain(Event::Cancel),
+                Message::Explain(Event::Cancel)
+            ]
+        ),
+        "{ready:?}"
+    );
+}
+
+#[tokio::test]
+async fn keyboard_codex_setup_focus_survives_picker_cancel_and_preserves_the_workspace() {
+    use crate::ui::{explain, theme};
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+        widget::Id,
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
+
+    let mut app = App::new(std::rc::Rc::new(I18n::new(crate::i18n::Language::English)));
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut cache = user_interface::Cache::default();
+    let _ = app.update_explain(Event::Choose(
+        Target::File("/workspace/file.rs".into()),
+        Agent::Codex,
+    ));
+    let id = app.explain.request;
+    for event in [
+        Event::Launched(id, None, false),
+        Event::Locate,
+        Event::Located(id, None),
+        Event::Cancel,
+    ] {
+        let initial = matches!(event, Event::Launched(..));
+        let picker = matches!(event, Event::Locate);
+        let task = app.update_explain(event);
+        let base = theme::text_field("", "")
+            .id("origin")
+            .on_input(|_| Message::Refresh);
+        let mut ui = UserInterface::build(
+            explain::overlay(&app, base.into()),
+            iced::Size::new(720., 480.),
+            cache,
+            &mut renderer,
+        );
+        if initial {
+            ui.operate(
+                &renderer,
+                &mut operation::focusable::focus(Id::new("origin")),
+            );
+        }
+        // Never run the native picker during a simulated interaction.
+        if !picker && app.explain.setup.is_some() {
+            let mut stream = task::into_stream(task).unwrap();
+            while let Some(action) = stream.next().await {
+                if let Action::Widget(mut op) = action {
+                    ui.operate(&renderer, op.as_mut());
+                }
+            }
+            let mut focused = operation::focusable::is_focused(Id::new(LOCATE));
+            ui.operate(&renderer, &mut operation::black_box(&mut focused));
+            assert!(matches!(focused.finish(), operation::Outcome::Some(true)));
+        }
+        let mut origin = operation::focusable::is_focused(Id::new("origin"));
+        ui.operate(&renderer, &mut operation::black_box(&mut origin));
+        assert!(matches!(origin.finish(), operation::Outcome::Some(true)));
+        cache = ui.into_cache();
+    }
+}

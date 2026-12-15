@@ -7,8 +7,8 @@ mod git_actions;
 mod header_projects;
 mod header_repositories;
 mod line_navigation;
-#[cfg(target_os = "windows")]
-mod menu_bar;
+#[cfg(any(target_os = "windows", test))]
+pub(crate) mod menu_bar;
 mod nestjs;
 mod problems;
 use crate::ui::modal;

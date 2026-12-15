@@ -25,8 +25,19 @@ pub(crate) enum Event {
     Received(u64, Result<Content, Key>),
     Scroll(bool),
     Boundary(bool),
+    Select(CardAction),
     Close,
     Link(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CardAction {
+    Fixes,
+    Link(String),
+}
+
+pub(crate) fn web_link(link: &str) -> bool {
+    url::Url::parse(link).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
 }
 
 #[derive(Clone, Copy)]
@@ -76,6 +87,7 @@ pub(crate) struct Request {
     lookup: Lookup,
     token: CancellationToken,
     pub card: Option<Card>,
+    pub selected: Option<CardAction>,
 }
 
 impl Drop for Request {
@@ -85,6 +97,10 @@ impl Drop for Request {
 }
 
 impl Request {
+    pub(crate) fn accepts_actions(&self) -> bool {
+        self.keyboard && self.card.is_some() && matches!(self.lookup, Lookup::Hover)
+    }
+
     pub(crate) fn follows_caret(&self, tab: u64) -> bool {
         self.tab == tab && matches!(self.lookup, Lookup::Signature { .. })
     }
@@ -281,12 +297,18 @@ impl App {
                     y: if down { 160. } else { -160. },
                 },
             ),
-            Event::Link(link)
-                if url::Url::parse(&link)
-                    .is_ok_and(|url| matches!(url.scheme(), "http" | "https")) =>
-            {
-                Task::done(Message::OpenUrl(link))
+            Event::Select(action) => {
+                if let Some(request) = self
+                    .editor
+                    .documentation
+                    .as_mut()
+                    .filter(|r| r.accepts_actions())
+                {
+                    request.selected = Some(action);
+                }
+                Task::none()
             }
+            Event::Link(link) if web_link(&link) => Task::done(Message::OpenUrl(link)),
             Event::Close => {
                 self.editor.documentation = None;
                 Task::none()
@@ -353,6 +375,7 @@ impl App {
             lookup,
             token: token.clone(),
             card: None,
+            selected: None,
         });
         let service = Arc::clone(&self.editor.languages);
         let buffers = self.language_buffers();

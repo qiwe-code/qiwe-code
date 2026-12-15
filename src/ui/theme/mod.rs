@@ -398,7 +398,7 @@ pub(crate) fn separator(theme: &Theme) -> container::Style {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 pub(crate) fn menu_title(open: bool) -> impl Fn(&Theme) -> container::Style {
     move |theme| container::Style {
         background: open.then_some(SELECTED.resolve(theme).into()),

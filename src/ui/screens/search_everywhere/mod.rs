@@ -4,7 +4,9 @@ use crate::ui::theme::iced;
 use crate::{
     app::{
         App, Message,
-        search_everywhere::{Event, INPUT_ID, RESULTS_ID, Row, Scope, visible_window},
+        search_everywhere::{
+            Event, INPUT_ID, RESULTS_ID, Row, Scope, WorkspaceAction, visible_window,
+        },
     },
     i18n::Key,
     ui::{context_menu, ellipsis, file_icons, icons, modal, theme},
@@ -130,7 +132,14 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 | Row::ExpandMacro
                 | Row::CommitEditor => {
                     let (key, hint) = match entry {
-                        Row::Workspace(action) => (action.title(app), String::new()),
+                        Row::Workspace(action) => {
+                            let hint = if matches!(action, WorkspaceAction::Resize(..)) {
+                                app.i18n.text(Key::ResizeRepeat)
+                            } else {
+                                String::new()
+                            };
+                            (action.title(app), hint)
+                        }
                         Row::CommitEditor => (
                             Key::CommitEditor,
                             app.workspace
@@ -292,6 +301,19 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     );
     context_menu::on_key(layered, move |event| {
         if let iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
+            modifiers,
+            ..
+        } = event
+            && *modifiers == iced::keyboard::Modifiers::SHIFT
+            && matches!(
+                dialog.rows.get(dialog.selection),
+                Some(Row::Workspace(WorkspaceAction::Resize(..)))
+            )
+        {
+            return Some(Message::SearchEverywhere(Event::RepeatResize));
+        }
+        if let iced::keyboard::Event::KeyPressed {
             key,
             physical_key,
             modifiers,
@@ -352,6 +374,11 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
 fn key_event(event: &iced::keyboard::Event) -> Option<Event> {
     use iced::keyboard::{Event as KeyEvent, Key, key::Named};
     match event {
+        KeyEvent::KeyPressed {
+            key: Key::Named(named @ (Named::PageUp | Named::PageDown)),
+            modifiers,
+            ..
+        } if modifiers.is_empty() => Some(Event::Page(*named == Named::PageDown)),
         KeyEvent::KeyPressed {
             key: Key::Named(Named::ArrowDown),
             ..

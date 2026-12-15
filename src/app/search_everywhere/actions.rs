@@ -10,6 +10,7 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WorkspaceAction {
     Spaces,
+    Resize(crate::app::panel_size::Target, bool),
     Settings,
     CopyPath,
     Refresh,
@@ -21,6 +22,29 @@ impl WorkspaceAction {
         match self {
             Self::Spaces if app.workspace.preferences.show_spaces_sidebar => Key::HideSpacesSidebar,
             Self::Spaces => Key::ShowSpacesSidebar,
+            Self::Resize(target, grow) => {
+                use crate::app::panel_size::Target::*;
+                match (target, grow) {
+                    (Spaces, true) => Key::WidenSpaces,
+                    (Spaces, false) => Key::NarrowSpaces,
+                    (Files, true) => Key::WidenFiles,
+                    (Files, false) => Key::NarrowFiles,
+                    (Deployment, true) => Key::WidenDeployment,
+                    (Deployment, false) => Key::NarrowDeployment,
+                    (Bottom, true) => Key::GrowBottom,
+                    (Bottom, false) => Key::ShrinkBottom,
+                    (DiffBefore, true) => Key::WidenBefore,
+                    (DiffBefore, false) => Key::NarrowBefore,
+                    (GitBranches, true) => Key::WidenBranches,
+                    (GitBranches, false) => Key::NarrowBranches,
+                    (GitFiles, true) => Key::WidenCommitFiles,
+                    (GitFiles, false) => Key::NarrowCommitFiles,
+                    (Bookmarks, true) => Key::GrowBookmarks,
+                    (Bookmarks, false) => Key::ShrinkBookmarks,
+                    (Structure, true) => Key::GrowStructure,
+                    (Structure, false) => Key::ShrinkStructure,
+                }
+            }
             Self::Settings => Key::Settings,
             Self::CopyPath => Key::CopyPath,
             Self::Refresh => Key::RefreshGitRepositories,
@@ -32,6 +56,7 @@ impl WorkspaceAction {
     fn available(self, app: &App) -> bool {
         match self {
             Self::Spaces => app.loaded,
+            Self::Resize(target, grow) => app.resize_panel_message(target, grow).is_some(),
             Self::Settings => true,
             Self::CopyPath => app.footer_path().is_some(),
             Self::Refresh => app.module_enabled(ModuleId::Git),
@@ -51,6 +76,12 @@ impl App {
         let previous = self.search_everywhere.return_focus.take();
         if action.available(self) {
             let message = match action {
+                WorkspaceAction::Resize(target, grow) => {
+                    let Some(message) = self.resize_panel_message(target, grow) else {
+                        return self.focus_active_editor();
+                    };
+                    message
+                }
                 WorkspaceAction::Settings => {
                     return self.update(Message::Navigate(Navigation::Settings));
                 }
@@ -89,6 +120,7 @@ impl App {
             NotificationHistory | ProjectFiles | GoToFile | RecentFiles | RecentLocations
             | NavigationBar | Bookmarks | Structure | Dependencies | FindInFiles
             | ProjectSymbols => true,
+            FocusToolbar => self.toolbar_available(),
             FileHistory => self.panel_available(ModuleId::Git) && self.history_target().is_some(),
             WorkingChanges | Git => self.panel_available(ModuleId::Git),
             Terminal => self.panel_available(ModuleId::Terminal),
@@ -184,7 +216,18 @@ impl App {
                 WorkspaceAction::CopyPath,
                 WorkspaceAction::Refresh,
                 WorkspaceAction::GitActivity,
-            ] {
+            ]
+            .into_iter()
+            .chain(
+                crate::app::panel_size::Target::ALL
+                    .into_iter()
+                    .flat_map(|target| {
+                        [
+                            WorkspaceAction::Resize(target, true),
+                            WorkspaceAction::Resize(target, false),
+                        ]
+                    }),
+            ) {
                 if action.available(self) {
                     add(action.title(self), Row::Workspace(action));
                 }

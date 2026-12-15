@@ -1,10 +1,10 @@
 //! Keep toolbar button visibility separate from module availability.
 
 use super::{App, Message, Navigation, modules};
-use crate::{domain::workspace::FilePanel, modules::ModuleId};
+use crate::{domain::workspace::FilePanel, modules::ModuleId, ui::focus::focus_and_reveal};
 use iced::{Point, Task};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Item {
     File(FilePanel),
     Module(ModuleId),
@@ -30,10 +30,20 @@ impl Item {
     pub(crate) fn visible(self, app: &App) -> bool {
         app.workspace.preferences.toolbar_item_visible(self.key())
     }
+
+    pub(crate) fn button_id(self) -> String {
+        format!("toolbar-button-{self:?}")
+    }
+
+    pub(crate) fn option_id(self) -> String {
+        format!("toolbar-option-{self:?}")
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Event {
+    Focus,
+    MenuFrom(Item, Point),
     Menu(Option<Point>),
     Toggle(Item),
     Move(Item, Item),
@@ -90,6 +100,57 @@ fn move_visible<T: Copy + Eq>(
 }
 
 impl App {
+    pub(super) fn toolbar_available(&self) -> bool {
+        self.menu_actions_enabled()
+            && self.navigation != Navigation::Settings
+            && self.workspace.directory().is_some()
+    }
+
+    fn toolbar_items(&self) -> impl Iterator<Item = Item> {
+        self.workspace
+            .preferences
+            .file_panels
+            .iter()
+            .copied()
+            .map(Item::File)
+            .chain(bottom_tools(self).into_iter().map(Item::Module))
+            .filter(|item| item.available(self))
+    }
+
+    fn toolbar_target(&self, origin: Option<Item>) -> Option<Item> {
+        let items: Vec<_> = self.toolbar_items().collect();
+        let start = items
+            .iter()
+            .position(|item| Some(*item) == origin)
+            .unwrap_or(0);
+        // If the initiating button disappeared, prefer its next visible neighbor.
+        items[start..]
+            .iter()
+            .chain(items[..start].iter().rev())
+            .copied()
+            .find(|item| item.visible(self))
+    }
+
+    fn open_toolbar_menu(&mut self, point: Point, origin: Option<Item>) -> Task<Message> {
+        if !self.toolbar_available() {
+            return Task::none();
+        }
+        let option = origin
+            .filter(|item| item.key().is_some())
+            .or_else(|| self.toolbar_items().find(|item| item.key().is_some()));
+        let Some(option) = option else {
+            return Task::none();
+        };
+        self.toolbar_menu = Some(point);
+        self.toolbar_origin = origin;
+        self.spaces_sidebar_menu = None;
+        self.space_menu = None;
+        self.project_menu = None;
+        self.files.menu = None;
+        self.files.behavior_menu = None;
+        focus_and_reveal(option.option_id())
+    }
+
     fn move_toolbar_item(&mut self, from: Item, to: Item) -> Task<Message> {
         let visible = |item: Item| item.available(self) && item.visible(self);
         match (from, to) {
@@ -97,7 +158,10 @@ impl App {
                 let mut order = self.workspace.preferences.file_panels.clone();
                 if move_visible(&mut order, from, to, |panel| visible(Item::File(panel))) {
                     self.workspace.preferences.file_panels = order;
-                    return self.save();
+                    return Task::batch([
+                        self.save(),
+                        focus_and_reveal(Item::File(from).button_id()),
+                    ]);
                 }
             }
             (Item::Module(from), Item::Module(to)) => {
@@ -105,7 +169,10 @@ impl App {
                 if move_visible(&mut order, from, to, |id| visible(Item::Module(id))) {
                     self.workspace.preferences.bottom_toolbar_order =
                         order.into_iter().map(|id| id.key().to_owned()).collect();
-                    return self.save();
+                    return Task::batch([
+                        self.save(),
+                        focus_and_reveal(Item::Module(from).button_id()),
+                    ]);
                 }
             }
             _ => {}
@@ -115,28 +182,33 @@ impl App {
 
     pub(super) fn update_toolbar(&mut self, event: Event) -> Task<Message> {
         match event {
-            Event::Move(from, to) => return self.move_toolbar_item(from, to),
-            Event::Menu(point) => {
-                self.toolbar_menu = point.filter(|_| {
-                    self.loaded
-                        && self.navigation != Navigation::Settings
-                        && self.workspace.directory().is_some()
-                });
-                if self.toolbar_menu.is_some() {
-                    self.spaces_sidebar_menu = None;
-                    self.space_menu = None;
-                    self.project_menu = None;
-                    self.files.menu = None;
-                    self.files.behavior_menu = None;
+            Event::Focus if self.toolbar_available() && self.search_everywhere.dialog.is_none() => {
+                if let Some(item) = self.toolbar_target(None) {
+                    return focus_and_reveal(item.button_id());
+                }
+                return self.open_toolbar_menu(Point::ORIGIN, None);
+            }
+            Event::MenuFrom(item, point) if item.available(self) && item.visible(self) => {
+                return self.open_toolbar_menu(point, Some(item));
+            }
+            Event::Menu(Some(point)) => return self.open_toolbar_menu(point, None),
+            Event::Menu(None) => {
+                let origin = self.toolbar_origin.take();
+                if self.toolbar_menu.take().is_some()
+                    && self.toolbar_available()
+                    && let Some(item) = self.toolbar_target(origin)
+                {
+                    return focus_and_reveal(item.button_id());
                 }
             }
+            Event::Move(from, to) => return self.move_toolbar_item(from, to),
             Event::Toggle(item) if self.toolbar_menu.is_some() && item.available(self) => {
                 let Some(key) = item.key() else {
                     return Task::none();
                 };
                 let hidden = &mut self.workspace.preferences.hidden_toolbar_items;
                 if hidden.remove(key) {
-                    return self.save();
+                    return Task::batch([self.save(), focus_and_reveal(item.option_id())]);
                 }
                 hidden.insert(key.to_owned());
                 let close = match item {
@@ -153,10 +225,13 @@ impl App {
                     }
                     _ => Task::none(),
                 };
-                return Task::batch([close, self.save()]);
+                return Task::batch([close, self.save(), focus_and_reveal(item.option_id())]);
             }
-            Event::Toggle(_) => {}
+            Event::Focus | Event::MenuFrom(..) | Event::Toggle(_) => {}
         }
         Task::none()
     }
 }
+
+#[cfg(test)]
+mod tests;

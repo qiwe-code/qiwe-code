@@ -1,6 +1,8 @@
 //! Coordinate project tabs and route events to their original terminal sessions.
 
+mod history;
 mod title;
+pub(crate) use history::HistoryAction;
 pub(crate) use title::{TabTitle, TitleAction, TitleControl};
 
 use super::{
@@ -29,6 +31,7 @@ pub(crate) enum FocusTarget {
     Screen,
     Search,
     Rename,
+    History,
 }
 
 #[derive(Default)]
@@ -84,6 +87,7 @@ pub(crate) struct Tab {
     pub status: Status,
     pub parser: vt100::Parser<Replies>,
     pub search: Search,
+    pub history: Option<iced::widget::text_editor::Content>,
     pub pending_focus: Option<FocusTarget>,
     pub revision: u64,
     session: Option<Arc<Session>>,
@@ -105,6 +109,7 @@ impl Tab {
             status: Status::Starting,
             parser: vt100::Parser::new_with_callbacks(24, 80, 2000, Replies::default()),
             search: Search::default(),
+            history: None,
             pending_focus: None,
             revision: 0,
             session: None,
@@ -113,7 +118,11 @@ impl Tab {
     }
 
     pub(crate) fn focus_screen(&mut self) -> Task<Event> {
-        self.focus_after_layout(FocusTarget::Screen)
+        self.focus_after_layout(if self.history.is_some() {
+            FocusTarget::History
+        } else {
+            FocusTarget::Screen
+        })
     }
 
     fn focus_after_layout(&mut self, target: FocusTarget) -> Task<Event> {
@@ -129,6 +138,7 @@ impl Tab {
         use iced::widget::operation;
         match target {
             FocusTarget::Screen => operation::focus(screen_id(self.request)),
+            FocusTarget::History => operation::focus(history_id(self.request)),
             FocusTarget::Search => operation::focus(search_id(self.request)),
             FocusTarget::Rename => {
                 let id = format!("terminal-rename-{}", self.request);
@@ -210,6 +220,7 @@ pub(crate) enum Event {
     Focus(u64),
     FocusReady(u64, FocusTarget),
     Search(u64, SearchAction),
+    History(u64, HistoryAction),
     Output(u64, Vec<Output>),
     Input(u64, Vec<u8>),
     Resize(u64, u16, u16),
@@ -242,7 +253,7 @@ impl State {
     }
 
     pub(crate) fn switch_project(&mut self, previous: Option<&Path>, next: Option<&Path>) {
-        self.dismiss_title_edit();
+        self.leave_tab();
         let mut project = next
             .and_then(|path| self.background.remove(path))
             .unwrap_or_default();
@@ -322,7 +333,7 @@ impl State {
                         (TabTitle::local(self.next_local_number), None)
                     }
                 };
-                self.dismiss_title_edit();
+                self.leave_tab();
                 let lifetime = self.lifetime.tab();
                 self.tabs
                     .push(Tab::new(request, title, program, lifetime.clone()));
@@ -345,13 +356,13 @@ impl State {
                 return Task::batch([start, iced::widget::operation::snap_to_end("terminal-tabs")]);
             }
             Event::Hide => {
-                self.dismiss_title_edit();
+                self.leave_tab();
                 self.open = false;
             }
             Event::Title(request, action) => return self.update_title(request, action),
             Event::Select(request) => {
                 if self.tabs.iter().any(|tab| tab.request == request) {
-                    self.dismiss_title_edit();
+                    self.leave_tab();
                     self.active = Some(request);
                     if self.open
                         && let Some(tab) = self.active_tab_mut()
@@ -387,6 +398,17 @@ impl State {
                     return tab.apply_focus(target);
                 }
             }
+            Event::History(request, action) if self.open => {
+                return self.update_history(request, action);
+            }
+            Event::Search(request, _)
+            | Event::Input(request, _)
+            | Event::Scroll(request, _)
+            | Event::Paste(request)
+            | Event::Pasted(request, _)
+            | Event::Cut(request, _, _)
+                if self.active == Some(request)
+                    && self.active_tab().is_some_and(|tab| tab.history.is_some()) => {}
             Event::Search(request, action) if self.active == Some(request) && self.open => {
                 if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.request == request) {
                     return tab.search_action(action);
@@ -547,6 +569,10 @@ pub(crate) struct Replies(Vec<u8>);
 
 pub(super) fn search_id(request: u64) -> String {
     format!("terminal-find-{request}")
+}
+
+pub(super) fn history_id(request: u64) -> String {
+    format!("terminal-history-{request}")
 }
 
 pub(super) fn screen_id(request: u64) -> String {

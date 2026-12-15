@@ -4438,6 +4438,126 @@ fn keyboard_panel_cycle_reaches_tab_controls_diff_choices_and_commit_files() {
 }
 
 #[test]
+fn keyboard_file_parts_skip_unavailable_directions_for_working_files_and_revisions() {
+    use iced::keyboard::key::Named::*;
+    for revision in [false, true] {
+        let mut app = app();
+        app.file_panel_visible = false;
+        app.workspace.preferences.show_spaces_sidebar = false;
+        if revision {
+            let _ = app.open_git_revision("project".into(), "large.txt".into(), "abc".into());
+        } else {
+            open(&mut app, "large.txt");
+        }
+        let first = app.preview().id;
+        let next = TextCursor { offset: 6, line: 2 };
+        let page = Document::plain("first\n".into()).with_page(Some(TextPage {
+            cursor: TextCursor::default(),
+            next: Some(next),
+            version: None,
+        }));
+        let _ = app.finish_preview(first, Ok(page));
+        let actions = |app: &App| {
+            let mut ui =
+                iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+            for key in [F6, F6, Enter, ArrowRight, Space, Tab, Enter] {
+                ui.tap_key(key);
+            }
+            ui.into_messages().collect::<Vec<_>>()
+        };
+        let events = actions(&app);
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    Message::ReadFilePart(id, PageDirection::Next),
+                    Message::ReadFilePart(_, PageDirection::Refresh),
+                    Message::ReadFilePart(_, PageDirection::Next)
+                ] if *id == first
+            ),
+            "{events:?}"
+        );
+        let _ = app.update(events.into_iter().next().unwrap());
+        assert!(app.preview().loading);
+        let last = app.preview().id;
+        let page = Document::plain("last".into()).with_page(Some(TextPage {
+            cursor: next,
+            next: None,
+            version: None,
+        }));
+        let _ = app.finish_preview(last, Ok(page));
+        let events = actions(&app);
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    Message::ReadFilePart(id, PageDirection::Previous),
+                    Message::ReadFilePart(_, PageDirection::Refresh),
+                    Message::ReadFilePart(_, PageDirection::Previous)
+                ] if *id == last
+            ),
+            "{events:?}"
+        );
+        let _ = app.update(events.into_iter().next().unwrap());
+        assert!(app.preview().loading);
+    }
+}
+
+#[tokio::test]
+async fn keyboard_file_part_focus_survives_loading_and_new_request_ids() {
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        widget::Id,
+    };
+    use iced_test::runtime::{UserInterface, user_interface};
+
+    let mut app = app();
+    let first = open(&mut app, "large.txt");
+    let next = TextCursor { offset: 6, line: 2 };
+    let page = Document::plain("first\n".into()).with_page(Some(TextPage {
+        cursor: TextCursor::default(),
+        next: Some(next),
+        version: None,
+    }));
+    let _ = app.finish_preview(first, Ok(page));
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let size = iced::Size::new(1080., 720.);
+    let mut ui = UserInterface::build(
+        app.view(),
+        size,
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    let id = Id::new("file-part-next");
+    ui.operate(&renderer, &mut operation::focusable::focus(id.clone()));
+    let mut cache = ui.into_cache();
+    let _ = app.update(Message::ReadFilePart(first, PageDirection::Next));
+    let request = app.preview().id;
+    assert_ne!(first, request);
+    for ready in [false, true] {
+        if ready {
+            let page = Document::plain("last".into()).with_page(Some(TextPage {
+                cursor: next,
+                next: None,
+                version: None,
+            }));
+            let _ = app.finish_preview(request, Ok(page));
+        }
+        let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+        let mut focused = operation::focusable::is_focused(id.clone());
+        ui.operate(&renderer, &mut operation::black_box(&mut focused));
+        assert!(matches!(focused.finish(), operation::Outcome::Some(true)));
+        cache = ui.into_cache();
+    }
+}
+
+#[test]
 fn keyboard_panel_cycle_keeps_editor_tab_input_and_markdown_controls_separate() {
     use iced::keyboard::key::Named::*;
     let mut app = app();

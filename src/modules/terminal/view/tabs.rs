@@ -4,7 +4,7 @@ use super::{Event, TerminalState, icon_control, style};
 use crate::ui::theme::iced;
 use crate::{
     i18n::{I18n, Key},
-    modules::terminal::state::{Tab, TitleAction, TitleControl},
+    modules::terminal::state::{HistoryAction, Tab, TitleAction, TitleControl},
     ui::{context_menu, focus::KeyboardButton, icons::Icon, theme},
 };
 use iced::{
@@ -120,10 +120,14 @@ pub(crate) fn tab_menu<'a, M: Clone + 'a>(
     let Some((id, point)) = menu(terminal).filter(|_| terminal.open) else {
         return crate::ui::context_menu::idle(base);
     };
+    let can_read = terminal
+        .tabs
+        .iter()
+        .any(|tab| tab.request == id && tab.can_read_history());
     context_menu::overlay(
         base,
         point,
-        Size::new(200., 76.),
+        Size::new(260., 110.),
         move || {
             let key = Key::TerminalRenameTab;
             column![
@@ -132,6 +136,11 @@ pub(crate) fn tab_menu<'a, M: Clone + 'a>(
                         .on_press(map(Event::Title(id, TitleAction::Rename)))
                 )
                 .id("terminal-rename-action"),
+                context_menu::action(
+                    Key::TerminalReadHistory,
+                    i18n.text(Key::TerminalReadHistory)
+                )
+                .on_press_maybe(can_read.then(|| map(Event::History(id, HistoryAction::Open)))),
                 context_menu::action(Key::TerminalCloseTab, i18n.text(Key::TerminalCloseTab))
                     .on_press(map(Event::Close(id))),
             ]

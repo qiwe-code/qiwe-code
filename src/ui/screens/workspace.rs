@@ -2931,12 +2931,35 @@ fn file_part_controls(app: &App) -> Element<'_, Message> {
     };
     let id = app.preview().id;
     let ready = !app.preview().loading;
-    use crate::app::tabs::PageDirection;
-    let control = |key, direction, enabled| {
-        theme::compact_button(app.i18n.text(key))
-            .on_press_maybe((ready && enabled).then_some(Message::ReadFilePart(id, direction)))
-            .style(theme::action(false))
+    use crate::{app::tabs::PageDirection, ui::focus};
+    let control = |name: &'static str, key, direction, enabled| {
+        let action = (ready && enabled).then_some(Message::ReadFilePart(id, direction));
+        let button = theme::compact_button(app.i18n.text(key))
+            .on_press_maybe(action.clone())
+            .style(theme::action(false));
+        focus::optional_setting(name, button, action)
     };
+    let controls = row![
+        control(
+            "file-part-previous",
+            Key::PreviousFilePart,
+            PageDirection::Previous,
+            page.cursor.offset > 0
+        ),
+        control(
+            "file-part-next",
+            Key::NextFilePart,
+            PageDirection::Next,
+            page.next.is_some()
+        ),
+        control(
+            "file-part-refresh",
+            Key::Refresh,
+            PageDirection::Refresh,
+            true
+        ),
+    ]
+    .spacing(4);
     status
         .push(
             container(
@@ -2944,16 +2967,7 @@ fn file_part_controls(app: &App) -> Element<'_, Message> {
                     text(app.i18n.text(Key::FilePartsNotice))
                         .size(12)
                         .style(theme::MUTED.text()),
-                    row![
-                        control(
-                            Key::PreviousFilePart,
-                            PageDirection::Previous,
-                            page.cursor.offset > 0
-                        ),
-                        control(Key::NextFilePart, PageDirection::Next, page.next.is_some()),
-                        control(Key::Refresh, PageDirection::Refresh, true),
-                    ]
-                    .spacing(4),
+                    focus::strip(controls, true),
                 ]
                 .spacing(4),
             )

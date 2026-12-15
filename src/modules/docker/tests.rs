@@ -1425,6 +1425,77 @@ fn context_menu_keeps_properties_and_targets_the_clicked_container_for_removal()
 }
 
 #[test]
+fn docker_divider_resizes_only_when_focused_and_reuses_drag_limits() {
+    use crate::i18n::{I18n, Language};
+    use iced::{
+        keyboard::{self, key::Named::*},
+        widget::Id,
+    };
+    let items = adapter::parse(
+        Kind::Images,
+        r#"{"ID":"abc","Repository":"org/image","Tag":"latest","Size":"5 MB"}"#,
+    )
+    .unwrap();
+    let mut state = State {
+        kind: Kind::Images,
+        context: Some("local".into()),
+        selected: Some(items[0].id.clone()),
+        items: Arc::new(items),
+        ..State::default()
+    };
+    state.filter();
+    let mut reverse = iced_test::simulator::press_key(keyboard::Key::Named(Tab), None);
+    if let iced::Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. }) = &mut reverse {
+        *modifiers = keyboard::Modifiers::SHIFT;
+    }
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let i18n = I18n::new(language);
+        for (width, current, left, right) in [
+            (720., 390., 397., 358.),
+            (900., 190., 222., 188.),
+            (1200., 400., 432., 368.),
+        ] {
+            state.properties_width = Some(current);
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (width, 360.),
+                panel(&state, &i18n, true, None),
+            );
+            ui.click(Id::new(FILTER)).unwrap();
+            // The field, resource and Back button leave horizontal keys alone.
+            for key in [
+                ArrowLeft, ArrowDown, ArrowRight, Tab, ArrowLeft, Tab, ArrowRight,
+            ] {
+                ui.tap_key(key);
+            }
+            ui.simulate([reverse.clone()]);
+            ui.tap_key(ArrowRight);
+            let widths = ui
+                .into_messages()
+                .filter_map(|event| match event {
+                    Event::ResizeProperties(width) => Some(width),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(widths, [left, right]);
+        }
+        let mut compact = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (719., 360.),
+            panel(&state, &i18n, true, None),
+        );
+        compact.click(Id::new("docker-back")).unwrap();
+        compact.simulate([reverse.clone()]);
+        compact.tap_key(ArrowLeft);
+        assert!(
+            !compact
+                .into_messages()
+                .any(|event| matches!(event, Event::ResizeProperties(_)))
+        );
+    }
+}
+
+#[test]
 fn dragging_the_properties_divider_resizes_the_pane_without_changing_selection() {
     use crate::i18n::{I18n, Language};
     use iced::{mouse, widget::Id};

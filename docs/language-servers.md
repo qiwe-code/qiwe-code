@@ -277,9 +277,12 @@ can include a separate explanation from the server's matching completion item. T
 property when the server supplies only declaration-level help. Custom properties show available
 source chains and a color when the definition is unambiguous. Press Escape to close the card. Page
 Up and Page Down scroll a card opened from the keyboard. Home and End jump to the top and bottom of
-quick documentation. These keys still move the cursor during signature help. Move the pointer into a
-card to scroll its contents with a wheel or trackpad. Scrolling past the first or last line keeps
-the card open. Code examples and signatures use the editor's syntax colors and selected code font.
+quick documentation. These keys still move the cursor during signature help. Use Tab and Shift+Tab
+to select web links and available fixes in a card opened with Control+Q. The card shows the selected
+action at the top. Enter activates it. Hover and signature help leave Tab with the editor. Move the
+pointer into a card to scroll its contents with a wheel or trackpad. Scrolling past the first or
+last line keeps the card open. Code examples and signatures use the editor's syntax colors and
+selected code font.
 
 Use Command+B on macOS to open a definition. Use Control+B on Windows and Linux. Change this
 shortcut in Settings, Shortcuts. You can also hold Command on macOS or Control on Windows and Linux

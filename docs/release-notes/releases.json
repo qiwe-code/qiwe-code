@@ -5952,6 +5952,59 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-terminal-history",
+        "category": "added",
+        "text": {
+          "en": "Choose Read terminal history from the tab menu. Select and copy output across pages while your shell keeps running.",
+          "ru": "Выберите «Читать историю терминала» в меню вкладки. Выделяйте и копируйте текст на нескольких страницах. Оболочка продолжит работу.",
+          "es": "Elige «Leer el historial del terminal» en el menú de la pestaña. Selecciona y copia varias páginas mientras el terminal sigue activo."
+        },
+        "sources": [
+          "src/modules/terminal/state/history.rs",
+          "src/modules/terminal/view/history.rs"
+        ]
+      },
+      {
+        "id": "keyboard-document-actions",
+        "category": "added",
+        "text": {
+          "en": "Use Tab to choose links in quick documentation. Reach large file controls with F6 and open the next part with Enter.",
+          "ru": "Выбирайте ссылки в быстрой документации клавишей Tab. Нажмите F6 для перехода к кнопкам просмотра большого файла. Enter открывает выбранную часть.",
+          "es": "Usa Tab para elegir enlaces en la documentación rápida. Pulsa F6 para acceder a los controles de archivos grandes e Intro para abrir la parte seleccionada."
+        },
+        "sources": [
+          "src/ui/editor/documentation.rs",
+          "src/ui/screens/workspace.rs"
+        ]
+      },
+      {
+        "id": "keyboard-workspace-panels",
+        "category": "added",
+        "text": {
+          "en": "Reorder toolbar buttons with Alt+Shift+Up or Down. Find panel sizes in action search and repeat a change with Shift+Enter.",
+          "ru": "Перемещайте кнопки панели инструментов с помощью Alt+Shift+↑ или ↓. Меняйте размеры панелей через поиск действий. Shift+Enter повторяет изменение.",
+          "es": "Reordena los botones de la barra con Alt+Mayús+↑ o ↓. Ajusta los paneles desde la búsqueda de acciones. Mayús+Intro repite el cambio."
+        },
+        "sources": [
+          "src/ui/screens/workspace/toolbar.rs",
+          "src/app/panel_size.rs",
+          "src/app/search_everywhere/actions.rs"
+        ]
+      },
+      {
+        "id": "keyboard-windows-menu",
+        "category": "added",
+        "text": {
+          "en": "On Windows, press F10 to open the application menu. Use arrows to choose an item and Enter to run it.",
+          "ru": "В Windows нажмите F10, чтобы открыть меню приложения. Выберите пункт стрелками и нажмите Enter.",
+          "es": "En Windows, pulsa F10 para abrir el menú de la aplicación. Selecciona una opción con las flechas y pulsa Intro."
+        },
+        "sources": [
+          "src/app/menu_bar.rs",
+          "src/ui/screens/menu_bar.rs"
+        ]
+      },
+      {
         "id": "keyboard-git-operations",
         "category": "added",
         "text": {

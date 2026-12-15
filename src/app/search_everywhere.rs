@@ -111,6 +111,8 @@ pub(crate) enum Event {
     RememberFocus(u64, iced::widget::Id),
     Changed(String),
     Moved(bool),
+    Page(bool),
+    RepeatResize,
     CycleScope(bool),
     Parent,
     Activate(usize),
@@ -215,6 +217,42 @@ impl App {
                     dialog.query = query.chars().take(200).collect();
                 }
                 return self.refresh_search_rows();
+            }
+            Event::RepeatResize => {
+                let Some(dialog) = self.search_everywhere.dialog.take() else {
+                    return Task::none();
+                };
+                // Retain the selected row at a size limit. A repeated key must never run its neighbor.
+                let task = match dialog.rows.get(dialog.selection) {
+                    Some(Row::Workspace(WorkspaceAction::Resize(target, grow)))
+                        if dialog.scope == Scope::Actions =>
+                    {
+                        self.resize_panel_message(*target, *grow)
+                            .map_or_else(Task::none, |message| self.update(message))
+                    }
+                    _ => Task::none(),
+                };
+                self.search_everywhere.dialog = Some(dialog);
+                return task;
+            }
+            Event::Page(forward) => {
+                if let Some(dialog) = self.search_everywhere.dialog.as_mut()
+                    && !dialog.rows.is_empty()
+                {
+                    if let Some(lookup) = &mut dialog.symbols {
+                        lookup.cancel_selection();
+                    }
+                    let step = if matches!(dialog.scope, Scope::Locations(_)) {
+                        3
+                    } else {
+                        theme::SEARCH_WINDOW_ROWS
+                    };
+                    dialog.selection = if forward {
+                        (dialog.selection + step).min(dialog.rows.len() - 1)
+                    } else {
+                        dialog.selection.saturating_sub(step)
+                    };
+                }
             }
             Event::Moved(forward) => {
                 if let Some(dialog) = self.search_everywhere.dialog.as_mut()

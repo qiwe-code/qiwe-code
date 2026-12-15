@@ -972,3 +972,33 @@ fn file_history_uses_the_physical_key_and_preserves_existing_assignments() {
         Some(Message::CloseActiveTab)
     ));
 }
+
+#[test]
+fn toolbar_focus_keeps_panel_navigation_and_older_custom_bindings() {
+    let dispatch = |modifiers, bindings| {
+        key_message(
+            &KeyboardKey::Named(key::Named::F6),
+            key::Physical::Code(key::Code::F6),
+            modifiers,
+            bindings,
+        )
+    };
+    let defaults = crate::domain::shortcuts::Shortcuts::default();
+    assert!(dispatch(Modifiers::NONE, &defaults).is_none());
+    assert!(dispatch(Modifiers::SHIFT, &defaults).is_none());
+    assert!(matches!(
+        dispatch(Modifiers::COMMAND, &defaults),
+        Some(Message::Toolbar(crate::app::toolbar::Event::Focus))
+    ));
+    let saved: crate::domain::shortcuts::Shortcuts = serde_json::from_value(
+        serde_json::json!({"GoToFile":Command::FocusToolbar.default_binding()}),
+    )
+    .unwrap();
+    assert!(saved.conflict(Command::FocusToolbar));
+    assert!(matches!(
+        dispatch(Modifiers::COMMAND, &saved),
+        Some(Message::SearchEverywhere(search_everywhere::Event::Open(
+            search_everywhere::Scope::Files
+        )))
+    ));
+}

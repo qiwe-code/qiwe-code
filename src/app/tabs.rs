@@ -2166,6 +2166,7 @@ impl App {
     pub(super) fn focus_active_editor(&self) -> Task<Message> {
         if self.editor_buffer().is_none()
             || self.search_everywhere.dialog.is_some()
+            || self.explain.setup.is_some()
             || self.file_search().is_some()
             || self.line_navigation.is_some()
             || self.editor.pending.is_some()

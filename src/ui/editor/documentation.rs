@@ -4,11 +4,12 @@ use super::TEXT_PADDING;
 use crate::{
     app::{
         App, Message,
-        editor::documentation::{Body, Event},
+        editor::documentation::{Body, CardAction, Event, web_link},
     },
     domain::{editor::colors::Rgba, language::Position},
     ui::{
         code::snippets::Snippets,
+        context_menu, ellipsis,
         theme::{self, iced},
     },
 };
@@ -20,16 +21,55 @@ use iced::{
     },
 };
 use markdown::Viewer as _;
+use std::{cell::RefCell, rc::Rc};
 
 struct Documentation<'a> {
     language: &'a str,
     snippets: &'a Snippets,
     theme: Theme,
+    actions: Option<Rc<RefCell<Vec<CardAction>>>>,
+}
+
+impl Documentation<'_> {
+    fn record_links(&self, value: &markdown::Text, settings: markdown::Settings) {
+        let Some(actions) = &self.actions else { return };
+        let mut actions = actions.borrow_mut();
+        for span in value.spans(settings.style).iter() {
+            if let Some(link) = &span.link
+                && web_link(link)
+                && !actions
+                    .iter()
+                    .any(|action| matches!(action, CardAction::Link(url) if url == link))
+            {
+                actions.push(CardAction::Link(link.clone()));
+            }
+        }
+    }
 }
 
 impl<'a> markdown::Viewer<'a, Message, Theme> for Documentation<'a> {
     fn on_link_click(url: String) -> Message {
         Event::Link(url).message()
+    }
+
+    fn heading(
+        &self,
+        settings: markdown::Settings,
+        level: &'a markdown::HeadingLevel,
+        value: &'a markdown::Text,
+        index: usize,
+    ) -> Element<'a, Message> {
+        self.record_links(value, settings);
+        markdown::heading(settings, level, value, index, Self::on_link_click)
+    }
+
+    fn paragraph(
+        &self,
+        settings: markdown::Settings,
+        value: &markdown::Text,
+    ) -> Element<'a, Message> {
+        self.record_links(value, settings);
+        markdown::paragraph(settings, value, Self::on_link_click)
     }
 
     fn code_block(
@@ -65,6 +105,99 @@ impl<'a> markdown::Viewer<'a, Message, Theme> for Documentation<'a> {
 }
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    let actions = app
+        .editor
+        .documentation
+        .as_ref()
+        .filter(|request| request.accepts_actions() && app.editor.suggestions.is_none())
+        .map(|_| Rc::new(RefCell::new(Vec::new())));
+    let diag = diagnostic(app);
+    let fixes = diag.and_then(|d| app.problem_fixes_message(d));
+    let layers = layers(app, base, actions.clone(), diag, fixes.clone());
+    // Keep the wrapper in place when a card closes, preserving the editor's focus.
+    context_menu::on_focused_key(layers, move |event| {
+        use iced::keyboard::{Event as KeyEvent, Key, Modifiers, key::Named};
+        let KeyEvent::KeyPressed {
+            key: Key::Named(key),
+            modifiers,
+            repeat,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        let choices = actions.as_ref()?.borrow();
+        let current = app
+            .editor
+            .documentation
+            .as_ref()?
+            .selected
+            .as_ref()
+            .and_then(|selected| choices.iter().position(|item| item == selected));
+        match key {
+            Named::Tab
+                if !choices.is_empty()
+                    && (modifiers.is_empty() || *modifiers == Modifiers::SHIFT) =>
+            {
+                let n = choices.len();
+                let next = if modifiers.shift() {
+                    (current.unwrap_or(0) + n - 1) % n
+                } else {
+                    current.map_or(0, |i| (i + 1) % n)
+                };
+                Some(Event::Select(choices[next].clone()).message())
+            }
+            // Consume held Enter without opening more windows or inserting a newline.
+            Named::Enter if modifiers.is_empty() && *repeat => {
+                Some(Event::Select(choices[current?].clone()).message())
+            }
+            Named::Enter if modifiers.is_empty() => match &choices[current?] {
+                CardAction::Link(link) => Some(Event::Link(link.clone()).message()),
+                CardAction::Fixes => fixes.clone(),
+            },
+            _ => None,
+        }
+    })
+}
+
+fn diagnostic(app: &App) -> Option<&crate::domain::language::Diagnostic> {
+    let request = app.editor.documentation.as_ref()?;
+    request.card.as_ref()?;
+    let editor = app.editor_buffer();
+    app.editor
+        .diagnostics
+        .as_ref()
+        .filter(|report| {
+            report.tab == app.preview().id
+                && editor.is_some_and(|buffer| {
+                    std::sync::Arc::ptr_eq(&report.text, &buffer.document.text)
+                })
+        })
+        .and_then(|report| {
+            let line = editor?.content.line(request.symbol.line)?;
+            let pos = Position {
+                line: request.symbol.line as u32,
+                character: line
+                    .text
+                    .get(..request.symbol.bytes.start)?
+                    .encode_utf16()
+                    .count() as u32,
+            };
+            let point = (pos.line, pos.character);
+            report.diagnostics.iter().find(|d| {
+                (d.range.start.line, d.range.start.character) <= point
+                    && point < (d.range.end.line, d.range.end.character)
+            })
+        })
+}
+
+fn layers<'a>(
+    app: &'a App,
+    base: Element<'a, Message>,
+    actions: Option<Rc<RefCell<Vec<CardAction>>>>,
+    diag: Option<&'a crate::domain::language::Diagnostic>,
+    fixes: Option<Message>,
+) -> Element<'a, Message> {
     if app.editor.suggestions.is_some() {
         return stack![base].into();
     }
@@ -113,32 +246,6 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         return stack![base].into();
     };
     origin.x = super::inlays::anchor_x(app, request.symbol.line, origin.x);
-    let diag = app
-        .editor
-        .diagnostics
-        .as_ref()
-        .filter(|report| {
-            report.tab == app.preview().id
-                && editor.is_some_and(|buffer| {
-                    std::sync::Arc::ptr_eq(&report.text, &buffer.document.text)
-                })
-        })
-        .and_then(|report| {
-            let line = editor?.content.line(request.symbol.line)?;
-            let pos = Position {
-                line: request.symbol.line as u32,
-                character: line
-                    .text
-                    .get(..request.symbol.bytes.start)?
-                    .encode_utf16()
-                    .count() as u32,
-            };
-            let point = (pos.line, pos.character);
-            report.diagnostics.iter().find(|d| {
-                (d.range.start.line, d.range.start.character) <= point
-                    && point < (d.range.end.line, d.range.end.character)
-            })
-        });
     let popup = responsive(move |available| {
         let width = available.width.min(540.);
         let left = origin.x.clamp(0., (available.width - width).max(0.));
@@ -151,7 +258,15 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         } else {
             origin.y.max(0.)
         };
+        // Responsive layout may run repeatedly. Use the current render order each time.
+        if let Some(actions) = &actions {
+            actions.borrow_mut().clear();
+            if fixes.is_some() {
+                actions.borrow_mut().push(CardAction::Fixes);
+            }
+        }
         let viewer = Documentation {
+            actions: actions.clone(),
             language: &request.language,
             snippets: &card.snippets,
             theme: app.theme(),
@@ -196,7 +311,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 );
             }
             body = body.push(text(&d.message).size(13).style(theme::MUTED.text()));
-            if let Some(fixes) = app.problem_fixes_message(d) {
+            if let Some(fixes) = fixes.clone() {
                 body = body.push(
                     theme::text_button(app.i18n.text(crate::i18n::Key::ProblemFixes))
                         .on_press(fixes),
@@ -247,13 +362,34 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 }))
                 .push(container(body).padding([10, 14]).width(Length::Fill));
         }
+        // Keep the scrollable in the same child slot when the selection first appears.
+        let mut selection = column![].width(Length::Fill);
+        if let Some(selected) = &request.selected
+            && actions
+                .as_ref()
+                .is_some_and(|items| items.borrow().contains(selected))
+        {
+            let label = match selected {
+                CardAction::Link(url) => url.clone(),
+                CardAction::Fixes => app.i18n.text(crate::i18n::Key::ProblemFixes),
+            };
+            selection = selection.push(
+                container(ellipsis::text(label, 13.))
+                    .id("documentation-selection")
+                    .style(theme::branch_attention(true))
+                    .padding([6, 12])
+                    .width(Length::Fill),
+            );
+        }
         let surface = opaque(
             container(
-                scrollable(sections)
-                    .style(theme::scroll)
-                    .id("documentation-scroll")
-                    .width(Length::Fill)
-                    .height(Length::Shrink),
+                column![selection].push(
+                    scrollable(sections)
+                        .style(theme::scroll)
+                        .id("documentation-scroll")
+                        .width(Length::Fill)
+                        .height(Length::Shrink),
+                ),
             )
             .id("editor-documentation")
             .max_height(height)

@@ -549,6 +549,151 @@ fn a_new_canvas_accepts_keys_after_its_first_redraw_without_a_mouse_click() {
 }
 
 #[test]
+fn tab_menu_opens_read_only_history_with_keyboard_selection_copy_and_escape() {
+    use crate::{
+        i18n::Language,
+        modules::terminal::state::{HistoryAction, TitleAction},
+        ui::focus::panels,
+    };
+    use iced::{
+        keyboard::key::Code,
+        widget::text_editor::{Action, Motion},
+    };
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let i18n = I18n::new(language);
+        let preferences = Default::default();
+        let mut terminal = TerminalState::default();
+        let _ = terminal.update(
+            Event::Start,
+            Some(std::path::Path::new(".")),
+            &Default::default(),
+        );
+        let request = terminal.active.unwrap();
+        terminal.active_tab_mut().unwrap().parser.process(b"hello");
+        let _ = terminal.update(
+            Event::Title(request, TitleAction::Menu(Point::ORIGIN)),
+            None,
+            &Default::default(),
+        );
+        let mut menu = iced_test::Simulator::new(tab_menu(
+            &terminal,
+            &i18n,
+            view(&terminal, &i18n, &preferences, true),
+            |e| e,
+        ));
+        for key in [Named::Home, Named::ArrowDown, Named::Enter] {
+            menu.tap_key(key);
+        }
+        let open = menu
+            .into_messages()
+            .find(|e| matches!(e, Event::History(id, HistoryAction::Open) if *id == request))
+            .unwrap();
+        let _ = terminal.update(open, None, &Default::default());
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (600., 300.),
+            panels(
+                view(&terminal, &i18n, &preferences, true),
+                &preferences.shortcuts,
+            ),
+        );
+        for key in [
+            Named::F6,
+            Named::F6,
+            Named::Home,
+            Named::End,
+            Named::PageUp,
+            Named::PageDown,
+        ] {
+            ui.tap_key(key);
+        }
+        ui.simulate([
+            press(
+                Key::Named(Named::ArrowLeft),
+                Code::ArrowLeft,
+                Modifiers::SHIFT,
+            ),
+            press(Key::Named(Named::PageUp), Code::PageUp, Modifiers::SHIFT),
+            press(Key::Character("ф".into()), Code::KeyA, Modifiers::COMMAND),
+        ]);
+        assert_eq!(
+            ui.simulate([press(
+                Key::Character("с".into()),
+                Code::KeyC,
+                Modifiers::COMMAND
+            )]),
+            [iced::event::Status::Captured],
+        );
+        ui.typewrite("x");
+        ui.tap_key(Named::Backspace);
+        ui.tap_key(Named::Escape);
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    Event::History(_, HistoryAction::Navigate(Action::Move(Motion::Home))),
+                    Event::History(_, HistoryAction::Navigate(Action::Move(Motion::End))),
+                    Event::History(_, HistoryAction::Navigate(Action::Move(Motion::PageUp))),
+                    Event::History(_, HistoryAction::Navigate(Action::Move(Motion::PageDown))),
+                    Event::History(_, HistoryAction::Navigate(Action::Select(Motion::Left))),
+                    Event::History(_, HistoryAction::Navigate(Action::Select(Motion::PageUp))),
+                    Event::History(_, HistoryAction::Navigate(Action::SelectAll)),
+                    Event::History(_, HistoryAction::Close),
+                ]
+            ),
+            "{events:?}"
+        );
+    }
+}
+
+#[test]
+fn history_honors_select_all_before_the_terminal_copy_alias() {
+    use crate::{
+        domain::{
+            shortcuts::{Binding, Command},
+            workspace::Preferences,
+        },
+        i18n::Language,
+        modules::terminal::state::{HistoryAction, history_id},
+    };
+    use iced::{
+        keyboard::key::Code,
+        widget::{
+            Id,
+            text_editor::{Action, Content},
+        },
+    };
+    let mut prefs = Preferences::default();
+    let mut binding = Binding {
+        key: "F12".into(),
+        control: true,
+        super_key: false,
+        alt: false,
+        shift: true,
+    };
+    prefs
+        .shortcuts
+        .assign(Command::DeploymentCompare, binding.clone())
+        .unwrap();
+    binding.key = "C".into();
+    prefs.shortcuts.assign(Command::SelectAll, binding).unwrap();
+    let i18n = I18n::new(Language::English);
+    let content = Content::with_text("history");
+    let mut ui = iced_test::Simulator::new(history::view(&i18n, &prefs, 7, &content, true));
+    ui.click(Id::from(history_id(7))).unwrap();
+    ui.simulate([press(
+        Key::Character("с".into()),
+        Code::KeyC,
+        Modifiers::CTRL | Modifiers::SHIFT,
+    )]);
+    assert!(ui.into_messages().any(|e| matches!(
+        e,
+        Event::History(7, HistoryAction::Navigate(Action::SelectAll))
+    )));
+}
+
+#[test]
 fn terminal_strip_scrolls_and_opens_the_focused_tabs_menu() {
     use crate::{i18n::Language, modules::terminal::state::TitleAction, ui::focus::panels};
     use iced::{keyboard::key::Code, widget::Id};

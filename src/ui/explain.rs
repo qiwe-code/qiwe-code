@@ -1,15 +1,18 @@
 //! Share the Codex explanation action across workspace and bundled module views.
 
-use super::{context_menu, modal, theme};
+use super::{context_menu, focus::KeyboardButton, modal, theme};
 use crate::ui::theme::iced;
 use crate::{
-    app::{App, Message, explain::Event},
+    app::{
+        App, Message,
+        explain::{Event, LOCATE, SETUP},
+    },
     domain::explain::{Agent, Target},
     i18n::{I18n, Key},
 };
 use iced::{
     Element, Size,
-    widget::{column, image, row, text},
+    widget::{column, container, image, row, text},
 };
 
 pub(crate) fn submenu<'a, M: Clone + 'a>(
@@ -51,9 +54,8 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     let Some(request) = &app.explain.setup else {
         return crate::ui::context_menu::idle(base);
     };
-    let action = |key, event| {
-        theme::text_button(app.i18n.text(key))
-            .on_press_maybe((!request.busy).then_some(Message::Explain(event)))
+    let action = |id: &'static str, key, event| {
+        theme::text_button(app.i18n.text(key)).keyboard_action(id, Message::Explain(event))
     };
     let body = if request.busy {
         column![text(app.i18n.text(Key::ExplainOpening)).size(14)]
@@ -61,26 +63,21 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         column![
             text(app.i18n.text(Key::ExplainSetup)).size(14),
             row![
-                action(Key::ExplainLocate, Event::Locate),
-                action(Key::ExplainInstall, Event::Install),
-                action(Key::ExplainRetry, Event::Retry),
+                action(LOCATE, Key::ExplainLocate, Event::Locate),
+                action("explain-install", Key::ExplainInstall, Event::Install),
+                action("explain-retry", Key::ExplainRetry, Event::Retry),
             ]
             .spacing(8)
             .wrap(),
         ]
         .spacing(16)
     };
+    let content = modal::content("Codex")
+        .push(body)
+        .push(modal::actions().push(action("explain-cancel", Key::Cancel, Event::Cancel)));
     modal::overlay(
         base,
-        modal::content("Codex")
-            .push(body)
-            .push(
-                modal::actions().push(
-                    theme::text_button(app.i18n.text(Key::Cancel))
-                        .on_press(Message::Explain(Event::Cancel)),
-                ),
-            )
-            .into(),
+        container(content).id(SETUP).into(),
         480.,
         Message::Explain(Event::Cancel),
     )

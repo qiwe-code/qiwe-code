@@ -22,7 +22,7 @@ pub(crate) use modules::pipelines::jobs;
 pub(crate) mod branch_popup;
 pub(crate) mod line_navigation;
 pub(crate) mod mcp;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 pub(crate) mod menu_bar;
 pub(crate) mod modules;
 #[cfg(target_os = "macos")]
@@ -30,6 +30,7 @@ mod native_menu;
 pub(crate) mod notifications;
 pub(crate) mod outline;
 pub(crate) mod panel_motion;
+pub(crate) mod panel_size;
 pub(crate) mod project_add;
 pub(crate) mod project_changes;
 mod repositories;
@@ -355,8 +356,10 @@ pub(crate) struct App {
     pub repository_menu: Option<iced::Point>,
     pub logs: logs::State,
     pub branch_popup: branch_popup::State,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) menu_bar: Option<(menu_bar::Menu, iced::Point)>,
+    #[cfg(any(target_os = "windows", test))]
+    menu_bar_request: u64,
     pub collapsed_worktree_folders: BTreeSet<String>,
     pub changes: changes::State,
     repository_cache: repository_cache::Cache,
@@ -374,6 +377,7 @@ pub(crate) struct App {
     archive_delete_request: u64,
     pub spaces_sidebar_menu: Option<iced::Point>,
     pub toolbar_menu: Option<iced::Point>,
+    pub toolbar_origin: Option<toolbar::Item>,
     pub project_add: Option<project_add::Draft>,
     pub line_navigation: Option<line_navigation::Dialog>,
     pub search_everywhere: search_everywhere::State,
@@ -448,11 +452,15 @@ pub(crate) enum Message {
     CloseWindow,
     #[cfg(target_os = "windows")]
     ResizeWindow(window::Direction),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", test))]
     OpenMenuBar(menu_bar::Menu, iced::Point),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", test))]
+    RequestMenuBar(menu_bar::Menu),
+    #[cfg(any(target_os = "windows", test))]
+    MenuBarAnchor(u64, menu_bar::Menu, iced::Rectangle),
+    #[cfg(any(target_os = "windows", test))]
     CloseMenuBar,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", test))]
     MenuAbout,
     Loaded(Result<(Workspace, Option<PathBuf>), Failure>),
     Saved(Result<(), Failure>),
@@ -703,8 +711,10 @@ impl App {
             repository_menu: None,
             logs: Default::default(),
             branch_popup: Default::default(),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", test))]
             menu_bar: None,
+            #[cfg(any(target_os = "windows", test))]
+            menu_bar_request: 0,
             collapsed_worktree_folders: BTreeSet::new(),
             changes: changes::State::default(),
             repository_cache: repository_cache::Cache::default(),
@@ -722,6 +732,7 @@ impl App {
             archive_delete_request: 0,
             spaces_sidebar_menu: None,
             toolbar_menu: None,
+            toolbar_origin: None,
             project_add: None,
             line_navigation: None,
             search_everywhere: search_everywhere::State::default(),
@@ -801,6 +812,8 @@ impl App {
         self.dismiss_stale_documentation();
         self.dismiss_stale_hierarchy();
         self.dismiss_stale_code_actions();
+        #[cfg(any(target_os = "windows", test))]
+        self.dismiss_stale_menu_bar();
         let task = if remembered {
             Task::batch([task, self.save()])
         } else {
@@ -816,6 +829,7 @@ impl App {
 
     fn panel_focus_blocked(&self) -> bool {
         self.navigation == Navigation::Settings
+            || self.explain.setup.is_some()
             || self.search_everywhere.dialog.is_some()
             || self.auth_dialog.is_some()
             || self.editor.pending.is_some()
@@ -933,6 +947,7 @@ impl App {
             self.header_projects = None;
             self.spaces_sidebar_menu = None;
             self.toolbar_menu = None;
+            self.toolbar_origin = None;
         }
         if matches!(
             message,
@@ -948,10 +963,8 @@ impl App {
         if matches!(message, Message::SelectProject(..)) {
             self.text_search.cancel();
         }
-        #[cfg(target_os = "windows")]
-        if !matches!(message, Message::OpenMenuBar(..)) {
-            self.menu_bar = None;
-        }
+        #[cfg(any(target_os = "windows", test))]
+        self.dismiss_menu_for(&message);
         if self.editor.pending.is_some() && matches!(message, Message::DismissDialog) {
             return self.update_editor(editor::Event::Cancel);
         }
@@ -1031,6 +1044,7 @@ impl App {
                         crate::modules::terminal::Event::Start
                             | crate::modules::terminal::Event::Title(..)
                             | crate::modules::terminal::Event::Search(..)
+                            | crate::modules::terminal::Event::History(..)
                             | crate::modules::terminal::Event::Close(_)
                             | crate::modules::terminal::Event::Select(_)
                             | crate::modules::terminal::Event::Hide
@@ -1057,7 +1071,7 @@ impl App {
                     | Message::ToggleSpacesSidebar
                     | Message::ResizeSpacesSidebar(..)
                     | Message::ResizeFilePanel(_, _)
-                    | Message::Toolbar(toolbar::Event::Move(..))
+                    | Message::Toolbar(toolbar::Event::Move(..) | toolbar::Event::Focus)
                     | Message::Refresh
                     | Message::RefreshGitRepositories
                     | Message::SelectBranch(_)
@@ -1455,21 +1469,20 @@ impl App {
                 });
             }
             Message::CloseSpaceMenu => self.space_menu = None,
-            #[cfg(target_os = "windows")]
-            Message::OpenMenuBar(menu, point) => {
-                self.space_menu = None;
-                self.project_menu = None;
-                self.files.menu = None;
-                self.modules.git.git_actions.close_menu();
-                self.modules.git.git_actions.bulk.menu = None;
-                self.tabs.menu = None;
-                self.repository_menu = None;
-                self.header_projects = None;
-                self.menu_bar = Some((menu, point));
+            #[cfg(any(target_os = "windows", test))]
+            Message::RequestMenuBar(menu) => return self.request_menu_bar(menu),
+            #[cfg(any(target_os = "windows", test))]
+            Message::MenuBarAnchor(request, menu, bounds) if request == self.menu_bar_request => {
+                return self.update(Message::OpenMenuBar(
+                    menu,
+                    iced::Point::new(bounds.x, bounds.y + bounds.height + 6.),
+                ));
             }
-            #[cfg(target_os = "windows")]
-            Message::CloseMenuBar => self.menu_bar = None,
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", test))]
+            Message::OpenMenuBar(menu, point) => {
+                return self.open_menu_bar(menu, point);
+            }
+            #[cfg(any(target_os = "windows", test))]
             Message::MenuAbout if !self.modules.deployment.has_dialog() => {
                 self.shortcuts = shortcuts::State::default();
                 self.archive_delete_confirmation = None;
@@ -1720,7 +1733,10 @@ impl App {
                 if self.space_delete_confirmation.is_some() {
                     return self.update_space(spaces::Message::CancelDelete);
                 }
-                if self.toolbar_menu.take().is_some() || self.spaces_sidebar_menu.take().is_some() {
+                if self.toolbar_menu.is_some() {
+                    return self.update_toolbar(toolbar::Event::Menu(None));
+                }
+                if self.spaces_sidebar_menu.take().is_some() {
                     return Task::none();
                 }
                 if self.editor.documentation.take().is_some() {
@@ -2952,6 +2968,7 @@ impl App {
         if !same_project {
             self.clear_logs();
             self.toolbar_menu = None;
+            self.toolbar_origin = None;
             let has_cluster_shells = self
                 .modules
                 .terminal
@@ -3114,6 +3131,7 @@ impl App {
 
     pub(crate) fn menu_actions_enabled(&self) -> bool {
         self.loaded
+            && self.explain.setup.is_none()
             && !self.operations_visible()
             && self.editor.pending.is_none()
             && self.space_draft.is_none()
@@ -3124,7 +3142,7 @@ impl App {
             && !self.modules.deployment.has_dialog()
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) fn main_window_close(&self) -> Option<Message> {
         self.window_id
             .map(|id| Message::Window(windows::Event::Close(id)))

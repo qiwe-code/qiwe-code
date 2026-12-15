@@ -110,36 +110,22 @@ impl Search {
         if !self.open || self.query.is_empty() {
             return;
         }
-        let viewport = screen.scrollback();
-        screen.set_scrollback(usize::MAX);
-        let history = screen.scrollback() as u16;
         let added = std::mem::take(&mut self.scrolled);
-        let evicted = (usize::from(self.history) + added).saturating_sub(usize::from(history));
         let anchor = self.hits.get(self.selected).map(|hit| hit.first);
-        let old_history = self.history;
-        self.history = history;
         self.hits.clear();
         let rows = screen.size().0;
-        let previous_top = old_history.saturating_sub(previous_offset as u16);
+        let previous_top = self.history.saturating_sub(previous_offset as u16);
         let was_visible =
             anchor.is_some_and(|(row, _)| (previous_top..previous_top + rows).contains(&row));
         let mut line = LogicalLine::default();
-        let mut first = 0;
-        while first < history + rows {
-            let page_start = first.min(history);
-            screen.set_scrollback(usize::from(history - page_start));
-            let skip = first - page_start;
-            for (row, contents) in
-                (skip..rows).zip(screen.rows(0, u16::MAX).skip(usize::from(skip)))
-            {
-                line.push(screen, row, first, &contents);
-                first += 1;
-                if !screen.row_wrapped(row) || first == history + rows {
-                    line.find(&self.query, &mut self.hits);
-                }
+        let history = super::visit_rows(screen, |screen, row, first, contents, end| {
+            line.push(screen, row, first, contents);
+            if end {
+                line.find(&self.query, &mut self.hits);
             }
-        }
-        screen.set_scrollback(viewport);
+        });
+        let evicted = (usize::from(self.history) + added).saturating_sub(usize::from(history));
+        self.history = history;
         self.selected = anchor.map_or(0, |(row, col)| {
             let Some(row) = usize::from(row).checked_sub(evicted) else {
                 return 0;

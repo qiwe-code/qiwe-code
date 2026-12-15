@@ -78,8 +78,17 @@ pub(crate) fn menu_row<'a, M: Clone + 'a>(
     action: M,
     submenu: Option<M>,
 ) -> Element<'a, M> {
+    menu_row_with_id("menu-item".into(), content, action, submenu)
+}
+
+pub(crate) fn menu_row_with_id<'a, M: Clone + 'a>(
+    id: Id,
+    content: Element<'a, M>,
+    action: M,
+    submenu: Option<M>,
+) -> Element<'a, M> {
     Element::new(Control {
-        id: "menu-item".into(),
+        id,
         content,
         action: Some(action),
         role: Role::Menu(submenu),
@@ -92,10 +101,19 @@ pub(crate) fn setting<'a, M: Clone + 'a>(
     content: impl Into<Element<'a, M>>,
     action: M,
 ) -> Element<'a, M> {
+    optional_setting(id, content, Some(action))
+}
+
+/// Keep existing focus when a control becomes temporarily unavailable.
+pub(crate) fn optional_setting<'a, M: Clone + 'a>(
+    id: impl Into<Id>,
+    content: impl Into<Element<'a, M>>,
+    action: Option<M>,
+) -> Element<'a, M> {
     Element::new(Control {
         id: id.into(),
         content: content.into(),
-        action: Some(action),
+        action,
         role: Role::Setting,
         activate: |message, _| message,
     })

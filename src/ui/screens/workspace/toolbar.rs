@@ -9,7 +9,7 @@ use crate::{
     i18n::Key,
     modules::ModuleId,
     ui::{
-        context_menu,
+        context_menu, focus,
         icons::{Icon, sized_icon},
         presentation::{IconButton, vertical_divider},
         reorder,
@@ -46,22 +46,33 @@ fn file_tool(panel: FilePanel) -> (Icon, Key, &'static str) {
 
 fn tool_button<'a>(
     app: &'a App,
+    item: Item,
     info: (Icon, Key, &'static str),
     active: bool,
     message: Message,
 ) -> Element<'a, Message> {
     let (icon, label, id) = info;
-    tooltip::view(
+    let button = tooltip::view(
         container(IconButton::Inline(theme::FILE_PANEL_TOOL_SIZE).button(
             icon,
-            Some(message),
+            Some(message.clone()),
             active,
         ))
         .id(id),
         text(app.i18n.text(label)).size(12),
         tooltip::Position::Right,
-    )
-    .into()
+    );
+    let row = focus::tree_row(
+        item.button_id(),
+        button,
+        message.clone(),
+        0,
+        None,
+        Some(message),
+    );
+    context_menu::trigger(row, move |point| {
+        Message::Toolbar(Event::MenuFrom(item, point))
+    })
 }
 
 fn file_button(app: &App, panel: FilePanel) -> Element<'_, Message> {
@@ -70,6 +81,7 @@ fn file_button(app: &App, panel: FilePanel) -> Element<'_, Message> {
         || app.lower_file_panel() == Some(panel);
     tool_button(
         app,
+        Item::File(panel),
         (icon, if active { Key::HidePanel } else { label }, id),
         active,
         Message::ToggleFilePanel(panel),
@@ -78,7 +90,7 @@ fn file_button(app: &App, panel: FilePanel) -> Element<'_, Message> {
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
     let displayed = |item: Item| item.available(app) && item.visible(app);
-    let panels = app
+    let panels: Vec<_> = app
         .workspace
         .preferences
         .file_panels
@@ -87,19 +99,19 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
         .map(Item::File)
         .filter(|&item| displayed(item))
         .collect();
-    let top = toolbar_group(panels, app);
-
-    let modules = bottom_tools(app)
+    let modules: Vec<_> = bottom_tools(app)
         .into_iter()
         .map(Item::Module)
         .filter(|&item| displayed(item))
         .collect();
-    let bottom = container(
-        scrollable(toolbar_group(modules, app))
-            .anchor_bottom()
-            .style(theme::scroll),
-    )
-    .align_bottom(Length::Fill);
+    // Keep both groups reachable at high zoom. Each list scrolls from its first item.
+    let top_height = Length::FillPortion(panels.len().max(1) as u16);
+    let bottom_height = Length::FillPortion(modules.len().max(1) as u16);
+    let top = scrollable(toolbar_group(panels, app))
+        .height(top_height)
+        .style(theme::scroll);
+    let bottom = container(scrollable(toolbar_group(modules, app)).style(theme::scroll))
+        .align_bottom(bottom_height);
     let buttons = container(column![top, bottom])
         .id("workspace-toolbar")
         .width(theme::FILE_PANEL_TOOLBAR_WIDTH - 1.)
@@ -109,22 +121,39 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
             ..iced::Padding::new(theme::FILE_PANEL_TOOL_INSET)
         })
         .style(theme::sidebar);
+    let buttons = context_menu::window_anchor(buttons.into(), |message, point| match message {
+        Message::Toolbar(Event::MenuFrom(item, _)) => {
+            Message::Toolbar(Event::MenuFrom(item, point))
+        }
+        message => message,
+    });
+    let buttons =
+        context_menu::fallback(buttons, |point| Message::Toolbar(Event::Menu(Some(point))));
     row![
-        context_menu::trigger(buttons, |point| Message::Toolbar(Event::Menu(Some(point)))),
+        focus::rows(focus::form(buttons)),
         container(vertical_divider()).id("file-toolbar-divider"),
     ]
     .into()
 }
 
 fn toolbar_group(items: Vec<Item>, app: &App) -> Element<'_, Message> {
-    let buttons = Column::with_children(items.iter().copied().map(|item| match item {
-        Item::File(panel) => file_button(app, panel),
-        Item::Module(id) => tool_button(
-            app,
-            module_tool(id),
-            app.module_open(id),
-            Message::Module(modules::Event::Toggle(id)),
-        ),
+    let buttons = Column::with_children(items.iter().copied().enumerate().map(|(index, item)| {
+        let button = match item {
+            Item::File(panel) => file_button(app, panel),
+            Item::Module(id) => tool_button(
+                app,
+                item,
+                module_tool(id),
+                app.module_open(id),
+                Message::Module(modules::Event::Toggle(id)),
+            ),
+        };
+        let previous = index.checked_sub(1).map(|i| items[i]);
+        let next = items.get(index + 1).copied();
+        reorder::keyboard_row(&app.workspace.preferences.shortcuts, button, move |down| {
+            let target = if down { next } else { previous }?;
+            Some(Message::Toolbar(Event::Move(item, target)))
+        })
     }))
     .spacing(theme::FILE_PANEL_TOOL_INSET)
     .width(theme::FILE_PANEL_TOOL_SIZE);
@@ -165,7 +194,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 if !bottom.is_empty() {
                     options = options.push(context_menu::separator()).extend(bottom);
                 }
-                options.into()
+                scrollable(options).style(theme::scroll).into()
             },
             Message::Toolbar(Event::Menu(None)),
         ))
@@ -186,6 +215,7 @@ fn menu_item(app: &App, item: Item, icon: Icon, label: Key) -> Option<Element<'_
             context_menu::row(
                 context_menu::icon_label(Some(icon), app.i18n.text(label)).push(check),
             )
+            .focus_id(item.option_id())
             .on_press(Message::Toolbar(Event::Toggle(item))),
         )
         .id(format!("toolbar-toggle-{key}"))

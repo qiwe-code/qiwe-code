@@ -623,6 +623,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                     shortcut_setting(app, Command::NotificationHistory, None),
                     shortcut_setting(app, Command::NextTab, None),
                     shortcut_setting(app, Command::PreviousTab, None),
+                    shortcut_setting(app, Command::FocusToolbar, None),
                     shortcut_setting(app, Command::ProjectFiles, None),
                     shortcut_setting(app, Command::WorkingChanges, None),
                     shortcut_setting(app, Command::CommitGroup, None),

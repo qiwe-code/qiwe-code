@@ -347,9 +347,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Trigger<'_, Message> {
         if !self.anchored
             && !self.fallback
             && self.on_open.is_some()
-            && matches!(event, Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(keyboard::key::Named::F10), modifiers, ..
-            }) if *modifiers == keyboard::Modifiers::SHIFT)
+            && let Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(key),
+                modifiers,
+                repeat: false,
+                ..
+            }) = event
+            && ((*key == keyboard::key::Named::F10 && *modifiers == keyboard::Modifiers::SHIFT)
+                || (*key == keyboard::key::Named::ContextMenu && modifiers.is_empty()))
         {
             use iced::advanced::widget::operation::{self, Outcome, focusable};
             let mut count = focusable::count();
@@ -399,6 +404,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Trigger<'_, Message> {
                     key:
                         keyboard::Key::Named(
                             keyboard::key::Named::F10
+                            | keyboard::key::Named::ContextMenu
                             | keyboard::key::Named::Enter
                             | keyboard::key::Named::Space,
                         ),
@@ -548,11 +554,17 @@ pub(crate) const SURFACE_PADDING: u16 = 6;
 
 pub(crate) struct MenuButton<'a, M> {
     button: iced::widget::Button<'a, M>,
+    focus_id: iced::widget::Id,
     action: Option<M>,
     submenu: Option<M>,
 }
 
 impl<'a, M: Clone + 'a> MenuButton<'a, M> {
+    pub(crate) fn focus_id(mut self, id: impl Into<iced::widget::Id>) -> Self {
+        self.focus_id = id.into();
+        self
+    }
+
     pub(crate) fn on_press(self, action: M) -> Self {
         self.on_press_maybe(Some(action))
     }
@@ -581,7 +593,8 @@ impl<'a, M: Clone + 'a> From<MenuButton<'a, M>> for Element<'a, M> {
         let Some(action) = item.action else {
             return item.button.into();
         };
-        super::focus::menu_row(
+        super::focus::menu_row_with_id(
+            item.focus_id,
             item.button.on_press(action.clone()).into(),
             action,
             item.submenu,
@@ -593,6 +606,7 @@ pub(crate) fn row<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> MenuButton<'a, Message> {
     MenuButton {
+        focus_id: "menu-item".into(),
         button: iced::widget::button(content)
             .padding(ROW_PADDING)
             .width(Length::Fill)

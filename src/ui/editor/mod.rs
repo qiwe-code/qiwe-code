@@ -177,29 +177,6 @@ fn source_view<'a>(
             if blocked || !matches!(key.status, Status::Focused { .. }) {
                 return None;
             }
-            if key.key == iced::keyboard::Key::Named(iced::keyboard::key::Named::ContextMenu)
-                || (key.modifiers.shift()
-                    && key.key == iced::keyboard::Key::Named(iced::keyboard::key::Named::F10))
-            {
-                let left = if app.file_panel_visible {
-                    app.workspace.preferences.file_panel_width
-                } else {
-                    0.
-                } + if app.workspace.preferences.show_spaces_sidebar
-                    && !app.workspace.preferences.spaces_sidebar_right
-                {
-                    app.workspace.preferences.spaces_sidebar_width
-                } else {
-                    0.
-                };
-                return Some(Binding::Custom(crate::app::editor::menu::message(
-                    crate::app::editor::menu::Event::Open(
-                        id,
-                        iced::Point::new(left + 64., 110.),
-                        None,
-                    ),
-                )));
-            }
             if crate::ui::shortcuts::zoom_delta(&key.key, key.physical_key, key.modifiers).is_some()
             {
                 return None;

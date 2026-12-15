@@ -170,3 +170,42 @@ fn localized_action_search_shows_the_effective_shortcut_and_accepts_enter() {
         );
     }
 }
+
+#[test]
+fn resize_shortcut_stays_local_to_the_selected_action_and_supports_repetition() {
+    use crate::app::{panel_size::Target, search_everywhere::WorkspaceAction};
+    use keyboard::key::{Code, Named};
+    let mut app = app();
+    let dialog = app.search_everywhere.dialog.as_mut().unwrap();
+    dialog.scope = Scope::Actions;
+    dialog.rows = vec![
+        Row::Workspace(WorkspaceAction::Resize(Target::Spaces, true)),
+        Row::Workspace(WorkspaceAction::Settings),
+    ];
+    for (selection, expected) in [(0, Event::RepeatResize), (1, Event::Selected)] {
+        app.search_everywhere.dialog.as_mut().unwrap().selection = selection;
+        let mut ui = iced_test::simulator(overlay(&app, iced::widget::space().into()));
+        let mut shift_enter = key_press(Named::Enter, Code::Enter);
+        if let iced::Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. }) =
+            &mut shift_enter
+        {
+            *modifiers = keyboard::Modifiers::SHIFT;
+        }
+        ui.simulate([
+            shift_enter,
+            key_press(Named::PageDown, Code::PageDown),
+            key_press(Named::PageUp, Code::PageUp),
+        ]);
+        let events = ui
+            .into_messages()
+            .filter_map(|m| {
+                if let Message::SearchEverywhere(e) = m {
+                    Some(e)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(events, [expected, Event::Page(true), Event::Page(false)]);
+    }
+}

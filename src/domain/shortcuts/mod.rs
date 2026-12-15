@@ -23,6 +23,7 @@ pub(crate) enum Command {
     RecentFiles,
     RecentLocations,
     NavigationBar,
+    FocusToolbar,
     Bookmarks,
     Structure,
     ToggleBookmark,
@@ -79,7 +80,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 70] = [
+    pub(crate) const ALL: [Self; 71] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::CompleteSymbol,
@@ -98,6 +99,7 @@ impl Command {
         Self::RecentFiles,
         Self::RecentLocations,
         Self::NavigationBar,
+        Self::FocusToolbar,
         Self::Bookmarks,
         Self::Structure,
         Self::ToggleBookmark,
@@ -200,6 +202,7 @@ impl Command {
                 Self::NavigateForward | Self::MoveTabRight => "BracketRight",
                 Self::RecentFiles | Self::RecentLocations => "E",
                 Self::NavigationBar => "ArrowUp",
+                Self::FocusToolbar => "F6",
                 Self::Bookmarks => "2",
                 Self::Structure => "7",
                 Self::ToggleBookmark => "F11",
@@ -474,6 +477,7 @@ impl Shortcuts {
                 | Command::RecentFiles
                 | Command::RecentLocations
                 | Command::NavigationBar
+                | Command::FocusToolbar
                 | Command::Bookmarks
                 | Command::Structure
                 | Command::ToggleBookmark
@@ -538,6 +542,13 @@ impl Shortcuts {
         self.0.values().any(|key| {
             key.key == "F6" && key.shift == shift && !key.alt && !key.control && !key.super_key
         })
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn claims_f10(&self) -> bool {
+        self.0
+            .values()
+            .any(|key| key.key == "F10" && !key.shift && !key.alt && !key.control && !key.super_key)
     }
 
     pub(crate) fn owner(&self, command: Command, binding: &Binding) -> Option<Command> {

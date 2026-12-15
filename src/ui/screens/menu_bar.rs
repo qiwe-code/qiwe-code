@@ -2,23 +2,23 @@
 
 use crate::ui::theme::iced;
 use crate::{
-    app::{App, Message, Navigation, SettingsTab, menu_bar::Menu},
+    app::{
+        App, Message, Navigation, SettingsTab,
+        menu_bar::{Menu, POPUP},
+    },
     i18n::Key,
     modules::ModuleId,
-    ui::{context_menu, theme},
+    ui::{context_menu, focus, theme},
 };
 use iced::{
     Element, Size,
+    keyboard::{self, key::Named},
     widget::{Column, Row, column, container, text},
 };
 
-pub(super) fn header_prefix(app: &App) -> Element<'_, Message> {
-    let deployment_enabled = app.module_enabled(ModuleId::Deployment);
+pub(crate) fn header_prefix(app: &App) -> Element<'_, Message> {
     let mut titles = Row::new().spacing(2);
-    for menu in Menu::ALL {
-        if menu == Menu::Deployment && !deployment_enabled {
-            continue;
-        }
+    for menu in Menu::ALL.into_iter().filter(|menu| menu.available(app)) {
         let label = app.i18n.text(match menu {
             Menu::File => Key::MenuFile,
             Menu::View => Key::MenuView,
@@ -29,20 +29,22 @@ pub(super) fn header_prefix(app: &App) -> Element<'_, Message> {
         let title = container(text(label).size(13))
             .padding([8, 10])
             .style(theme::menu_title(open))
-            .id(match menu {
-                Menu::File => "menu-bar-file",
-                Menu::View => "menu-bar-view",
-                Menu::Deployment => "menu-bar-deployment",
-                Menu::Help => "menu-bar-help",
-            });
-        titles = titles.push(context_menu::anchored(title, move |point| {
+            .id(menu.id());
+        let trigger = focus::menu_trigger(format!("{}-trigger", menu.id()), title, move |point| {
             Message::OpenMenuBar(menu, point)
+        });
+        titles = titles.push(context_menu::on_focused_key(trigger, move |event| {
+            matches!(event, keyboard::Event::KeyPressed {
+                key:keyboard::Key::Named(Named::ArrowDown),
+                modifiers, repeat:false, ..
+            } if modifiers.is_empty())
+            .then_some(Message::RequestMenuBar(menu))
         }));
     }
-    titles.into()
+    focus::header_strip(titles)
 }
 
-pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some((menu, point)) = app.menu_bar else {
         return crate::ui::context_menu::idle(base);
     };
@@ -56,7 +58,32 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         base,
         point,
         size,
-        move || items(app, menu),
+        move || {
+            let body = container(items(app, menu)).id(POPUP);
+            context_menu::on_key(body, move |event| {
+                let keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(key),
+                    modifiers,
+                    repeat: false,
+                    ..
+                } = event
+                else {
+                    return None;
+                };
+                if !modifiers.is_empty() {
+                    return None;
+                }
+                match key {
+                    Named::ArrowLeft | Named::ArrowRight => Some(Message::RequestMenuBar(
+                        menu.adjacent(app, *key == Named::ArrowRight),
+                    )),
+                    Named::F10 if !app.workspace.preferences.shortcuts.claims_f10() => {
+                        Some(Message::CloseMenuBar)
+                    }
+                    _ => None,
+                }
+            })
+        },
         Message::CloseMenuBar,
     )
 }
@@ -165,7 +192,11 @@ fn item<'a>(
     label: String,
     message: Option<Message>,
 ) -> Element<'a, Message> {
-    container(context_menu::text_row(label).on_press_maybe(message))
-        .id(widget_id)
-        .into()
+    container(
+        context_menu::text_row(label)
+            .focus_id(format!("{widget_id}-action"))
+            .on_press_maybe(message),
+    )
+    .id(widget_id)
+    .into()
 }

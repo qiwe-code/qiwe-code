@@ -61,12 +61,15 @@ a message at the bottom of the list. Revisiting a section displays its last resu
 refreshes them. Changing connections clears these results. The adjacent list shows matching
 resources and their count. Select a row to open **Properties** with the available actions. Thin
 dividers separate the sections. Each section scrolls independently. In a narrow panel, properties
-occupy the list area. In wider panels, drag the divider to resize the properties. Container
-properties initially use 30% of the space beside the navigation. Click the image name in container
-properties to reveal the exact image in the inventory. In image properties, open **Containers** to
-see running containers created from that image. Click a container in the tab to reveal it in the
-inventory. Use **Back to list** to return to the filtered results and scroll position. The inventory
-keeps its scroll position when a resource menu or dialog opens.
+occupy the list area. In wider panels, drag the divider to resize the properties. From **Back to
+list**, press Shift+Tab to focus this divider. Left widens the properties and Right narrows them.
+Each press moves the divider by up to 32 pixels.
+
+Container properties initially use 30% of the space beside the navigation. Click the image name in
+container properties to reveal the exact image in the inventory. In image properties, open
+**Containers** to see running containers created from that image. Click a container in the tab to
+reveal it in the inventory. Use **Back to list** to return to the filtered results and scroll
+position. The inventory keeps its scroll position when a resource menu or dialog opens.
 
 In **Containers**, use the status filters with search. A search without matches offers **Reset
 filters**. An empty container list offers **Create container**. Hover over, select, or focus a row
@@ -259,7 +262,13 @@ interrupts the current command. The shell determines which commands and programs
 Use F6 from another panel to reach the terminal tabs. From the shell, use Shift+F6. The shell keeps
 Tab and F6. On the tab bar, use Left, Right, Home, End, Tab or Shift+Tab. Press Enter or Space to
 select a tab or activate the plus or minus button. Shift+F10 opens the focused tab's menu. Choose
-Rename or Close. Closing a tab ends its session.
+Rename, Read terminal history or Close. Closing a tab ends its session.
+
+**Read terminal history** opens a read-only copy of the visible text and retained output. The shell
+keeps running. New output leaves the copy unchanged. Use arrows, Home, End or page keys to move.
+Hold Shift while moving to select text across pages. Use Copy or Select All with your configured
+shortcuts. Escape returns to the live terminal. Switching tabs releases the copy. Programs using the
+alternate screen disable this command.
 
 Press Shift+Page Up or Shift+Page Down to read earlier or later output. Each page keeps one line in
 view. Programs using the alternate screen receive these keys directly.

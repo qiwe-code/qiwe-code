@@ -93,6 +93,122 @@ fn keyboard_home_and_end_scroll_documentation_but_move_the_caret_with_signature_
 }
 
 #[test]
+fn explicit_documentation_cycles_web_links_without_editing_or_stealing_signature_tab() {
+    use super::super::Event as Editor;
+    use key::Named;
+    let (_dir, mut app) = project();
+    let tab = app.preview().id;
+    app.preview_mut()
+        .editor
+        .as_mut()
+        .unwrap()
+        .content
+        .move_to(text_editor::Cursor {
+            position: text_editor::Position {
+                line: 0,
+                column: 29,
+            },
+            selection: None,
+        });
+    let content = Content {
+        title: "box-sizing".into(),
+        note: None,
+        blocks: vec![Block::Markdown(
+            "# [First](https://example.org/a)\n\n[Ignore](file:///tmp/example)\n\n- [Second](https://example.org/b)".into(),
+        )],
+        color: None,
+    };
+    // The popup uses the editor's last layout to anchor itself to a visible glyph.
+    let mut initial =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1200., 720.), app.view());
+    initial
+        .find(Id::from(format!("text-editor-{tab}")))
+        .unwrap();
+    drop(initial);
+    let key_press = |app: &App, named, shift: bool, selected: bool| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1200., 720.), app.view());
+        let bounds = ui
+            .find(Id::from(format!("text-editor-{tab}")))
+            .unwrap()
+            .bounds();
+        ui.point_at(iced::Point::new(bounds.x + 14., bounds.y + 16.));
+        ui.simulate(iced_test::simulator::click());
+        ui.find(Id::new("editor-documentation"))
+            .expect("visible documentation");
+        assert_eq!(
+            ui.find(Id::new("documentation-selection")).is_ok(),
+            selected
+        );
+        let mut event = iced_test::simulator::press_key(keyboard::Key::Named(named), None);
+        if shift
+            && let iced::Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. }) = &mut event
+        {
+            *modifiers = Modifiers::SHIFT;
+        }
+        ui.simulate([event.clone()]);
+        if named == Named::Enter {
+            if let iced::Event::Keyboard(keyboard::Event::KeyPressed { repeat, .. }) = &mut event {
+                *repeat = true;
+            }
+            ui.simulate([event]);
+        }
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    let _ = app.update(Event::AtCaret.message());
+    let revision = app.editor.documentation.as_ref().unwrap().revision;
+    let _ = app.update(Event::Received(revision, Ok(content.clone())).message());
+    for (step, (shift, url)) in [
+        (false, "https://example.org/a"),
+        (true, "https://example.org/b"),
+        (false, "https://example.org/a"),
+        (false, "https://example.org/b"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let messages = key_press(&app, Named::Tab, shift, step > 0);
+        assert!(
+            !messages
+                .iter()
+                .any(|m| matches!(m,Message::Editor(Editor::Action(_,a)) if a.is_edit()))
+        );
+        let message = messages.into_iter().find(|m| matches!(m,
+            Message::Editor(Editor::Documentation(Event::Select(CardAction::Link(link)))) if link == url
+        )).expect("Tab selects the next web link");
+        let _ = app.update(message);
+        let enter = key_press(&app, Named::Enter, false, true);
+        let links: Vec<_> = enter
+            .iter()
+            .filter_map(|m| match m {
+                Message::Editor(Editor::Documentation(Event::Link(link))) => Some(link.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(links, [url]);
+        assert!(
+            !enter
+                .iter()
+                .any(|m| matches!(m,Message::Editor(Editor::Action(_,a)) if a.is_edit()))
+        );
+    }
+    let _ = app.update(Event::Signature.message());
+    let revision = app.editor.documentation.as_ref().unwrap().revision;
+    let _ = app.update(Event::Received(revision, Ok(content)).message());
+    let messages = key_press(&app, Named::Tab, false, false);
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m,Message::Editor(Editor::Action(_,a)) if a.is_edit()))
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|m| matches!(m, Message::Editor(Editor::Documentation(Event::Select(_)))))
+    );
+}
+
+#[test]
 fn rejects_responses_after_the_pointer_left_the_document() {
     let (_dir, mut app) = project();
     let tab = app.preview().id;

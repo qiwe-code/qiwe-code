@@ -10,6 +10,85 @@ fn add(state: &mut State) -> u64 {
     state.active.unwrap()
 }
 
+fn open_history(state: &mut State, request: u64) {
+    for event in [
+        Event::Title(request, TitleAction::Menu(iced::Point::ORIGIN)),
+        Event::History(request, HistoryAction::Open),
+    ] {
+        let _ = state.update(event, None, &Default::default());
+    }
+}
+
+#[test]
+fn history_reads_retained_text_without_changing_the_viewport_or_following_output() {
+    use iced::widget::text_editor::{Action, Edit, Motion};
+    let mut state = State::default();
+    let first = add(&mut state);
+    let tab = state.active_tab_mut().unwrap();
+    tab.parser.screen_mut().set_size(2, 8);
+    tab.parser
+        .process("\x1b[32mabcdefghi\x1b[0m\r\n\r\nтест\r\nab界".as_bytes());
+    tab.parser.screen_mut().set_scrollback(1);
+    tab.search.open(tab.parser.screen_mut());
+    let search_revision = tab.revision;
+    let second = add(&mut state);
+    open_history(&mut state, first);
+    let tab = state.active_tab_mut().unwrap();
+    assert_eq!(tab.request, first);
+    assert!(!tab.search.open);
+    assert_ne!(tab.revision, search_revision);
+    assert_eq!(tab.pending_focus, Some(FocusTarget::History));
+    assert_eq!(tab.parser.screen().scrollback(), 1);
+    tab.parser.process(b"more");
+    for event in [
+        Event::History(second, HistoryAction::Close),
+        Event::Search(first, SearchAction::Open),
+        Event::History(
+            first,
+            HistoryAction::Navigate(Action::Edit(Edit::Insert('!'))),
+        ),
+        Event::History(first, HistoryAction::Navigate(Action::Select(Motion::Left))),
+    ] {
+        let _ = state.update(event, None, &Default::default());
+    }
+    let tab = state.active_tab().unwrap();
+    assert!(!tab.search.open);
+    let history = tab.history.as_ref().unwrap();
+    assert_eq!(history.text(), "abcdefghi\n\nтест\nab界");
+    assert_eq!(history.selection().as_deref(), Some("界"));
+    for event in [
+        Event::History(first, HistoryAction::Close),
+        Event::FocusReady(first, FocusTarget::History),
+    ] {
+        let _ = state.update(event, None, &Default::default());
+    }
+    let tab = state.active_tab().unwrap();
+    assert!(tab.history.is_none());
+    assert_eq!(tab.pending_focus, Some(FocusTarget::Screen));
+}
+
+#[test]
+fn history_rechecks_the_alternate_screen_and_expires_on_tab_changes() {
+    let mut state = State::default();
+    let first = add(&mut state);
+    let second = add(&mut state);
+    state.tabs[0].parser.process(b"\x1b[?1049h");
+    open_history(&mut state, first);
+    assert_eq!(state.active, Some(second));
+    assert!(state.tabs[0].history.is_none());
+    state.tabs[0].parser.process(b"\x1b[?1049l");
+    open_history(&mut state, first);
+    assert!(state.tabs[0].history.is_some());
+    let _ = state.update(Event::Select(second), None, &Default::default());
+    assert!(state.tabs[0].history.is_none());
+    let _ = state.update(
+        Event::History(first, HistoryAction::Open),
+        None,
+        &Default::default(),
+    );
+    assert_eq!(state.active, Some(second));
+}
+
 #[test]
 fn local_titles_retain_their_number_when_renamed_closed_or_restored() {
     let ru = I18n::new(Language::Russian);
@@ -250,6 +329,16 @@ async fn live_command_accepts_input_and_collects_output_in_a_background_project(
     }
     let _ = state.update(Event::Input(request, command), None, &Default::default());
     receive_until(&mut state, request, "COMMAND-READY").await;
+    open_history(&mut state, request);
+    assert!(state.active_tab().unwrap().history.is_some());
+    // The child reads a single answer. Stale input must not consume it.
+    for event in [
+        Event::Input(request, b"typed\r".to_vec()),
+        Event::Pasted(request, Some("pasted\r".into())),
+        Event::Cut(request, "copied".into(), b"cut\r".to_vec()),
+    ] {
+        let _ = state.update(event, None, &Default::default());
+    }
     state.switch_project(Some(first.path()), Some(second.path()));
     assert!(state.tabs.is_empty());
     let _ = state.update(Event::Start, Some(second.path()), &Default::default());

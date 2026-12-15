@@ -102,8 +102,12 @@ impl State {
             TitleAction::Rename if matches!(tab.title.control, TitleControl::Menu(_)) => {
                 tab.title.control =
                     TitleControl::Editing(tab.title.custom.clone().unwrap_or_default());
+                let focus = tab.focus_after_layout(FocusTarget::Rename);
+                if let Some(previous) = self.active_tab_mut().filter(|tab| tab.request != request) {
+                    previous.history = None;
+                }
                 self.active = Some(request);
-                return tab.focus_after_layout(FocusTarget::Rename);
+                return focus;
             }
             TitleAction::Edit(text) if tab.editing_title() => {
                 tab.title.control = TitleControl::Editing(text);

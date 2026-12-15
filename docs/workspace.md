@@ -118,6 +118,9 @@ empty header space to maximize or restore it. Drag any edge or corner to resize 
 The update button appears to the left of the window controls. Window controls remain available while
 a dialog is open.
 
+On Windows, press F10 to open **File**. A shortcut you assigned to F10 takes priority. Left and
+Right switch menus. Up and Down select an item. Enter runs it. Escape or F10 closes the menu.
+
 Drag a space heading to change the space order. A line marks the drop position. Sidebar changes save
 immediately. The open project and collapsed spaces keep their state. Dragging project rows still
 changes only their order within that space.
@@ -285,10 +288,25 @@ Drag a tool button within the top or bottom group. A line marks the drop positio
 order across restarts. The current panel stays open during reordering. At startup, QIWE opens the
 first visible button from **Project files** and **Uncommitted files**.
 
+Press Command+F6 on macOS or Ctrl+F6 on Windows and Linux to focus the vertical toolbar. Use Up and
+Down to select a button. Home and End jump to the first and last buttons. Enter or Space toggles the
+selected panel. Alt+Shift+Up or Down moves a button within its group. Shift+F10 opens the visibility
+menu. Escape returns to the button or its nearest visible neighbor.
+
 Right-click the vertical toolbar to choose its buttons. Check a tool to show its button. Clear the
 check to hide the button and close its open panel. The menu stays open as you make changes. Click
 outside the menu to close it. QIWE keeps **Project files** visible and saves your choices across
 projects and restarts.
+
+Use **Find an action** to resize visible panels. Search for a panel name and select a size change.
+Enter applies one step and closes the search. Shift+Enter repeats the change without closing the
+search. At a size limit, further presses leave the same action selected. Page Up and Page Down move
+through results.
+
+Side panels change width in 32-pixel steps. Narrow windows can limit the displayed width. Use five
+percentage point steps for the bottom panel, Bookmarks, Structure and the left comparison pane. The
+same step adjusts the widths of branches and commit files in the Git log. When the active editor tab
+contains a log, these commands adjust that log first.
 
 QIWE Code checks the opened directory and its immediate subdirectories for Git repositories. It does
 not scan deeper directories or follow child directory links. Linked worktrees are supported. Opening
@@ -1064,6 +1082,7 @@ reserves its hide and quit shortcuts. The table lists the defaults.
 | Group   | macOS                 | Windows and Linux  | Action                           |
 | ------- | --------------------- | ------------------ | -------------------------------- |
 | Actions | Command + Shift + P   | Ctrl + Shift + P   | Find an action                   |
+| Actions | Command + F6          | Ctrl + F6          | Focus the vertical toolbar       |
 | Actions | Command + 1           | Ctrl + 1           | Toggle project files             |
 | Actions | Command + 3           | Ctrl + 3           | Toggle Git                       |
 | Actions | Command + 4           | Ctrl + 4           | Toggle Terminal                  |
@@ -1220,6 +1239,10 @@ each tab's draft, cursor, selection, and undo history. The source view stays rea
 and large files. Large files display one page at a time. Comparison tabs keep their comparison
 controls.
 
+For a large file, press F6 to reach the controls for its current part. Use Tab, Left, Right, Home
+and End to select an available action. Enter or Space loads the previous part, loads the next part
+or refreshes the current part.
+
 ### File tab limits and saving
 
 Each project keeps up to 20 file tabs open. Opening or reopening a file at the limit closes the
@@ -1262,7 +1285,9 @@ On Windows and Linux, QIWE opens Codex and copies the request for you to paste. 
 when ready.
 
 If QIWE cannot open Codex, select its installed application, visit its download page, or retry. QIWE
-remembers the application after a successful launch.
+remembers the application after a successful launch. The dialog starts on the application picker
+button. Tab and Shift+Tab move between buttons. Enter or Space activates the selected button. Escape
+cancels setup.
 
 The request identifies the object and its directory. Pipeline requests include job statuses that
 QIWE has already loaded. Job requests include the pipeline ID, job status, and job URL.

@@ -61,6 +61,7 @@ pub(crate) fn title(command: Command) -> Key {
         Command::RecentFiles => Key::RecentFiles,
         Command::RecentLocations => Key::RecentLocations,
         Command::NavigationBar => Key::NavigationBar,
+        Command::FocusToolbar => Key::FocusToolbar,
         Command::NavigateBack => Key::NavigateBack,
         Command::NavigateForward => Key::NavigateForward,
         Command::QuickDocumentation => Key::QuickDocumentation,
@@ -119,6 +120,7 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
         Command::FindAction => Some(Message::SearchEverywhere(search_everywhere::Event::Open(
             search_everywhere::Scope::Actions,
         ))),
+        Command::FocusToolbar => Some(Message::Toolbar(super::toolbar::Event::Focus)),
         Command::ProjectFiles => Some(Message::ToggleFilePanel(
             crate::domain::workspace::FilePanel::Project,
         )),
@@ -517,6 +519,15 @@ impl App {
                 }
                 if status == Status::Captured {
                     return Task::none();
+                }
+                #[cfg(any(target_os = "windows", test))]
+                if !settings
+                    && self.window_id == Some(id)
+                    && modifiers.is_empty()
+                    && key == keyboard::Key::Named(keyboard::key::Named::F10)
+                    && !self.workspace.preferences.shortcuts.claims_f10()
+                {
+                    return self.request_menu_bar(super::menu_bar::Menu::File);
                 }
                 if shift {
                     let now = Instant::now();

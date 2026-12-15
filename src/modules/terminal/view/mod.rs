@@ -2,6 +2,7 @@
 
 use crate::ui::theme::iced;
 mod focus;
+mod history;
 mod input;
 mod search;
 mod tabs;
@@ -81,7 +82,7 @@ pub(crate) fn view<'a>(
         size: f32::from(preferences.terminal_size),
         line_height: f32::from(preferences.terminal_line_height) / 100.,
         font: theme::selected_terminal_font(preferences.terminal_font),
-        interactive,
+        interactive: interactive && tab.history.is_none(),
         running: tab.running(),
         search: &tab.search,
         pending_focus: tab.pending_focus,
@@ -90,7 +91,15 @@ pub(crate) fn view<'a>(
     .width(Length::Fill)
     .height(Length::Fill);
     let mut output = stack![screen];
-    if tab.search.open {
+    if let Some(history) = &tab.history {
+        output = output.push(history::view(
+            i18n,
+            preferences,
+            tab.request,
+            history,
+            interactive,
+        ));
+    } else if tab.search.open {
         output = output.push(search::bar(i18n, tab.request, &tab.search, interactive));
     }
     content.push(status).push(output).into()

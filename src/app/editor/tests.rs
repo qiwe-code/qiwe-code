@@ -1799,6 +1799,56 @@ fn keyboard_completion_pages_wrap_at_arrows_and_leave_the_caret_in_place() {
 }
 
 #[test]
+fn context_menu_keys_do_not_override_modified_f10_assignments() {
+    use crate::domain::shortcuts::{Binding, Command};
+    use iced::keyboard::{
+        Modifiers,
+        key::{Code, Named},
+    };
+    let mut app = app();
+    app.workspace
+        .preferences
+        .shortcuts
+        .assign(
+            Command::SaveFile,
+            Binding {
+                key: "F10".into(),
+                control: true,
+                super_key: false,
+                shift: true,
+                alt: false,
+            },
+        )
+        .unwrap();
+    for (key, code, modifiers, opens_menu) in [
+        (Named::F10, Code::F10, Modifiers::SHIFT, true),
+        (Named::ContextMenu, Code::ContextMenu, Modifiers::NONE, true),
+        (
+            Named::F10,
+            Code::F10,
+            Modifiers::CTRL | Modifiers::SHIFT,
+            false,
+        ),
+    ] {
+        let messages = editor_key(&app, key, code, modifiers);
+        assert_eq!(
+            messages
+                .iter()
+                .filter(|m| matches!(m, Message::Editor(Event::Menu(menu::Event::Open(..)))))
+                .count(),
+            usize::from(opens_menu)
+        );
+        assert_eq!(
+            messages
+                .iter()
+                .filter(|m| matches!(m, Message::Editor(Event::Save)))
+                .count(),
+            usize::from(!opens_menu)
+        );
+    }
+}
+
+#[test]
 fn keyboard_symbol_commands_use_the_caret_and_rename_requires_a_new_name() {
     use iced::keyboard::{
         Modifiers,

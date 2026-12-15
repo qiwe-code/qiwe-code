@@ -511,3 +511,60 @@ fn action_search_opens_commit_editor_and_only_offers_rollback_for_selected_chang
         );
     }
 }
+
+#[test]
+fn resize_results_keep_focus_and_selection_at_the_limit_until_dismissed() {
+    use crate::app::panel_size::Target;
+    use crate::domain::workspace::Preferences;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.loaded = true;
+        app.i18n = Rc::new(I18n::new(language));
+        app.workspace.preferences.show_spaces_sidebar = true;
+        app.workspace.preferences.spaces_sidebar_width = Preferences::MAX_SPACES_SIDEBAR_WIDTH - 4.;
+        let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+        let rows = &app.search_everywhere.dialog.as_ref().unwrap().rows;
+        assert!(rows.contains(&Row::Command(Command::FocusToolbar)));
+        assert!(!rows.contains(&Row::Workspace(WorkspaceAction::Resize(
+            Target::Deployment,
+            true
+        ))));
+        let _ = app.update_search_everywhere(Event::Page(true));
+        assert_eq!(
+            app.search_everywhere.dialog.as_ref().unwrap().selection,
+            theme::SEARCH_WINDOW_ROWS
+        );
+        let _ = app.update_search_everywhere(Event::Page(false));
+        assert_eq!(app.search_everywhere.dialog.as_ref().unwrap().selection, 0);
+        let grow = WorkspaceAction::Resize(Target::Spaces, true);
+        let query = app.i18n.text(grow.title(&app));
+        let _ = app.update_search_everywhere(Event::Changed(query.clone()));
+        for _ in 0..2 {
+            let _ = app.update(Message::SearchEverywhere(Event::RepeatResize));
+            let dialog = app.search_everywhere.dialog.as_ref().unwrap();
+            assert_eq!(dialog.query, query);
+            assert_eq!(dialog.rows[dialog.selection], Row::Workspace(grow));
+            assert_eq!(
+                app.workspace.preferences.spaces_sidebar_width,
+                Preferences::MAX_SPACES_SIDEBAR_WIDTH
+            );
+        }
+        let _ = app.update_search_everywhere(Event::Cancel);
+        let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+        assert!(
+            !app.search_everywhere
+                .dialog
+                .as_ref()
+                .unwrap()
+                .rows
+                .contains(&Row::Workspace(grow))
+        );
+        let shrink = WorkspaceAction::Resize(Target::Spaces, false);
+        let _ = app.update_search_everywhere(Event::Changed(app.i18n.text(shrink.title(&app))));
+        let _ = app.update_search_everywhere(Event::Selected);
+        assert!(app.search_everywhere.dialog.is_none());
+        assert!(
+            app.workspace.preferences.spaces_sidebar_width < Preferences::MAX_SPACES_SIDEBAR_WIDTH
+        );
+    }
+}
