@@ -17,6 +17,30 @@ use iced::{
 };
 use std::time::{Duration, Instant};
 
+/// Handle local row moves only when the user has not assigned this combination.
+pub(crate) fn keyboard_row<'a, M: 'a>(
+    shortcuts: &'a crate::domain::shortcuts::Shortcuts,
+    row: Element<'a, M>,
+    step: impl Fn(bool) -> Option<M> + 'a,
+) -> Element<'a, M> {
+    use iced::keyboard::{Event, Key, Modifiers, key::Named};
+    super::context_menu::on_focused_key(row, move |event| {
+        let Event::KeyPressed {
+            key: Key::Named(key @ (Named::ArrowUp | Named::ArrowDown)),
+            modifiers,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        let down = *key == Named::ArrowDown;
+        if *modifiers != (Modifiers::ALT | Modifiers::SHIFT) || shortcuts.claims_reorder(down) {
+            return None;
+        }
+        step(down)
+    })
+}
+
 pub(crate) fn column<'a, Message: 'a>(
     content: Column<'a, Message>,
     action_width: f32,

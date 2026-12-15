@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-space-projects",
+        "category": "added",
+        "text": {
+          "en": "Select projects with Space. Use Alt+Shift+Up or Down to reorder projects and spaces. Shift+F10 opens their menus.",
+          "ru": "Выбирайте проекты пробелом. Меняйте порядок проектов и пространств сочетанием Alt+Shift+↑ или ↓. Shift+F10 открывает их меню.",
+          "es": "Selecciona proyectos con Espacio. Usa Alt+Mayús+↑ o ↓ para ordenar proyectos y espacios. Mayús+F10 abre sus menús."
+        },
+        "sources": [
+          "src/app/spaces.rs",
+          "src/ui/screens/header_projects.rs",
+          "src/ui/screens/space_form.rs"
+        ]
+      },
+      {
         "id": "keyboard-docker-relationships",
         "category": "added",
         "text": {

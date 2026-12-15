@@ -507,6 +507,13 @@ impl Shortcuts {
         (!self.0.values().any(|value| *value == binding)).then_some(binding)
     }
 
+    pub(crate) fn claims_reorder(&self, down: bool) -> bool {
+        let key = if down { "ArrowDown" } else { "ArrowUp" };
+        self.0
+            .values()
+            .any(|b| b.key == key && b.alt && b.shift && !b.control && !b.super_key)
+    }
+
     pub(crate) fn claims_f6(&self, shift: bool) -> bool {
         self.0.values().any(|key| {
             key.key == "F6" && key.shift == shift && !key.alt && !key.control && !key.super_key

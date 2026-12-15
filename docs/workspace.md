@@ -23,6 +23,18 @@ detaches its folder. The application never deletes the folder. The header shows 
 whenever a project is selected. Without a selected project, it shows only the space name. Settings
 keeps its own heading.
 
+Press F6 to reach Spaces. Use arrows to navigate and Enter to open a project. Space toggles a space
+or changes the project selection. Press Shift+F10 to pin projects or move the selection to another
+space. Press Shift+Tab from the tree to reach the sidebar buttons. Use Left and Right to choose a
+button. Shift+F10 opens the sidebar menu, including Archive.
+
+Use Alt+Shift+Up or Down to reorder spaces and projects. On macOS, use Option for Alt. Reorder
+pinned projects in All Projects. Projects stay within their pin group. The same keys reorder folders
+in the space form. Save the form to keep the new order. Custom shortcuts take priority.
+
+Use Shift+F6 to reach the header. Use Left and Right to choose the space or project title. Enter
+opens the project list. Shift+F10 opens the selected title’s menu.
+
 The sidebar indents project rows below their space heading. Tree lines connect the heading to its
 visible project rows. **Add project** spans the space width in the sidebar and the form.
 

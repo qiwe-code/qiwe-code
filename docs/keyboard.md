@@ -8,7 +8,7 @@ way to select content, activate controls and return to the previous task.
 
 | Surface                       | Current keyboard path                                                                                             | Remaining checks and gaps                                                |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Spaces and projects           | F6, arrows, Enter, Shift+F10, navigation bar                                                                      | Header selectors, pinning, moving and restoring projects                 |
+| Spaces and projects           | F6, arrows, Space, Enter, Shift+F10, pin, move, Alt+Shift+Up/Down, Tab, header selectors                          | Check focus after moving multiple pinned projects                        |
 | Project files                 | F6, arrows, Enter, Shift+F10, Tab in file dialogs                                                                 | Nested dialogs and focus after rename                                    |
 | Uncommitted files             | F6, tree selection, toolbar arrows, Tab, grouping, history, author, Amend, submission and rollback review         | Native input methods and focus after a repository refresh                |
 | Branches and history          | F6, log tabs, branch tools, filters, date ranges, menus, Tab in branch, batch and history dialogs                 | Output rows and focus during repository refresh                          |
@@ -43,7 +43,8 @@ way to select content, activate controls and return to the previous task.
 | Settings                         | Tab, arrows, Space, archive and package controls                                                                | Language servers, nested forms and focus after list changes    |
 | Shortcut recording               | Enter, combination, Escape, Backspace, conflict owner, return to the command after editing                      | System-level shortcut interception on each platform            |
 | Context menus                    | Shift+F10, arrows, Enter, Space and Escape                                                                      | Check every trigger, nested menus and focus restoration        |
-| New space and project            | Tab traversal and form actions                                                                                  | File picker return and validation errors                       |
+| Archive                          | Tab, restore, deletion confirmation and return focus                                                            | Check large archives                                           |
+| New space and project            | Tab, form actions and Alt+Shift+Up/Down for folder order                                                        | File picker return and validation errors                       |
 | Authentication and confirmations | Tab, Shift+Tab, Enter, Space and Escape                                                                         | Browser return and focus after asynchronous changes            |
 | Application menus and toolbar    | Platform menu commands and panel shortcuts                                                                      | Windows menu bar, status controls, panel resizing and ordering |
 | Notifications and updates        | Command/Ctrl+Shift+8 for history, F6 for updates, Tab, scrolling, dismissal, download and installation controls | Installation handoff requires a packaged build                 |

@@ -163,6 +163,15 @@ pub(crate) fn toolbar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<
     panel(form(content.into()))
 }
 
+/// Give the top floating toolbar the first Shift+F6 when no panel has focus.
+pub(crate) fn floating_toolbar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content: form(content.into()),
+        scope: Scope::FloatingPanel,
+    })
+}
+
 /// Enter a form at its main field, retaining visual Tab order inside the form.
 pub(crate) fn primary_field<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
@@ -240,6 +249,7 @@ pub(crate) fn menu<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a
 enum Scope {
     Modal,
     Panel,
+    FloatingPanel,
     Primary(&'static str),
     Filtered(&'static str),
     Rows(Option<&'static str>),
@@ -400,6 +410,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
             Scope::Tree { popup: false }
                 | Scope::Filtered(_)
                 | Scope::Panel
+                | Scope::FloatingPanel
                 | Scope::Primary(_)
                 | Scope::Strip { .. }
         );
@@ -422,6 +433,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                 layout.bounds(),
                 &mut PanelBoundary::End {
                     header: matches!(self.scope, Scope::Strip { header: true }),
+                    floating: self.scope == Scope::FloatingPanel,
                 },
             );
         }
@@ -649,7 +661,7 @@ pub(crate) struct FocusedShell;
 
 enum PanelBoundary {
     Start(Option<iced::widget::Id>),
-    End { header: bool },
+    End { header: bool, floating: bool },
 }
 
 #[derive(Default)]
@@ -659,6 +671,7 @@ struct Panels {
     preferred: Option<iced::widget::Id>,
     targets: Vec<usize>,
     first_panel: usize,
+    floating: Option<usize>,
     active: Option<usize>,
     shell: bool,
 }
@@ -683,10 +696,13 @@ impl Operation for Panels {
                 self.start = Some(self.index);
                 self.preferred = preferred.clone();
             }
-            Some(PanelBoundary::End { header }) => {
+            Some(PanelBoundary::End { header, floating }) => {
                 if let Some(start) = self.start.take()
                     && self.index > start
                 {
+                    if *floating {
+                        self.floating = Some(start);
+                    }
                     self.targets.push(start);
                     if *header {
                         self.first_panel = self.targets.len();
@@ -718,6 +734,9 @@ impl Panels {
         let count = self.targets.len();
         if count == 0 || (self.shell && !reverse) {
             return None;
+        }
+        if reverse && self.active.is_none() && self.floating.is_some() {
+            return self.floating;
         }
         let index = if reverse {
             (self.active.unwrap_or(self.first_panel) + count - 1) % count

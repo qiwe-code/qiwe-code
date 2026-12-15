@@ -1428,15 +1428,18 @@ impl App {
             Message::RemoveProjectFromSpace => return self.change_selected_projects(None),
             Message::SetProjectPinned(space, path, pinned) => {
                 self.project_menu = None;
-                if let Some(project) = self.workspace.spaces.get_mut(space).and_then(|group| {
-                    group
-                        .projects
-                        .iter_mut()
-                        .find(|project| project.directory == path)
-                }) && project.pinned != pinned
+                if let Some((index, project)) =
+                    self.workspace.spaces.get_mut(space).and_then(|group| {
+                        group
+                            .projects
+                            .iter_mut()
+                            .enumerate()
+                            .find(|(_, project)| project.directory == path)
+                    })
+                    && project.pinned != pinned
                 {
                     project.pinned = pinned;
-                    return self.save();
+                    return Task::batch([self.save(), self.focus_sidebar_row(space, Some(index))]);
                 }
             }
             Message::WindowOpened(id) => return self.window_opened(id),

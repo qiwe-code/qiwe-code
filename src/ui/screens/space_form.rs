@@ -80,15 +80,38 @@ fn form<'a>(
                 .file_name()
                 .unwrap_or(directory.as_os_str())
                 .to_string_lossy();
+            let remove = Message::Space(spaces::Message::RemoveProject(index));
+            let button = IconButton::Inline(36.).button(
+                Icon::Close,
+                (!app.picking).then_some(remove.clone()),
+                false,
+            );
+            let button = if app.picking {
+                button.into()
+            } else {
+                crate::ui::focus::tree_row(
+                    format!("draft-folder-{index}"),
+                    button,
+                    remove,
+                    0,
+                    None,
+                    None,
+                )
+            };
             let remove = tooltip::view(
-                container(IconButton::Inline(36.).button(
-                    Icon::Close,
-                    (!app.picking).then_some(Message::Space(spaces::Message::RemoveProject(index))),
-                    false,
-                ))
-                .id(format!("space-remove-project-{index}")),
+                container(button).id(format!("space-remove-project-{index}")),
                 text(app.i18n.text(Key::RemoveProject)).size(12),
                 tooltip::Position::Bottom,
+            );
+            let remove = reorder::keyboard_row(
+                &app.workspace.preferences.shortcuts,
+                remove.into(),
+                move |down| {
+                    let to = index.checked_add_signed(if down { 1 } else { -1 })?;
+                    (!app.picking && to < draft.directories.len()).then_some(Message::Space(
+                        spaces::Message::MoveProject(None, index, to),
+                    ))
+                },
             );
             folders = folders.push(
                 container(
@@ -127,7 +150,7 @@ fn form<'a>(
             )
         };
         projects = projects.push(
-            scrollable(folders)
+            scrollable(crate::ui::focus::rows(folders))
                 .id("space-project-list")
                 .style(theme::scroll)
                 .height(

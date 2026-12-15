@@ -513,6 +513,7 @@ fn selection_count(app: &App, count: usize) -> String {
 }
 
 fn sidebar(app: &App) -> Element<'_, Message> {
+    use crate::ui::focus::{self, KeyboardButton};
     const SIDE_INSET: f32 = 12.;
 
     let tooltip_side = if app.workspace.preferences.spaces_sidebar_right {
@@ -531,14 +532,18 @@ fn sidebar(app: &App) -> Element<'_, Message> {
                 Key::Spaces
             })
         });
-    let action = |id, icon, key, message, selected| {
+    let action = |id: &'static str, icon, key, message: Option<Message>, selected| {
         let size = if icon == Icon::Plus {
             IconButton::Inline(theme::SPACE_ACTION_SIZE)
         } else {
             IconButton::Compact
         };
         tooltip::view(
-            container(size.button(icon, message, selected)).id(id),
+            container(
+                size.button(icon, message.clone(), selected)
+                    .keyboard_action(format!("spaces-action-{id}"), message),
+            )
+            .id(id),
             text(app.i18n.text(key)).size(12),
             tooltip::Position::Bottom,
         )
@@ -619,11 +624,29 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     let browser = context_menu::fallback(browser, |point| {
         Message::Space(spaces::Message::SidebarMenu(Some(point)))
     });
-    let sidebar = column![
-        navigation,
-        space().height(8),
-        crate::ui::focus::file_list(browser, false)
-    ];
+    let empty = if app.show_all_projects {
+        app.workspace
+            .spaces
+            .iter()
+            .all(|space| space.projects.is_empty())
+    } else {
+        app.workspace.spaces.is_empty()
+    };
+    let navigation = if empty {
+        focus::panel(navigation)
+    } else {
+        navigation.into()
+    };
+    let sidebar = focus::form(
+        column![
+            context_menu::trigger(focus::inline_strip(navigation), |point| Message::Space(
+                spaces::Message::SidebarMenu(Some(point))
+            )),
+            space().height(8),
+            focus::file_list(browser, false)
+        ]
+        .into(),
+    );
     container(sidebar)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -769,24 +792,25 @@ fn space_groups(app: &App, tooltip_side: tooltip::Position) -> Element<'_, Messa
             .on_press(Message::ToggleSpace(space_index))
             .style(theme::action(false));
         let chevron = container(chevron).id(format!("space-chevron-{space_index}"));
+        let heading = crate::ui::focus::tree_row(
+            format!("space:{space_index}"),
+            container(hover_action::sides(
+                heading,
+                chevron,
+                settings,
+                animate_actions,
+            ))
+            .id(format!("space-group-{space_index}"))
+            .padding([1, 0])
+            .width(Length::Fill)
+            .style(theme::space_heading),
+            Message::ToggleSpace(space_index),
+            0,
+            Some(!collapsed),
+            Some(Message::ToggleSpace(space_index)),
+        );
         group_body = group_body.push(context_menu::trigger(
-            crate::ui::focus::tree_row(
-                format!("space:{space_index}"),
-                container(hover_action::sides(
-                    heading,
-                    chevron,
-                    settings,
-                    animate_actions,
-                ))
-                .id(format!("space-group-{space_index}"))
-                .padding([1, 0])
-                .width(Length::Fill)
-                .style(theme::space_heading),
-                Message::ToggleSpace(space_index),
-                0,
-                Some(!collapsed),
-                None,
-            ),
+            reorderable_row(app, heading, space_index, None),
             move |point| Message::SpaceMenu(space_index, point),
         ));
         if slide.is_none() && collapsed {
@@ -1323,6 +1347,19 @@ impl canvas::Program<Message, Theme, Renderer> for ProjectBranch {
     }
 }
 
+fn reorderable_row<'a>(
+    app: &'a App,
+    row: Element<'a, Message>,
+    space: usize,
+    project: Option<usize>,
+) -> Element<'a, Message> {
+    reorder::keyboard_row(&app.workspace.preferences.shortcuts, row, move |down| {
+        can_reorder_projects(app).then_some(Message::Space(spaces::Message::ReorderRow(
+            space, project, down,
+        )))
+    })
+}
+
 fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element<'_, Message> {
     let group = &app.workspace.spaces[space_index];
     let project = &group.projects[project_index];
@@ -1414,8 +1451,9 @@ fn project_entry(app: &App, space_index: usize, project_index: usize) -> Element
         Message::SelectProject(space_index, project_index),
         usize::from(!app.show_all_projects && !project.pinned),
         None,
-        None,
+        Some(Message::ToggleProjectSelection(space_index, path.clone())),
     );
+    let entry = reorderable_row(app, entry, space_index, Some(project_index));
     context_menu::trigger(entry, move |point| {
         Message::ProjectMenu(space_index, path.clone(), point)
     })

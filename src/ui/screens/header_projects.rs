@@ -6,6 +6,7 @@ use crate::{
     i18n::Key,
     ui::{
         context_menu, ellipsis,
+        focus::{self, KeyboardButton},
         icons::{Icon, sized_icon},
         presentation::short,
         theme,
@@ -32,7 +33,7 @@ pub(super) fn title(app: &App) -> Element<'_, Message> {
         let control = button(heading(short(&space.name, 24)))
             .padding(title_padding)
             .style(theme::action(app.header_projects.is_some()))
-            .on_press(Message::OpenHeaderProjects);
+            .keyboard_action("header-space-switcher", Message::OpenHeaderProjects);
         let space = context_menu::trigger(
             container(control).id("workspace-heading-space"),
             move |point| Message::SpaceMenu(index, point),
@@ -43,13 +44,17 @@ pub(super) fn title(app: &App) -> Element<'_, Message> {
             parts = parts
                 .push(text("•").size(15).style(theme::MUTED.text()))
                 .push(context_menu::trigger(
-                    container(heading(short(&project.name, 28)))
-                        .id("workspace-heading-project")
-                        .padding(title_padding),
+                    focus::setting(
+                        "header-project-switcher",
+                        container(heading(short(&project.name, 28)))
+                            .id("workspace-heading-project")
+                            .padding(title_padding),
+                        Message::OpenHeaderProjects,
+                    ),
                     move |point| Message::ProjectMenu(index, path.clone(), point),
                 ));
         }
-        parts.into()
+        focus::header_strip(parts)
     } else {
         heading(app.i18n.text(Key::Workspace)).into()
     };

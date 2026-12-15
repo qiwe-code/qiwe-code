@@ -1995,3 +1995,191 @@ fn the_empty_space_form_has_a_full_width_add_project_button() {
     assert_eq!(add.x, name.x);
     assert_eq!(add.width, name.width);
 }
+
+fn press(
+    ui: &mut iced_test::Simulator<AppMessage, iced::Theme>,
+    key: iced::keyboard::key::Named,
+    mods: iced::keyboard::Modifiers,
+) {
+    let mut event = iced_test::simulator::press_key(iced::keyboard::Key::Named(key), None);
+    if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { modifiers, .. }) = &mut event {
+        *modifiers = mods;
+    }
+    ui.simulate([event]);
+}
+
+#[test]
+fn header_and_sidebar_expose_project_and_space_menus_from_the_keyboard() {
+    use iced::{
+        keyboard::{Modifiers, key::Named::*},
+        widget::Id,
+    };
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = state(language);
+        app.workspace.create_space(
+            "Team".into(),
+            (0..22).map(|i| format!("api{i:02}").into()).collect(),
+        );
+        app.workspace.preferences.show_spaces_sidebar = true;
+        fn view(app: &App) -> iced_test::Simulator<'_, AppMessage, iced::Theme> {
+            iced_test::Simulator::with_size(settings(), (1080., 720.), app.view())
+        }
+        let mut ui = view(&app);
+        press(&mut ui, F6, Modifiers::SHIFT);
+        ui.tap_key(Enter);
+        let anchor = ui
+            .find(Id::new("workspace-heading-space"))
+            .unwrap()
+            .visible_bounds();
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(), [AppMessage::OpenHeaderProjects]),
+            "{messages:?}"
+        );
+        let _ = app.update(AppMessage::HeaderProjectsAnchor(0, anchor));
+        let mut ui = view(&app);
+        ui.tap_key(End);
+        assert!(
+            ui.find(Id::new("header-project-21"))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        press(&mut ui, F10, Modifiers::SHIFT);
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(),[AppMessage::ProjectMenu(0,path,point)] if path==&PathBuf::from("api21") && point.y < 720.),
+            "{messages:?}"
+        );
+        let _ = app.update(AppMessage::CloseHeaderProjects);
+        let mut ui = view(&app);
+        press(&mut ui, F6, Modifiers::SHIFT);
+        ui.tap_key(ArrowRight);
+        press(&mut ui, F10, Modifiers::SHIFT);
+        assert!(
+            ui.into_messages()
+                .any(|e| matches!(e, AppMessage::ProjectMenu(0, _, _)))
+        );
+        let mut ui = view(&app);
+        ui.tap_key(F6);
+        press(&mut ui, Tab, Modifiers::SHIFT);
+        press(&mut ui, F10, Modifiers::SHIFT);
+        assert!(
+            ui.into_messages()
+                .any(|e| matches!(e, AppMessage::Space(Message::SidebarMenu(Some(_)))))
+        );
+    }
+}
+
+#[test]
+fn sidebar_keyboard_selection_and_reordering_respect_pins_and_custom_shortcuts() {
+    use crate::domain::shortcuts::{Binding, Command};
+    use iced::keyboard::{Modifiers, key::Named::*};
+    let mut app = state(Language::English);
+    app.workspace
+        .create_space("Team".into(), vec!["api".into(), "web".into(), "z".into()]);
+    app.workspace
+        .create_space("Home".into(), vec!["docs".into()]);
+    app.workspace.select_project(0, 0);
+    app.workspace.preferences.show_spaces_sidebar = true;
+    let combo = Modifiers::SHIFT | Modifiers::ALT;
+    let keys = |app: &App, steps: usize, key, mods| {
+        let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+        ui.tap_key(F6);
+        for _ in 0..steps {
+            ui.tap_key(ArrowDown);
+        }
+        press(&mut ui, key, mods);
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    let messages = keys(&app, 2, Space, Modifiers::NONE);
+    assert!(
+        matches!(messages.as_slice(),[AppMessage::ToggleProjectSelection(0,path)] if path==&PathBuf::from("web")),
+        "{messages:?}"
+    );
+    for event in messages {
+        let _ = app.update(event);
+    }
+    assert_eq!(app.project_selection.take().unwrap().len(), 2);
+    app.workspace.spaces[0].projects[1].pinned = true;
+    let messages = keys(&app, 2, ArrowDown, combo);
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [AppMessage::Space(Message::ReorderRow(0, Some(0), true))]
+        ),
+        "{messages:?}"
+    );
+    for event in messages {
+        let _ = app.update(event);
+    }
+    assert_eq!(app.workspace.selected_project, Some(2));
+    assert_eq!(app.workspace.directory(), Some(&PathBuf::from("api")));
+    assert_eq!(app.workspace.spaces[0].projects[1].name, "z");
+    let messages = keys(&app, 1, ArrowDown, combo);
+    for event in messages {
+        let _ = app.update(event);
+    }
+    assert_eq!(app.workspace.selected_space, Some(1));
+    let _ = app.update(AppMessage::ToggleAllProjects);
+    let original = app.workspace.all_projects();
+    for event in keys(&app, 0, ArrowDown, combo) {
+        let _ = app.update(event);
+    }
+    assert_eq!(app.workspace.all_projects(), original);
+    for event in keys(&app, 1, ArrowDown, combo) {
+        let _ = app.update(event);
+    }
+    assert_eq!(app.workspace.all_projects()[2], original[1]);
+    app.workspace
+        .preferences
+        .shortcuts
+        .assign(
+            Command::GoToFile,
+            Binding {
+                key: "ArrowUp".into(),
+                alt: true,
+                shift: true,
+                control: false,
+                super_key: false,
+            },
+        )
+        .unwrap();
+    assert!(
+        !keys(&app, 2, ArrowUp, combo)
+            .iter()
+            .any(|event| matches!(event, AppMessage::Space(Message::ReorderRow(..))))
+    );
+}
+
+#[test]
+fn keyboard_moves_draft_folders_without_touching_the_saved_space() {
+    use iced::{
+        keyboard::{Modifiers, key::Named::*},
+        widget::Id,
+    };
+    let mut app = state(Language::Russian);
+    app.workspace
+        .create_space("Team".into(), vec!["api".into(), "web".into()]);
+    let _ = app.update_space(Message::Edit(0));
+    let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+    ui.click(Id::new("space-name")).unwrap();
+    ui.tap_key(Tab);
+    press(&mut ui, ArrowDown, Modifiers::SHIFT | Modifiers::ALT);
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, AppMessage::Space(Message::MoveProject(None, 0, 1)))),
+        "{messages:?}"
+    );
+    for event in messages {
+        let _ = app.update(event);
+    }
+    assert_eq!(
+        app.space_draft.as_ref().unwrap().directories[0],
+        PathBuf::from("web")
+    );
+    let _ = app.update_space(Message::Cancel);
+    assert_eq!(app.workspace.spaces[0].projects[0].name, "api");
+}

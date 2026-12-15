@@ -66,6 +66,7 @@ pub(crate) enum Message {
     MoveProject(Option<usize>, usize, usize),
     MoveInAllProjects(usize, usize),
     MoveSpace(usize, usize),
+    ReorderRow(usize, Option<usize>, bool),
     DropProject {
         source: usize,
         path: PathBuf,
@@ -116,6 +117,36 @@ impl App {
         ))
     }
 
+    fn focus_archive(&self, entry: ArchivedEntry, cancel: bool) -> Task<AppMessage> {
+        if self.settings_tab != super::SettingsTab::Archive {
+            return Task::none();
+        }
+        let id = match entry {
+            ArchivedEntry::Space(index) => self
+                .workspace
+                .archived_spaces
+                .len()
+                .checked_sub(1)
+                .map(|last| format!("space-{}", index.min(last))),
+            ArchivedEntry::Project(space, path) => {
+                self.workspace.spaces.get(space).and_then(|group| {
+                    let index = group
+                        .archived_projects
+                        .iter()
+                        .position(|p| p.directory == path)
+                        .or_else(|| group.archived_projects.len().checked_sub(1))?;
+                    Some(format!("project-{space}-{index}"))
+                })
+            }
+        };
+        let action = if cancel { "request" } else { "restore" };
+        let target = id.map_or_else(
+            || "settings:archive".to_owned(),
+            |id| format!("archive-{action}-{id}"),
+        );
+        crate::ui::focus::focus_and_reveal(target)
+    }
+
     pub(super) fn update_archive_delete(&mut self, event: ArchiveDelete) -> Task<AppMessage> {
         match event {
             ArchiveDelete::Request(entry)
@@ -126,6 +157,7 @@ impl App {
             {
                 self.archive_delete_request += 1;
                 self.archive_delete_confirmation = Some(entry);
+                return operation::focus("archive-cancel");
             }
             ArchiveDelete::Confirm(request)
                 if self.settings_tab == super::SettingsTab::Archive
@@ -134,17 +166,21 @@ impl App {
                 let Some(entry) = self.archive_delete_confirmation.take() else {
                     return Task::none();
                 };
-                let deleted = match entry {
-                    ArchivedEntry::Space(index) => self.workspace.delete_archived_space(index),
+                let deleted = match &entry {
+                    ArchivedEntry::Space(index) => self.workspace.delete_archived_space(*index),
                     ArchivedEntry::Project(index, path) => {
-                        self.workspace.delete_archived_project(index, &path)
+                        self.workspace.delete_archived_project(*index, path)
                     }
                 };
                 if deleted {
-                    return self.save();
+                    return Task::batch([self.save(), self.focus_archive(entry, false)]);
                 }
             }
-            ArchiveDelete::Cancel => self.archive_delete_confirmation = None,
+            ArchiveDelete::Cancel => {
+                if let Some(entry) = self.archive_delete_confirmation.take() {
+                    return self.focus_archive(entry, true);
+                }
+            }
             _ => {}
         }
         Task::none()
@@ -223,17 +259,25 @@ impl App {
         {
             return Task::none();
         }
-        self.project_menu = None;
+        let origin = self.project_menu.take();
         self.space_menu = None;
         self.header_projects = self
             .header_projects
             .filter(|(space, _)| self.workspace.selected_space == Some(*space));
         self.project_selection = None;
-        if let Some(target) = destination {
-            self.set_space_collapsed(target, false, Instant::now());
-        }
+        let expanding = destination
+            .is_some_and(|target| self.set_space_collapsed(target, false, Instant::now()));
         let load = self.sync_changed_projects(previous);
-        Task::batch([load, self.save()])
+        let focus = origin.map_or_else(Task::none, |(source, path, _)| {
+            let target = destination.unwrap_or(source);
+            let index = self.workspace.spaces.get(target).and_then(|group| {
+                group.projects.iter().position(|p| {
+                    p.directory == path && (!expanding || self.show_all_projects || p.pinned)
+                })
+            });
+            self.focus_sidebar_row(target, index)
+        });
+        Task::batch([load, self.save(), focus])
     }
 
     fn sync_changed_projects(&mut self, previous: Option<PathBuf>) -> Task<AppMessage> {
@@ -271,6 +315,100 @@ impl App {
         });
         self.space_request += 1;
         operation::focus("space-name")
+    }
+
+    pub(super) fn focus_sidebar_row(
+        &self,
+        space: usize,
+        project: Option<usize>,
+    ) -> Task<AppMessage> {
+        if !self.workspace.preferences.show_spaces_sidebar || self.header_projects.is_some() {
+            return Task::none();
+        }
+        let group = self.workspace.spaces.get(space);
+        let visible = project.filter(|&index| {
+            group.is_some_and(|group| {
+                group
+                    .projects
+                    .get(index)
+                    .is_some_and(|item| self.show_all_projects || item.pinned || !group.collapsed)
+            })
+        });
+        let id = if let Some(index) = visible {
+            format!("space:{space}:project:{index}")
+        } else if self.show_all_projects {
+            self.workspace.all_projects().first().map_or_else(
+                || "spaces-action-toggle-all-projects".to_owned(),
+                |(s, p)| format!("space:{s}:project:{p}"),
+            )
+        } else if group.is_some() {
+            format!("space:{space}")
+        } else {
+            "spaces-action-new-space".to_owned()
+        };
+        crate::ui::focus::focus_and_reveal(id)
+    }
+
+    fn reorder_row(
+        &mut self,
+        space: usize,
+        project: Option<usize>,
+        down: bool,
+    ) -> Task<AppMessage> {
+        let step = |index: usize| index.checked_add_signed(if down { 1 } else { -1 });
+        let Some(group) = self.workspace.spaces.get(space) else {
+            return Task::none();
+        };
+        let (message, target, index) = if let Some(index) = project {
+            let Some(item) = group.projects.get(index) else {
+                return Task::none();
+            };
+            if self.show_all_projects {
+                let rows = self.workspace.all_projects();
+                let Some(from) = rows.iter().position(|&row| row == (space, index)) else {
+                    return Task::none();
+                };
+                let Some(to) = step(from) else {
+                    return Task::none();
+                };
+                let Some(&(s, p)) = rows.get(to) else {
+                    return Task::none();
+                };
+                if self.workspace.spaces[s].projects[p].pinned != item.pinned {
+                    return Task::none();
+                }
+                (Message::MoveInAllProjects(from, to), space, Some(index))
+            } else {
+                if group.collapsed || item.pinned {
+                    return Task::none();
+                }
+                let mut visible = group.projects.iter().enumerate().filter(|(_, p)| !p.pinned);
+                let neighbor = if down {
+                    visible.find(|(i, _)| *i > index)
+                } else {
+                    visible.rfind(|(i, _)| *i < index)
+                };
+                let Some((to, _)) = neighbor else {
+                    return Task::none();
+                };
+                (
+                    Message::MoveProject(Some(space), index, to),
+                    space,
+                    Some(to),
+                )
+            }
+        } else {
+            let Some(to) =
+                step(space).filter(|&i| i < self.workspace.spaces.len() && !self.show_all_projects)
+            else {
+                return Task::none();
+            };
+            (Message::MoveSpace(space, to), to, None)
+        };
+        Task::batch([
+            self.update_space(message),
+            self.focus_sidebar_row(target, index),
+        ])
     }
 
     pub(super) fn update_space(&mut self, message: Message) -> Task<AppMessage> {
@@ -322,6 +460,7 @@ impl App {
                     self.space_menu = None;
                     self.header_projects = None;
                     self.space_delete_confirmation = Some(index);
+                    return operation::focus("space_form-cancel-delete");
                 }
             }
             Message::ConfirmDelete => {
@@ -333,20 +472,29 @@ impl App {
             Message::ArchiveProject(index, path) if self.can_change_space_membership() => {
                 let previous = self.workspace.directory().cloned();
                 if self.workspace.archive_project(index, &path) {
-                    return self.finish_membership_change(previous);
+                    return Task::batch([
+                        self.finish_membership_change(previous),
+                        self.focus_sidebar_row(index, None),
+                    ]);
                 }
             }
             Message::RestoreSpace(index) if self.can_change_space_membership() => {
                 let previous = self.workspace.directory().cloned();
                 if self.workspace.restore_space(index) {
                     self.archive_delete_confirmation = None;
-                    return self.finish_membership_change(previous);
+                    return Task::batch([
+                        self.finish_membership_change(previous),
+                        self.focus_archive(ArchivedEntry::Space(index), false),
+                    ]);
                 }
             }
             Message::RestoreProject(index, path) if self.can_change_space_membership() => {
                 let previous = self.workspace.directory().cloned();
                 if self.workspace.restore_project(index, &path) {
-                    return self.finish_membership_change(previous);
+                    return Task::batch([
+                        self.finish_membership_change(previous),
+                        self.focus_archive(ArchivedEntry::Project(index, path), false),
+                    ]);
                 }
             }
             Message::SidebarMenu(point) => {
@@ -417,6 +565,11 @@ impl App {
                 let selection = self.project_selection_for(source, &path);
                 return self.change_projects(&selection, Some(target), before.as_deref());
             }
+            Message::ReorderRow(space, project, down)
+                if self.can_change_space_membership() && self.space_draft.is_none() =>
+            {
+                return self.reorder_row(space, project, down);
+            }
             Message::MoveSpace(from, to)
                 if self.loaded
                     && !self.picking
@@ -469,6 +622,7 @@ impl App {
                 {
                     let directory = draft.directories.remove(from);
                     draft.directories.insert(to, directory);
+                    return crate::ui::focus::focus_and_reveal(format!("draft-folder-{to}"));
                 }
             }
             Message::ScrollProjects(space, offset) if !self.picking => {
@@ -486,6 +640,7 @@ impl App {
                     && index < draft.directories.len()
                 {
                     draft.directories.remove(index);
+                    return crate::ui::focus::focus_and_reveal("space_form-attach");
                 }
             }
             Message::Create if self.loaded && !self.picking => {
@@ -511,15 +666,24 @@ impl App {
                 return Task::batch([load, self.save()]);
             }
             Message::Cancel | Message::CancelDelete if self.space_delete_confirmation.is_some() => {
-                self.space_delete_confirmation = None;
-                if self.space_draft.is_some() {
-                    return operation::focus("space-name");
+                if let Some(index) = self.space_delete_confirmation.take() {
+                    return if self.space_draft.is_some() {
+                        operation::focus("space_form-delete")
+                    } else {
+                        self.focus_sidebar_row(index, None)
+                    };
                 }
             }
             Message::Cancel if self.space_draft.is_some() => {
-                self.space_draft = None;
+                let editing = self.space_draft.take().and_then(|draft| draft.editing);
                 self.space_request += 1;
                 self.picking = false;
+                if let Some(index) = editing {
+                    return self.focus_sidebar_row(index, None);
+                }
+                if self.workspace.preferences.show_spaces_sidebar {
+                    return operation::focus("spaces-action-new-space");
+                }
             }
             _ => {}
         }
@@ -553,7 +717,11 @@ impl App {
         self.remap_space_slides(|space| {
             (space != index).then(|| space - usize::from(space > index))
         });
-        self.finish_membership_change(previous)
+        let next = index.min(self.workspace.spaces.len().saturating_sub(1));
+        Task::batch([
+            self.finish_membership_change(previous),
+            self.focus_sidebar_row(next, None),
+        ])
     }
 
     fn cancel_archived_project_deletion(&mut self) {

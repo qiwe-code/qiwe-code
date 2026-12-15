@@ -236,7 +236,7 @@ pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
                     .size(15),
             );
             context_menu::on_focused_key(
-                focus::toolbar(search_window(
+                focus::floating_toolbar(search_window(
                     app,
                     false,
                     heading,
