@@ -13,6 +13,7 @@ impl App {
             NotificationHistory | ProjectFiles | GoToFile | RecentFiles | RecentLocations
             | NavigationBar | Bookmarks | Structure | Dependencies | FindInFiles
             | ProjectSymbols => true,
+            FileHistory => self.panel_available(ModuleId::Git) && self.history_target().is_some(),
             WorkingChanges | Git => self.panel_available(ModuleId::Git),
             Terminal => self.panel_available(ModuleId::Terminal),
             Docker => self.panel_available(ModuleId::Docker),

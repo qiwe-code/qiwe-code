@@ -42,7 +42,8 @@ use crate::{
     i18n::{FluentArgs, Key},
     modules::git::log::Action,
     ui::{
-        context_menu, ellipsis,
+        context_menu, ellipsis, focus,
+        focus::KeyboardButton,
         icons::{Icon, sized_icon},
         presentation::{IconButton, divider, error_key, vertical_divider},
         theme,
@@ -72,12 +73,13 @@ fn log_view(app: &App, id: u64, editor_log: bool) -> Element<'_, Message> {
             container(
                 row![
                     git::log_tabs(ctx).map(crate::app::modules::git_message),
-                    IconButton::Compact.view(
+                    focus::panel(IconButton::Compact.keyboard_view(
+                        "file-history-hide",
                         &app.i18n,
                         Icon::Minus,
                         Key::HidePanel,
                         Some(crate::app::modules::git_message(git::Event::Hide))
-                    )
+                    ))
                 ]
                 .align_y(Alignment::Center)
             )
@@ -108,7 +110,8 @@ fn file_history<'a>(app: &'a App, file: &'a FileLog) -> Element<'a, Message> {
         .strip_prefix("refs/heads/")
         .or_else(|| file.reference.strip_prefix("refs/remotes/"))
         .unwrap_or(&file.reference);
-    let branch = context_menu::anchored(
+    let branch = focus::menu_trigger(
+        "file-history-branches",
         container(
             theme::compact_button(format!("{} · {} ⌄", t(Key::GitLogBranch), reference))
                 .style(theme::action(false)),
@@ -117,28 +120,51 @@ fn file_history<'a>(app: &'a App, file: &'a FileLog) -> Element<'a, Message> {
         .id("history-branch"),
         |p| history(Event::Popup(Some((Popup::Branches, p)))),
     );
-    let tool = |icon, key, event| IconButton::Compact.view(&app.i18n, icon, key, event);
+    let tool =
+        |id, icon, key, event| IconButton::Compact.keyboard_view(id, &app.i18n, icon, key, event);
     let toolbar = row![
+        theme::compact_field(&t(Key::SearchCommits), &file.query)
+            .id("file-history-search")
+            .on_input(|query| history(Event::Search(query)))
+            .width(165),
         branch,
-        tool(Icon::Refresh, Key::Refresh, Some(history(Event::Refresh))),
         tool(
-            Icon::SplitDiff,
-            Key::GitLogDiff,
-            (!file.files.is_empty()).then(|| history(Event::Diff(None)))
+            "file-history-refresh",
+            Icon::Refresh,
+            Key::Refresh,
+            Some(history(Event::Refresh))
         ),
         tool(
+            "file-history-diff",
+            Icon::SplitDiff,
+            Key::GitLogDiff,
+            file.selected
+                .and_then(|i| file.rows.get(i))
+                .filter(|row| file.files.iter().any(|change| change.path == row.path))
+                .map(|_| history(Event::Diff(None)))
+        ),
+        tool(
+            "file-history-affected",
             Icon::List,
             Key::GitLogAffected,
             Some(history(Event::Toggle(Opt::Affected)))
         ),
-        context_menu::anchored(
-            container(tool(Icon::Eye, Key::GitLogView, None)).id("history-options"),
+        focus::menu_trigger(
+            "file-history-options",
+            container(IconButton::Compact.view(&app.i18n, Icon::Eye, Key::GitLogView, None))
+                .id("history-options"),
             |p| history(Event::Popup(Some((Popup::Options, p))))
         ),
-        space().width(Length::Fill)
     ]
     .align_y(Alignment::Center)
     .spacing(3);
+    let toolbar = focus::toolbar(
+        scrollable(toolbar)
+            .direction(iced::widget::scrollable::Direction::Horizontal(
+                iced::widget::scrollable::Scrollbar::hidden(),
+            ))
+            .width(Length::Fill),
+    );
     let mut left = column![
         iced::widget::responsive(move |size| revision_list(app, file, size.height))
             .height(Length::Fill)
@@ -161,16 +187,34 @@ fn file_history<'a>(app: &'a App, file: &'a FileLog) -> Element<'a, Message> {
     let mut right = Column::new().width(Length::Fill);
     if has(Opt::Affected) {
         let files = Column::with_children(file.files.iter().enumerate().map(|(index, f)| {
-            button(ellipsis::text(format!("{}  {}", f.status, f.path), 12.))
-                .width(Length::Fill)
-                .style(theme::action(false))
-                .on_press(history(Event::Diff(Some(index))))
-                .into()
+            let action = history(Event::Diff(Some(index)));
+            focus::tree_row(
+                format!("affected-{}-{index}", app.logs.active),
+                button(ellipsis::text(format!("{}  {}", f.status, f.path), 12.))
+                    .width(Length::Fill)
+                    .style(theme::action(false))
+                    .on_press(action.clone()),
+                action,
+                0,
+                None,
+                None,
+            )
         }));
-        right = right.push(scrollable(files).height(Length::Fill).style(theme::scroll));
+        right = right.push(focus::file_list(
+            scrollable(files)
+                .height(Length::Fill)
+                .style(theme::scroll)
+                .into(),
+            false,
+        ));
     }
     if has(Opt::Preview) {
-        right = right.push(git::patch_view(&file.patch));
+        let patch = git::patch_view(&file.patch);
+        right = right.push(if file.patch.is_empty() {
+            patch
+        } else {
+            focus::panel(focus::reading("file-history-patch", patch))
+        });
     }
     let body: Element<'_, Message> = if !has(Opt::Preview) && !has(Opt::Affected) {
         left.into()
@@ -204,11 +248,17 @@ pub(super) fn popup<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a,
             .push(text(format!("{} · {}", &commit.id[..8], path)).size(13))
             .push(
                 modal::actions()
-                    .push(theme::text_button(t(Key::Cancel)).on_press(cancel.clone()))
+                    .push(
+                        theme::text_button(t(Key::Cancel))
+                            .keyboard_action("cancel-file-revert", cancel.clone()),
+                    )
                     .push(
                         theme::text_button(t(Key::GitFileRevert))
                             .style(theme::danger)
-                            .on_press(Message::Log(Action::ApplyRevert)),
+                            .keyboard_action(
+                                "confirm-file-revert",
+                                Message::Log(Action::ApplyRevert),
+                            ),
                     ),
             );
         return modal::overlay(base, dialog.into(), 520., cancel);
@@ -307,13 +357,21 @@ pub(super) fn popup<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a,
                 if let Some((_, path)) = app.history_target() {
                     let mut args = FluentArgs::new();
                     args.set("file", path.rsplit('/').next().unwrap_or_default());
-                    items = items.push(
-                        context_menu::action(
-                            Key::GitFileHistory,
-                            app.i18n.format(Key::GitFileHistory, &args),
-                        )
-                        .on_press(Message::Log(Action::History)),
+                    let command = crate::domain::shortcuts::Command::FileHistory;
+                    let shortcuts = &app.workspace.preferences.shortcuts;
+                    let mut label = context_menu::label(
+                        Key::GitFileHistory,
+                        app.i18n.format(Key::GitFileHistory, &args),
                     );
+                    if !shortcuts.conflict(command) {
+                        label = label.push(
+                            text(shortcuts.binding(command).compact_label())
+                                .size(12)
+                                .style(theme::MUTED.text()),
+                        );
+                    }
+                    items = items
+                        .push(context_menu::row(label).on_press(Message::Log(Action::History)));
                 }
                 items
                     .push(context_menu::separator())
@@ -423,12 +481,16 @@ fn revision_list<'a>(app: &'a App, file: &'a FileLog, height: f32) -> Element<'a
     } else if file.rows.is_empty() && file.error.is_none() {
         list = list.push(text(t(Key::NoCommits)).size(12));
     }
-    let first = ((file.offset / 24.) as usize)
-        .saturating_sub(6)
-        .min(file.rows.len());
-    let end = (first + (height / 24.).ceil() as usize + 12).min(file.rows.len());
+    let total = file.result_count();
+    if total == 0 && !file.rows.is_empty() {
+        list = list.push(text(t(Key::NoResults)).size(12));
+    }
+    let id = app.logs.active;
+    let window = focus::VirtualRows::new(total, 24., height, file.offset);
+    let (first, end) = (window.start, window.end);
     list = list.push(space().height(first as f32 * 24.));
-    for (index, row) in file.rows.iter().enumerate().take(end).skip(first) {
+    for index in (first..end).filter_map(|position| file.result_index(position)) {
+        let row = &file.rows[index];
         let c = &row.commit;
         let mut line = iced::widget::Row::new()
             .spacing(8)
@@ -452,21 +514,36 @@ fn revision_list<'a>(app: &'a App, file: &'a FileLog, height: f32) -> Element<'a
         if has(Opt::Hash) {
             line = line.push(text(&c.id[..8]).size(12).font(iced::Font::MONOSPACE));
         }
-        list = list.push(
+        let action = history(Event::Select(index));
+        list = list.push(focus::tree_row(
+            FileLog::row_id(id, index),
             button(line.push(ellipsis::text(c.subject.as_str(), 12.)))
                 .width(Length::Fill)
                 .height(24)
                 .padding([4, 8])
                 .style(theme::tree_item(file.selected == Some(index)))
-                .on_press(history(Event::Select(index))),
-        );
+                .on_press(action.clone()),
+            action,
+            0,
+            None,
+            None,
+        ));
     }
-
-    list = list.push(space().height((file.rows.len() - end) as f32 * 24.));
-    scrollable(list)
+    list = list.push(space().height((total - end) as f32 * 24.));
+    let content = scrollable(list)
         .id("file-history-list")
         .on_scroll(|v| history(Event::Scroll(v.absolute_offset().y)))
         .height(Length::Fill)
-        .style(theme::scroll)
-        .into()
+        .style(theme::scroll);
+    let Some(entry) = file.result_index(window.first_visible()) else {
+        return content.into();
+    };
+    focus::virtual_list(
+        content,
+        FileLog::row_id(id, entry).into(),
+        move |row, key| {
+            let (position, offset, _) = window.navigate(row, key)?;
+            Some(history(Event::Focus(file.result_index(position)?, offset)))
+        },
+    )
 }

@@ -666,13 +666,21 @@ week. Page Up and Page Down change the month. Home and End select the first or l
 navigation. Press Enter on each endpoint, then Tab and Enter to apply. Escape closes the calendar
 without applying the range.
 
-Select a project file and open **Show History** from the same menu. The history starts at HEAD and
-follows renames. Choose another branch to inspect its revisions. Select a revision to preview its
-patch. **Show diff** opens the full comparison in the editor. **Show all affected files** lists
-every file in the commit. Select a file to open its comparison. Use **View options** to change
-columns, show commit details, or move the preview below the list. Enable **GPG signature** to
-request verification from Git. The column uses Git’s signature status codes. For example, G
-indicates a good signature, B indicates a bad signature, and N indicates an unsigned commit.
+Select a project file and press Command+Shift+Y on macOS or Ctrl+Shift+Y on Windows and Linux. You
+can also choose **Show File History** in action search or use the log menu. Type a subject, author,
+date, commit ID or path in the search field. Each history tab keeps its own query. Use Tab for
+branch selection, refresh, comparison, affected files and view options. Press F6 to reach revisions.
+Use arrows, Page Up, Page Down, Home and End to move through results. Press Enter to preview the
+focused revision. Use F6 again to reach affected files or the preview. Use Left and Right to scroll
+wide patches. Shift+F6 returns to the previous panel.
+
+The history starts at HEAD and follows renames. Choose another branch to inspect its revisions.
+Select a revision to preview its patch. **Show diff** opens the full comparison in the editor.
+**Show all affected files** lists every file in the commit. Select a file to open its comparison.
+Use **View options** to change columns, show commit details, or move the preview below the list.
+Enable **GPG signature** to request verification from Git. The column uses Git’s signature status
+codes. For example, G indicates a good signature, B indicates a bad signature, and N indicates an
+unsigned commit.
 
 Drag either vertical separator to resize the branches, history, and changed-files columns. Column
 widths remain available during the current application session. Commit titles and branch names keep

@@ -85,6 +85,7 @@ pub(crate) fn title(command: Command) -> Key {
         Command::CommitRollback => Key::CommitRollback,
         Command::FindAction => Key::FindAction,
         Command::NotificationHistory => Key::NotificationHistory,
+        Command::FileHistory => Key::ShowFileHistory,
         Command::ProjectFiles => Key::ProjectFiles,
         Command::WorkingChanges => Key::WorkingChanges,
         Command::Git => Key::Git,
@@ -96,6 +97,7 @@ pub(crate) fn title(command: Command) -> Key {
 
 pub(crate) fn command_message(command: Command) -> Option<Message> {
     match command {
+        Command::FileHistory => Some(Message::Log(crate::modules::git::log::Action::History)),
         Command::NotificationHistory => {
             Some(Message::Notification(super::notifications::Event::Open))
         }
@@ -300,6 +302,15 @@ impl App {
             return None;
         }
         match id {
+            ModuleId::Git
+                if self
+                    .logs
+                    .extra
+                    .get(&self.logs.active)
+                    .is_some_and(|log| log.file.is_some()) =>
+            {
+                Some("file-history-search")
+            }
             ModuleId::Git => Some("git-search"),
             ModuleId::Pipelines => Some("pipeline-search"),
             _ => None,

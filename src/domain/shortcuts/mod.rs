@@ -54,6 +54,7 @@ pub(crate) enum Command {
     DeploymentUpload,
     FindAction,
     NotificationHistory,
+    FileHistory,
     CommitGroup,
     CommitSettings,
     CommitHistory,
@@ -68,7 +69,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 60] = [
+    pub(crate) const ALL: [Self; 61] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -118,6 +119,7 @@ impl Command {
         Self::DeploymentUpload,
         Self::FindAction,
         Self::NotificationHistory,
+        Self::FileHistory,
         Self::CommitGroup,
         Self::CommitSettings,
         Self::CommitHistory,
@@ -148,7 +150,7 @@ impl Command {
             key: match self {
                 Self::CommitGroup => "G",
                 Self::CommitSettings => "K",
-                Self::CommitHistory => "Y",
+                Self::CommitHistory | Self::FileHistory => "Y",
                 Self::CommitAmend => "M",
                 Self::CommitRollback => "Z",
                 Self::FindAction => "P",
@@ -254,6 +256,7 @@ impl Command {
                     | Self::PreviousTab
                     | Self::FindAction
                     | Self::NotificationHistory
+                    | Self::FileHistory
                     | Self::GoToTypeDefinition
                     | Self::RunTest
                     | Self::Problems
@@ -404,6 +407,7 @@ impl Shortcuts {
                 | Command::PreviousTab
                 | Command::FindAction
                 | Command::NotificationHistory
+                | Command::FileHistory
                 | Command::CommitGroup
                 | Command::CommitSettings
                 | Command::CommitHistory

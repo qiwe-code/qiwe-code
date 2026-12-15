@@ -19,6 +19,7 @@ git-expand-branches = Развернуть все ветки
 git-collapse-branches = Свернуть все ветки
 git-new-log = Новая вкладка журнала Git
 git-editor-log = Открыть журнал Git в редакторе
+git-show-file-history = Показать историю файла
 git-file-history = Показать историю файла { $file }
 git-history-title = История · { $file }
 git-log-menu = Настройки журнала Git

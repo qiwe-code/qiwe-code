@@ -4144,6 +4144,133 @@ fn git_log_tabs_isolate_search_selection_and_editor_lifetime() {
 }
 
 #[test]
+fn file_history_action_requires_a_file_and_opens_the_searchable_panel() {
+    use crate::domain::shortcuts::Command;
+    use search_everywhere::{Row, Scope};
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = history_state(2, false);
+        app.i18n = Rc::new(I18n::new(language));
+        let label = app.i18n.text(Key::ShowFileHistory);
+        use search_everywhere::Event;
+        let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+        let command = Row::Command(Command::FileHistory);
+        assert!(
+            !app.search_everywhere
+                .dialog
+                .as_ref()
+                .unwrap()
+                .rows
+                .contains(&command)
+        );
+        app.files.selected_path = Some("project/src/file.rs".into());
+        app.workspace.preferences.show_git = false;
+        let _ = app.update_search_everywhere(Event::Changed(label));
+        assert_eq!(
+            app.search_everywhere.dialog.as_ref().unwrap().rows.first(),
+            Some(&command)
+        );
+        let _ = app.update_search_everywhere(Event::Selected);
+        assert!(app.workspace.preferences.show_git);
+        assert_eq!(app.panel_search_input(), Some("file-history-search"));
+        assert_eq!(
+            app.logs.extra[&app.logs.active].file.as_ref().unwrap().path,
+            "src/file.rs"
+        );
+    }
+}
+
+#[test]
+fn file_history_keyboard_preserves_revision_identity_after_search_and_paging() {
+    use iced::keyboard::key::Named;
+    use logs::{Event, OptionKey, Popup};
+    let mut app = history_state(1000, false);
+    app.files.selected_path = Some("project/src/file.rs".into());
+    let _ = app.update_log(crate::modules::git::log::Action::History);
+    let id = app.logs.active;
+    let rows = app
+        .repository
+        .as_ref()
+        .unwrap()
+        .commits
+        .iter()
+        .map(|entry| repository::FileRevision {
+            commit: entry.commit.clone(),
+            path: "src/file.rs".into(),
+            signature: String::new(),
+            committed: String::new(),
+        })
+        .collect();
+    let _ = app.update_file_history(Event::Loaded(id, 1, Ok(rows)));
+    let _ = app.update_file_history(Event::Preview(
+        id,
+        2,
+        Ok((
+            ["src/file.rs", "src/other.rs"]
+                .into_iter()
+                .map(|path| ChangedFile {
+                    path: path.into(),
+                    status: 'M',
+                    original: None,
+                })
+                .collect(),
+            "+line".into(),
+        )),
+    ));
+    let _ = app.update_file_history(Event::Toggle(OptionKey::Affected));
+    let _ = app.update_file_history(Event::Search("COMMIT 09".into()));
+    let run = |app: &App, keys: &[Named]| {
+        let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+        ui.click(iced::widget::Id::new("file-history-search"))
+            .unwrap();
+        for key in keys {
+            ui.tap_key(*key);
+        }
+        let mut messages = ui.into_messages();
+        assert!(matches!(messages.next(), Some(Message::PaneClicked(_))));
+        messages.collect::<Vec<_>>()
+    };
+    let messages = run(&app, &[Named::Tab, Named::Enter]);
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::FileHistory(Event::Popup(Some((
+                Popup::Branches,
+                _
+            ))))]
+        ),
+        "{messages:?}"
+    );
+    let messages = run(&app, &[Named::F6, Named::ArrowDown, Named::Enter]);
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::FileHistory(Event::Select(2))]
+        ),
+        "{messages:?}"
+    );
+    let messages = run(&app, &[Named::F6, Named::End]);
+    assert!(
+        matches!(messages.as_slice(),[Message::FileHistory(Event::Focus(100,offset))] if *offset > 0.),
+        "{messages:?}"
+    );
+    let _ = app.update(messages.into_iter().next().unwrap());
+    assert!(app.logs.extra[&id].file.as_ref().unwrap().offset > 0.);
+    let _ = app.update_file_history(Event::Search(String::new()));
+    assert_eq!(app.logs.extra[&id].file.as_ref().unwrap().offset, 0.);
+    let messages = run(
+        &app,
+        &[Named::F6, Named::F6, Named::ArrowDown, Named::Enter],
+    );
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::FileHistory(Event::Diff(Some(1)))]
+        ),
+        "{messages:?}"
+    );
+}
+
+#[test]
 fn git_log_menu_offers_history_only_with_a_selected_file() {
     use crate::modules::git::log::Action;
     use iced::widget::Id;
@@ -4206,6 +4333,21 @@ fn commit_file_tools_follow_the_selected_revision_and_ignore_late_previews() {
     assert_eq!(app.modules.git.files.patch, "right");
     let _ = app.update(panel(Panel::Revert));
     assert_eq!(app.logs.revert.as_ref().unwrap().2, "lib/b.rs");
+    for (tabs, expected) in [(0, None), (1, Some(false)), (2, Some(true))] {
+        let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+        for _ in 0..tabs {
+            ui.tap_key(iced::keyboard::key::Named::Tab);
+        }
+        ui.tap_key(iced::keyboard::key::Named::Enter);
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        let actual = match messages.as_slice() {
+            [] => None,
+            [Message::Log(Action::CancelRevert)] => Some(false),
+            [Message::Log(Action::ApplyRevert)] => Some(true),
+            _ => panic!("{messages:?}"),
+        };
+        assert_eq!(actual, expected);
+    }
     let _ = app.update(Message::Log(Action::CancelRevert));
     assert!(app.logs.revert.is_none());
     let _ = app.update(panel(Panel::History));

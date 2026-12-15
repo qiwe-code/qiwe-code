@@ -684,6 +684,7 @@ message_keys! {
     GitNewLog => "git-new-log",
     GitEditorLog => "git-editor-log",
     GitFileHistory => "git-file-history",
+    ShowFileHistory => "git-show-file-history",
     GitHistoryTitle => "git-history-title",
     GitLogMenu => "git-log-menu",
     GitLogBranch => "git-log-branch",

@@ -654,3 +654,32 @@ fn commit_editor_does_not_override_consumed_or_custom_keys() {
     let _ = app.update_shortcuts(open);
     assert!(!app.file_panel_visible);
 }
+
+#[test]
+fn file_history_uses_the_physical_key_and_preserves_existing_assignments() {
+    use crate::domain::shortcuts::Shortcuts;
+    let resolve = |name: &str, bindings: &Shortcuts| {
+        key_message(
+            &KeyboardKey::Character(name.into()),
+            key::Physical::Code(key::Code::KeyY),
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            bindings,
+        )
+    };
+    for letter in ["Y", "н", "y"] {
+        assert!(matches!(
+            resolve(letter, &Shortcuts::default()),
+            Some(Message::Log(crate::modules::git::log::Action::History))
+        ));
+    }
+    let mut saved: Shortcuts = serde_json::from_value(
+        serde_json::json!({"CloseTab":Command::FileHistory.default_binding()}),
+    )
+    .unwrap();
+    saved.normalize();
+    assert!(saved.conflict(Command::FileHistory));
+    assert!(matches!(
+        resolve("н", &saved),
+        Some(Message::CloseActiveTab)
+    ));
+}

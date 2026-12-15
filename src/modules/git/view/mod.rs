@@ -702,11 +702,14 @@ fn commit_table<'a>(
         8.
     };
     let table_width = available_width.max(widest_graph + 172. + metadata + hash_width);
-    let start = ((app.state.history_scroll_y / theme::COMMIT_ROW_HEIGHT) as usize)
-        .saturating_sub(8)
-        .min(matching.len());
-    let end = (start + (available_height / theme::COMMIT_ROW_HEIGHT).ceil() as usize + 16)
-        .min(matching.len());
+    let total = matching.len();
+    let window = focus::VirtualRows::new(
+        total,
+        theme::COMMIT_ROW_HEIGHT,
+        available_height - 16.,
+        app.state.history_scroll_y,
+    );
+    let (start, end) = (window.start, window.end);
     let mut rows = Vec::with_capacity(end - start);
     for (index, entry) in matching[start..end].iter().enumerate() {
         let commit = &entry.commit;
@@ -973,12 +976,6 @@ fn commit_table<'a>(
             },
         ));
     }
-    let total = matching.len();
-    let height = theme::COMMIT_ROW_HEIGHT;
-    let visible = (available_height - 16.).max(height);
-    let maximum = (total as f32 * height - visible).max(0.);
-    let offset = app.state.history_scroll_y.min(maximum);
-    let first = (offset / height).ceil() as usize;
     let can_load = repo.next_history.is_some() && !app.loading && !app.state.history_loading;
     container(focus::virtual_list(
         scrollable(
@@ -1005,46 +1002,21 @@ fn commit_table<'a>(
         })
         .height(Length::Fill)
         .width(Length::Fill),
-        app.state.history_row_id(first.min(total - 1)).into(),
+        app.state.history_row_id(window.first_visible()).into(),
         move |row, key| {
             use iced::keyboard::key::Named;
             let current = start + row;
-            let page = (visible / height).floor() as usize;
             if current == total - 1
                 && matches!(key, Named::ArrowDown | Named::PageDown | Named::End)
                 && can_load
             {
                 return Some(Message::LoadMoreHistory);
             }
-            let target = match key {
-                Named::ArrowUp => current.saturating_sub(1),
-                Named::ArrowDown => current + 1,
-                Named::PageUp => current.saturating_sub(page),
-                Named::PageDown => current + page,
-                Named::Home => 0,
-                Named::End => total - 1,
-                _ => return None,
-            }
-            .min(total - 1);
-            let top = target as f32 * height;
-            let desired = match key {
-                Named::PageUp => offset - page as f32 * height,
-                Named::PageDown => offset + page as f32 * height,
-                _ => offset,
-            };
-            let y = desired
-                .clamp(top - (visible - height), top)
-                .clamp(0., maximum);
-            if y == offset
-                && !matches!(key, Named::PageUp | Named::PageDown)
-                && (start..end).contains(&target)
-            {
-                return None;
-            }
+            let (index, offset, remaining) = window.navigate(row, key)?;
             Some(Message::FocusHistory {
-                index: target,
-                offset: y,
-                remaining: maximum - y,
+                index,
+                offset,
+                remaining,
             })
         },
     ))

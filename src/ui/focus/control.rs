@@ -135,6 +135,20 @@ impl Operation for ScrollText {
         state: &mut dyn iced::advanced::widget::operation::Scrollable,
     ) {
         use keyboard::key::Named;
+        if matches!(self.0, Named::ArrowLeft | Named::ArrowRight) {
+            let delta = if self.0 == Named::ArrowRight {
+                48.
+            } else {
+                -48.
+            };
+            state.scroll_to(
+                iced::advanced::widget::operation::scrollable::AbsoluteOffset {
+                    x: Some((offset.x + delta).clamp(0., (content.width - bounds.width).max(0.))),
+                    y: None,
+                },
+            );
+            return;
+        }
         let max = (content.height - bounds.height).max(0.);
         let page = (bounds.height - 24.).max(1.);
         let target = match self.0 {
@@ -321,7 +335,9 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             if matches!(self.role, Role::Reading)
                 && matches!(
                     key,
-                    Named::ArrowUp
+                    Named::ArrowLeft
+                        | Named::ArrowRight
+                        | Named::ArrowUp
                         | Named::ArrowDown
                         | Named::PageUp
                         | Named::PageDown

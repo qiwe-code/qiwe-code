@@ -622,6 +622,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                     shortcut_setting(app, Command::CommitAmend, None),
                     shortcut_setting(app, Command::CommitRollback, None),
                     shortcut_setting(app, Command::Git, None),
+                    shortcut_setting(app, Command::FileHistory, None),
                     shortcut_setting(app, Command::Terminal, None),
                     shortcut_setting(app, Command::Docker, None),
                     shortcut_setting(app, Command::Pipelines, None),

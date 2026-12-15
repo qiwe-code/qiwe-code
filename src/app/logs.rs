@@ -58,6 +58,8 @@ pub(crate) struct FileLog {
     pub path: String,
     pub reference: String,
     pub rows: Vec<FileRevision>,
+    pub query: String,
+    matches: Option<Vec<usize>>,
     pub offset: f32,
     pub selected: Option<usize>,
     pub options: std::collections::BTreeSet<OptionKey>,
@@ -76,8 +78,52 @@ pub(crate) enum Event {
     Loaded(u64, u64, Result<Vec<FileRevision>, Failure>),
     Select(usize),
     Scroll(f32),
+    Search(String),
+    Focus(usize, f32),
     Preview(u64, u64, Result<(Vec<ChangedFile>, String), Failure>),
     Diff(Option<usize>),
+}
+
+impl FileLog {
+    fn filter_rows(&mut self) {
+        let query = self.query.trim().to_lowercase();
+        self.matches = (!query.is_empty()).then(|| {
+            self.rows
+                .iter()
+                .enumerate()
+                .filter_map(|(index, row)| {
+                    let c = &row.commit;
+                    [
+                        &c.subject,
+                        &c.author,
+                        &c.date,
+                        &c.id,
+                        &row.committed,
+                        &row.path,
+                    ]
+                    .iter()
+                    .any(|value| value.to_lowercase().contains(&query))
+                    .then_some(index)
+                })
+                .collect()
+        });
+    }
+
+    pub(crate) fn result_count(&self) -> usize {
+        self.matches.as_ref().map_or(self.rows.len(), Vec::len)
+    }
+
+    pub(crate) fn result_index(&self, position: usize) -> Option<usize> {
+        if let Some(matches) = &self.matches {
+            matches.get(position).copied()
+        } else {
+            (position < self.rows.len()).then_some(position)
+        }
+    }
+
+    pub(crate) fn row_id(id: u64, index: usize) -> String {
+        format!("file-revision-{id}-{index}")
+    }
 }
 
 impl App {
@@ -116,6 +162,15 @@ impl App {
         ))
     }
     pub(super) fn update_log(&mut self, action: Action) -> Task<Message> {
+        if matches!(action, Action::History)
+            && (self.navigation == Navigation::Settings
+                || !self.panel_available(crate::modules::ModuleId::Git)
+                || self.history_target().is_none()
+                || self.logs.revert.is_some()
+                || self.modules.git.git_actions.has_dialog())
+        {
+            return Task::none();
+        }
         if let Action::Panel(id, event @ (Panel::Metadata(..) | Panel::Patch(..))) = action {
             return self.files_panel(id, event);
         }
@@ -248,7 +303,13 @@ impl App {
                     ));
                 }
                 if history {
+                    let git = crate::modules::ModuleId::Git;
+                    if !self.module_open(git) {
+                        tasks.push(self.update(Message::TogglePanel(super::Panel::Module(git))));
+                    }
+                    self.focused_panel = super::Panel::Module(git);
                     tasks.push(self.update_file_history(Event::Refresh));
+                    tasks.push(operation::focus("file-history-search"));
                 } else if reload {
                     tasks.push(self.update_log_event(id, Message::Refresh));
                 }
@@ -387,6 +448,7 @@ impl App {
                 }
                 file.offset = 0.;
                 file.rows.clear();
+                file.matches = None;
                 file.selected = None;
                 file.patch.clear();
                 file.files.clear();
@@ -416,12 +478,32 @@ impl App {
                 match result {
                     Ok(rows) => {
                         file.rows = rows;
-                        if !file.rows.is_empty() {
-                            return Self::load_file_patch(id, file, 0);
+                        file.filter_rows();
+                        if let Some(index) = file.result_index(0) {
+                            return Self::load_file_patch(id, file, index);
                         }
                     }
                     Err(e) => file.error = Some(e),
                 }
+            }
+            Event::Search(query) => {
+                file.query = query;
+                file.filter_rows();
+                file.offset = 0.;
+                return operation::scroll_to(
+                    "file-history-list",
+                    operation::AbsoluteOffset { x: 0., y: 0. },
+                );
+            }
+            Event::Focus(index, offset) if index < file.rows.len() => {
+                file.offset = offset;
+                return Task::batch([
+                    operation::scroll_to(
+                        "file-history-list",
+                        operation::AbsoluteOffset { x: 0., y: offset },
+                    ),
+                    operation::focus(FileLog::row_id(id, index)),
+                ]);
             }
             Event::Scroll(y) => file.offset = y,
             Event::Select(index) => return Self::load_file_patch(id, file, index),

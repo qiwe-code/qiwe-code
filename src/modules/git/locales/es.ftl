@@ -19,6 +19,7 @@ git-expand-branches = Expandir todas las ramas
 git-collapse-branches = Contraer todas las ramas
 git-new-log = Nueva pestaña de registro Git
 git-editor-log = Abrir un nuevo registro Git en el editor
+git-show-file-history = Mostrar historial del archivo
 git-file-history = Mostrar historial de { $file }
 git-history-title = Historial · { $file }
 git-log-menu = Opciones del registro Git

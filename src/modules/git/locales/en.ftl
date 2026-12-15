@@ -19,6 +19,7 @@ git-expand-branches = Expand all branches
 git-collapse-branches = Collapse all branches
 git-new-log = New Git log tab
 git-editor-log = Open New Git Log Editor Tab
+git-show-file-history = Show File History
 git-file-history = Show History for { $file }
 git-history-title = History · { $file }
 git-log-menu = Git log options

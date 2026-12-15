@@ -206,6 +206,94 @@ enum Scope {
     Tree { popup: bool },
 }
 
+/// Shared keyboard geometry for fixed-height lists with offscreen rows.
+#[derive(Clone, Copy)]
+pub(crate) struct VirtualRows {
+    total: usize,
+    height: f32,
+    visible: f32,
+    maximum: f32,
+    offset: f32,
+    pub start: usize,
+    pub end: usize,
+}
+
+impl VirtualRows {
+    pub fn new(total: usize, height: f32, viewport: f32, offset: f32) -> Self {
+        let visible = viewport.max(height);
+        let maximum = (total as f32 * height - visible).max(0.);
+        // Anchor the widget range to the saved position. Appending rows changes
+        // the scroll limit and must not move existing controls in the widget tree.
+        let anchor = if offset >= total as f32 * height {
+            maximum
+        } else {
+            offset
+        };
+        let start = ((anchor / height) as usize).saturating_sub(8);
+        let offset = offset.clamp(0., maximum);
+        let end = (start + (visible / height).ceil() as usize + 16).min(total);
+        Self {
+            total,
+            height,
+            visible,
+            maximum,
+            offset,
+            start,
+            end,
+        }
+    }
+
+    pub fn first_visible(self) -> usize {
+        ((self.offset / self.height).ceil() as usize)
+            .max(self.start)
+            .min(self.total.saturating_sub(1))
+    }
+
+    /// Keep local arrows synchronous. Only rebuild when scrolling or paging.
+    pub fn navigate(self, row: usize, key: Named) -> Option<(usize, f32, f32)> {
+        let Self {
+            total,
+            height,
+            visible,
+            maximum,
+            offset,
+            start,
+            end,
+        } = self;
+        let current = start + row;
+        if current >= total {
+            return None;
+        }
+        let page = (visible / height).floor() as usize;
+        let target = match key {
+            Named::ArrowUp => current.saturating_sub(1),
+            Named::ArrowDown => current + 1,
+            Named::PageUp => current.saturating_sub(page),
+            Named::PageDown => current + page,
+            Named::Home => 0,
+            Named::End => total - 1,
+            _ => return None,
+        }
+        .min(total - 1);
+        let top = target as f32 * height;
+        let desired = match key {
+            Named::PageUp => offset - page as f32 * height,
+            Named::PageDown => offset + page as f32 * height,
+            _ => offset,
+        };
+        let y = desired
+            .clamp(top - (visible - height), top)
+            .clamp(0., maximum);
+        if y == offset
+            && !matches!(key, Named::PageUp | Named::PageDown)
+            && (start..end).contains(&target)
+        {
+            return None;
+        }
+        Some((target, y, maximum - y))
+    }
+}
+
 /// Let a virtual list request rows outside the current widget range.
 pub(crate) fn virtual_list<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,

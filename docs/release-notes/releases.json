@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-file-history",
+        "category": "added",
+        "text": {
+          "en": "Open file history with Command+Shift+Y or Ctrl+Shift+Y. Search revisions and review changes with the keyboard.",
+          "ru": "Открывайте историю файла через Command+Shift+Y или Ctrl+Shift+Y. Ищите версии и просматривайте изменения с клавиатуры.",
+          "es": "Abre el historial del archivo con Comando+Mayús+Y o Ctrl+Mayús+Y. Busca revisiones y consulta los cambios con el teclado."
+        },
+        "sources": [
+          "src/ui/screens/git.rs",
+          "src/app/logs.rs",
+          "src/domain/shortcuts/mod.rs"
+        ]
+      },
+      {
         "id": "keyboard-git-history-pages",
         "category": "added",
         "text": {
