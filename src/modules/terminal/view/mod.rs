@@ -39,24 +39,24 @@ pub(crate) fn view<'a>(
     let interactive = interactive
         && tabs::menu(terminal).is_none()
         && !active.is_some_and(|tab| tab.editing_title());
-    let content = column![
-        container(
-            row![
-                strip,
-                icon_control(
-                    i18n,
-                    Icon::Minus,
-                    Key::TerminalHide,
-                    "terminal-hide".into(),
-                    Event::Hide
-                )
-            ]
-            .align_y(Alignment::Center)
+    let controls = row![
+        strip,
+        icon_control(
+            i18n,
+            Icon::Minus,
+            Key::TerminalHide,
+            "terminal-hide".into(),
+            Event::Hide
         )
-        .id("terminal-tab-strip")
-        .padding([0, 10])
-        .height(style::TAB_BAR_HEIGHT)
-        .width(Length::Fill),
+    ]
+    .align_y(Alignment::Center);
+    let controls = crate::ui::focus::strip(controls, interactive);
+    let content = column![
+        container(controls)
+            .id("terminal-tab-strip")
+            .padding([0, 10])
+            .height(style::TAB_BAR_HEIGHT)
+            .width(Length::Fill),
         crate::ui::presentation::divider(),
     ]
     .height(Length::Fill);
@@ -103,9 +103,7 @@ fn icon_control<'a>(
     id: String,
     event: Event,
 ) -> Element<'a, Event> {
-    container(crate::ui::presentation::IconButton::Small.view(i18n, glyph, hint, Some(event)))
-        .id(id)
-        .into()
+    crate::ui::presentation::IconButton::Small.keyboard_view(id, i18n, glyph, hint, Some(event))
 }
 
 struct Screen<'a> {
@@ -291,6 +289,22 @@ impl canvas::Program<Event, Theme> for Screen<'_> {
                 text,
                 ..
             }) if state.focused && self.interactive => {
+                if *modifiers == keyboard::Modifiers::SHIFT && !self.screen.alternate_screen() {
+                    use keyboard::{
+                        Key::Named,
+                        key::Named::{PageDown, PageUp},
+                    };
+                    let page = i32::from(self.screen.size().0).saturating_sub(1).max(1);
+                    if let Some(lines) = match key {
+                        Named(PageUp) => Some(page),
+                        Named(PageDown) => Some(-page),
+                        _ => None,
+                    } {
+                        return Some(
+                            Action::publish(Event::Scroll(self.request, lines)).and_capture(),
+                        );
+                    }
+                }
                 if search::shortcut(key, *physical_key, *modifiers) {
                     return Some(
                         Action::publish(Event::Search(self.request, SearchAction::Open))

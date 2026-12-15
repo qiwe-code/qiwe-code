@@ -90,7 +90,7 @@ impl App {
                         self.modules.terminal.open = true;
                         let save = self.select_terminal_panel();
                         self.sync_panels();
-                        save
+                        Task::batch([save, self.focus_terminal()])
                     }
                 }
             }
@@ -265,14 +265,17 @@ impl App {
                 &self.workspace.preferences.terminal_shell,
             )
             .map(terminal_message);
-        let focus = self
-            .modules
-            .terminal
-            .active_tab_mut()
-            .map_or_else(Task::none, |tab| tab.focus_screen().map(terminal_message));
+        let focus = self.focus_terminal();
         let save = self.select_terminal_panel();
         self.sync_panels();
         Task::batch([start, save, focus])
+    }
+
+    fn focus_terminal(&mut self) -> Task<Message> {
+        self.modules
+            .terminal
+            .active_tab_mut()
+            .map_or_else(Task::none, |tab| tab.focus_screen().map(terminal_message))
     }
 
     fn update_terminal(&mut self, event: terminal::Event) -> Task<Message> {
@@ -345,9 +348,9 @@ impl App {
             .map(terminal_message);
         if opens_panel || was_open != self.modules.terminal.open {
             let save = if self.modules.terminal.open {
-                self.select_terminal_panel()
+                Task::batch([self.select_terminal_panel(), self.focus_terminal()])
             } else {
-                Task::none()
+                iced::widget::operation::focus(format!("text-editor-{}", self.preview().id))
             };
             self.sync_panels();
             return Task::batch([task, save]);

@@ -47,6 +47,16 @@ pub(super) fn bar<'a>(
     let input = theme::compact_field(&i18n.text(Key::TerminalFind), &search.query)
         .id(search_id(request))
         .on_input(move |value| Event::Search(request, Action::Query(value)));
+    let input = context_menu::on_focused_key(input, move |event| match event {
+        keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Enter),
+            modifiers,
+            ..
+        } if interactive && (modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT) => {
+            Some(Event::Search(request, Action::Move(!modifiers.shift())))
+        }
+        _ => None,
+    });
     let controls = row![
         icons::icon(Icon::Search, theme::MUTED),
         input,
@@ -100,14 +110,16 @@ pub(super) fn bar<'a>(
             }
             let action = match key {
                 keyboard::Key::Named(keyboard::key::Named::Escape) => Action::Close,
-                keyboard::Key::Named(keyboard::key::Named::Enter) => {
-                    Action::Move(!modifiers.shift())
-                }
                 _ => return None,
             };
             Some(Event::Search(request, action))
         },
     );
+    let panel = if interactive {
+        crate::ui::focus::toolbar(panel)
+    } else {
+        panel
+    };
     container(opaque(panel))
         .padding([6, 8])
         .align_right(Length::Fill)

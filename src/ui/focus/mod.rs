@@ -124,6 +124,21 @@ pub(crate) fn toolbar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<
     panel(form(content.into()))
 }
 
+/// Traverse a horizontal row of buttons without changing the selected item.
+pub(crate) fn strip<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    enabled: bool,
+) -> Element<'a, M> {
+    Element::new(Input {
+        content: content.into(),
+        scope: if enabled {
+            Scope::Strip
+        } else {
+            Scope::Inactive
+        },
+    })
+}
+
 pub(crate) fn panels<'a, Message: 'a>(
     content: Element<'a, Message>,
     shortcuts: &crate::domain::shortcuts::Shortcuts,
@@ -152,6 +167,8 @@ pub(crate) fn menu<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a
 enum Scope {
     Modal,
     Panel,
+    Strip,
+    Inactive,
     Panels([bool; 2]),
     Settings,
     Menu,
@@ -191,7 +208,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        let panel = matches!(self.scope, Scope::Tree { popup: false } | Scope::Panel);
+        let panel = matches!(
+            self.scope,
+            Scope::Tree { popup: false } | Scope::Panel | Scope::Strip
+        );
         if panel {
             operation.custom(None, layout.bounds(), &mut PanelBoundary::Start);
         }
@@ -257,9 +277,30 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     };
                     target.map(|index| rows.indices[index])
                 }
-                (Scope::Form | Scope::Modal | Scope::Settings | Scope::Menu, Named::Tab)
-                    if modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT =>
+                (Scope::Strip, Named::ArrowLeft | Named::ArrowRight | Named::Home | Named::End)
+                    if modifiers.is_empty() =>
                 {
+                    let mut count = focusable::count();
+                    self.operate(
+                        tree,
+                        layout,
+                        renderer,
+                        &mut operation::black_box(&mut count),
+                    );
+                    match count.finish() {
+                        Outcome::Some(count) => count.focused.map(|index| match key {
+                            Named::Home => 0,
+                            Named::End => count.total - 1,
+                            Named::ArrowLeft => (index + count.total - 1) % count.total,
+                            _ => (index + 1) % count.total,
+                        }),
+                        _ => None,
+                    }
+                }
+                (
+                    Scope::Form | Scope::Modal | Scope::Settings | Scope::Menu | Scope::Strip,
+                    Named::Tab,
+                ) if modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT => {
                     let mut count = focusable::count();
                     self.operate(
                         tree,
@@ -270,7 +311,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     match count.finish() {
                         Outcome::Some(count)
                             if count.total > 0
-                                && (self.scope != Scope::Form || count.focused.is_some()) =>
+                                && (!matches!(self.scope, Scope::Form | Scope::Strip)
+                                    || count.focused.is_some()) =>
                         {
                             Some(if modifiers.shift() {
                                 (count.focused.unwrap_or(0) + count.total - 1) % count.total
@@ -376,6 +418,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
     }
 }
 
+/// A focused shell owns F6. Shift+F6 returns to its preceding toolbar.
+pub(crate) struct FocusedShell;
+
 enum PanelBoundary {
     Start,
     End,
@@ -387,6 +432,7 @@ struct Panels {
     start: Option<usize>,
     targets: Vec<usize>,
     active: Option<usize>,
+    shell: bool,
 }
 
 impl Operation for Panels {
@@ -400,6 +446,10 @@ impl Operation for Panels {
         _: Rectangle,
         state: &mut dyn std::any::Any,
     ) {
+        if state.is::<FocusedShell>() {
+            self.shell = true;
+            self.active = Some(self.targets.len());
+        }
         match state.downcast_ref::<PanelBoundary>() {
             Some(PanelBoundary::Start) => self.start = Some(self.index),
             Some(PanelBoundary::End) => {
@@ -429,7 +479,7 @@ impl Operation for Panels {
 impl Panels {
     fn next(&self, reverse: bool) -> Option<usize> {
         let count = self.targets.len();
-        if count == 0 {
+        if count == 0 || (self.shell && !reverse) {
             return None;
         }
         let index = if reverse {
@@ -520,14 +570,14 @@ struct FocusField {
     next_scroll: usize,
     entering: Option<ScrollArea>,
     ancestors: Vec<ScrollArea>,
-    offsets: Vec<(usize, f32)>,
+    offsets: Vec<(usize, Vector)>,
 }
 
 struct ScrollArea {
     index: usize,
     bounds: Rectangle,
-    offset: f32,
-    maximum: f32,
+    offset: Vector,
+    maximum: Vector,
 }
 
 impl Operation for FocusField {
@@ -552,8 +602,11 @@ impl Operation for FocusField {
         self.entering = Some(ScrollArea {
             index: self.next_scroll,
             bounds,
-            offset: offset.y,
-            maximum: (content.height - bounds.height).max(0.),
+            offset,
+            maximum: Vector::new(
+                (content.width - bounds.width).max(0.),
+                (content.height - bounds.height).max(0.),
+            ),
         });
         self.next_scroll += 1;
     }
@@ -567,13 +620,27 @@ impl Operation for FocusField {
         if self.index == self.target {
             field.focus();
             for scroll in self.ancestors.iter().rev() {
+                let left = bounds.x - scroll.bounds.x;
                 let top = bounds.y - scroll.bounds.y;
-                let last = top - (scroll.bounds.height - bounds.height).max(0.);
-                let offset = scroll.offset.clamp(last, top).clamp(0., scroll.maximum);
+                let right = left - (scroll.bounds.width - bounds.width).max(0.);
+                let bottom = top - (scroll.bounds.height - bounds.height).max(0.);
+                let offset = Vector::new(
+                    scroll
+                        .offset
+                        .x
+                        .clamp(right, left)
+                        .clamp(0., scroll.maximum.x),
+                    scroll
+                        .offset
+                        .y
+                        .clamp(bottom, top)
+                        .clamp(0., scroll.maximum.y),
+                );
                 if offset != scroll.offset {
                     self.offsets.push((scroll.index, offset));
                 }
-                bounds.y -= offset;
+                bounds.x -= offset.x;
+                bounds.y -= offset.y;
             }
         } else {
             field.unfocus();
@@ -584,7 +651,7 @@ impl Operation for FocusField {
 
 struct Reveal {
     next: usize,
-    offsets: Vec<(usize, f32)>,
+    offsets: Vec<(usize, Vector)>,
 }
 
 impl Operation for Reveal {
@@ -600,10 +667,10 @@ impl Operation for Reveal {
         _: Vector,
         state: &mut dyn operation::Scrollable,
     ) {
-        if let Some((_, y)) = self.offsets.iter().find(|(index, _)| *index == self.next) {
+        if let Some((_, offset)) = self.offsets.iter().find(|(index, _)| *index == self.next) {
             state.scroll_to(operation::scrollable::AbsoluteOffset {
-                x: None,
-                y: Some(*y),
+                x: Some(offset.x),
+                y: Some(offset.y),
             });
         }
         self.next += 1;

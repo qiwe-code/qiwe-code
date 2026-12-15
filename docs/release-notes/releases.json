@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "terminal-keyboard-navigation",
+        "category": "added",
+        "text": {
+          "en": "Press Shift+F6 to reach terminal tabs. Use the keyboard to switch sessions, rename tabs, search and scroll through output.",
+          "ru": "Нажмите Shift+F6 для перехода к вкладкам терминала. Переключайте сеансы, переименовывайте вкладки, ищите и прокручивайте текст с клавиатуры.",
+          "es": "Pulsa Mayús+F6 para ir a las pestañas del terminal. Usa el teclado para cambiar de sesión, renombrar pestañas, buscar y recorrer la salida."
+        },
+        "sources": [
+          "src/modules/terminal/view/mod.rs",
+          "src/modules/terminal/view/tabs.rs",
+          "src/modules/terminal/view/search.rs"
+        ]
+      },
+      {
         "id": "keyboard-search-controls",
         "category": "added",
         "text": {

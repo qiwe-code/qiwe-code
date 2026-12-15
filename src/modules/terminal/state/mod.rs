@@ -353,12 +353,22 @@ impl State {
                 if self.tabs.iter().any(|tab| tab.request == request) {
                     self.dismiss_title_edit();
                     self.active = Some(request);
+                    if self.open
+                        && let Some(tab) = self.active_tab_mut()
+                    {
+                        return tab.focus_screen();
+                    }
                 }
             }
             Event::Close(request) => {
                 let matches = |tab: &Tab| tab.request == request;
                 if self.tabs.iter().any(matches) {
                     remove_tabs(&mut self.tabs, &mut self.active, &mut self.open, matches);
+                    if self.open
+                        && let Some(tab) = self.active_tab_mut()
+                    {
+                        return tab.focus_screen();
+                    }
                 } else if let Some(project) = self
                     .background
                     .values_mut()

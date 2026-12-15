@@ -543,3 +543,205 @@ fn a_new_canvas_accepts_keys_after_its_first_redraw_without_a_mouse_click() {
             .any(|e| matches!(e, Event::Input(92, bytes) if bytes == b"x"))
     );
 }
+
+#[test]
+fn terminal_strip_scrolls_and_opens_the_focused_tabs_menu() {
+    use crate::{i18n::Language, modules::terminal::state::TitleAction, ui::focus::panels};
+    use iced::{keyboard::key::Code, widget::Id};
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let i18n = I18n::new(language);
+        let preferences = Default::default();
+        let mut terminal = TerminalState::default();
+        for _ in 0..12 {
+            let _ = terminal.update(
+                Event::Start,
+                Some(std::path::Path::new(".")),
+                &Default::default(),
+            );
+        }
+        let last = terminal.active.unwrap();
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (510., 300.),
+            panels(
+                view(&terminal, &i18n, &preferences, true),
+                &preferences.shortcuts,
+            ),
+        );
+        let id = Id::from(format!("terminal-tab-{last}"));
+        assert!(ui.find(id.clone()).unwrap().visible_bounds().is_none());
+        for key in [
+            Named::F6,
+            Named::ArrowRight,
+            Named::Enter,
+            Named::End,
+            Named::Enter,
+            Named::ArrowLeft,
+            Named::Enter,
+            Named::ArrowLeft,
+        ] {
+            ui.tap_key(key);
+        }
+        assert!(ui.find(id).unwrap().visible_bounds().is_some());
+        ui.simulate([press(Key::Named(Named::F10), Code::F10, Modifiers::SHIFT)]);
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(events.as_slice(), [
+            Event::Select(2), Event::Hide, Event::Start, Event::Title(id, TitleAction::Menu(_))
+        ] if *id == last),
+            "{events:?}"
+        );
+        let _ = terminal.update(events.last().unwrap().clone(), None, &Default::default());
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (510., 300.),
+            tab_menu(
+                &terminal,
+                &i18n,
+                view(&terminal, &i18n, &preferences, true),
+                |e| e,
+            ),
+        );
+        ui.tap_key(Named::End);
+        ui.tap_key(Named::Enter);
+        assert!(
+            ui.into_messages()
+                .any(|e| matches!(e, Event::Close(id) if id == last))
+        );
+    }
+}
+
+#[test]
+fn shell_keeps_function_keys_and_tab_until_reverse_panel_navigation() {
+    use crate::ui::focus::{KeyboardButton, panels, strip};
+    use iced::keyboard::key::Code;
+    let parser = vt100::Parser::new(24, 80, 2);
+    let search = Search::default();
+    let screen = Screen {
+        screen: parser.screen(),
+        search: &search,
+        pending_focus: Some(FocusTarget::Screen),
+        request: 42,
+        revision: 0,
+        size: 14.,
+        line_height: 1.4,
+        font: theme::code_font(),
+        interactive: true,
+        running: true,
+    };
+    let toolbar = strip(
+        iced::widget::button("tab").keyboard_action("tab", Event::Select(42)),
+        true,
+    );
+    let mut ui = iced_test::Simulator::new(panels(
+        iced::widget::column![toolbar, focus::view(screen)].into(),
+        &Default::default(),
+    ));
+    ui.simulate([iced::Event::Window(window::Event::RedrawRequested(
+        iced::time::Instant::now(),
+    ))]);
+    ui.simulate([
+        press(Key::Named(Named::PageUp), Code::PageUp, Modifiers::SHIFT),
+        press(
+            Key::Named(Named::PageDown),
+            Code::PageDown,
+            Modifiers::SHIFT,
+        ),
+    ]);
+    for key in [Named::F6, Named::F3, Named::Tab] {
+        ui.tap_key(key);
+    }
+    ui.simulate([
+        press(Key::Character("р".into()), Code::KeyH, Modifiers::CTRL),
+        press(Key::Named(Named::F6), Code::F6, Modifiers::SHIFT),
+    ]);
+    ui.tap_key(Named::Enter);
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(events.iter().any(|e| matches!(e, Event::Scroll(42, 23))));
+    assert!(events.iter().any(|e| matches!(e, Event::Scroll(42, -23))));
+    let input = events.iter().filter_map(|e| match e {
+        Event::Input(42, bytes) => Some(bytes.as_slice()),
+        _ => None,
+    });
+    assert!(
+        input.eq([b"\x1b[17~".as_slice(), b"\x1bOR", b"\t", b"\x08"]),
+        "{events:?}"
+    );
+    assert!(
+        matches!(events.last(), Some(Event::Select(42))),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn alternate_screen_receives_page_keys_without_scrolling_shell_history() {
+    use iced::keyboard::key::Code;
+    let mut parser = vt100::Parser::new(24, 80, 2);
+    parser.process(b"\x1b[?1049h");
+    assert!(parser.screen().alternate_screen());
+    let search = Search::default();
+    let screen = Screen {
+        screen: parser.screen(),
+        search: &search,
+        pending_focus: None,
+        request: 42,
+        revision: 0,
+        size: 14.,
+        line_height: 1.4,
+        font: theme::code_font(),
+        interactive: true,
+        running: true,
+    };
+    let mut ui = iced_test::Simulator::new(container(focus::view(screen)).id("screen"));
+    ui.click(iced::widget::Id::new("screen")).unwrap();
+    ui.simulate([
+        press(Key::Named(Named::PageUp), Code::PageUp, Modifiers::SHIFT),
+        press(
+            Key::Named(Named::PageDown),
+            Code::PageDown,
+            Modifiers::SHIFT,
+        ),
+    ]);
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(!events.iter().any(|e| matches!(e, Event::Scroll(..))));
+    let input = events.iter().filter_map(|e| match e {
+        Event::Input(42, bytes) => Some(bytes.as_slice()),
+        _ => None,
+    });
+    assert!(input.eq([b"\x1b[5~".as_slice(), b"\x1b[6~"]), "{events:?}");
+}
+
+#[test]
+fn terminal_find_buttons_own_enter_and_space_and_escape_closes_search() {
+    let i18n = I18n::new(crate::i18n::Language::English);
+    let search = Search::default();
+    let mut ui = iced_test::Simulator::new(crate::ui::focus::panels(
+        search::bar(&i18n, 42, &search, true),
+        &Default::default(),
+    ));
+    for key in [
+        Named::F6,
+        Named::Tab,
+        Named::Enter,
+        Named::Tab,
+        Named::Space,
+        Named::Tab,
+        Named::Enter,
+        Named::Escape,
+    ] {
+        ui.tap_key(key);
+    }
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                Event::Search(42, SearchAction::Move(false)),
+                Event::Search(42, SearchAction::Move(true)),
+                Event::Search(42, SearchAction::Close),
+                Event::Search(42, SearchAction::Close)
+            ]
+        ),
+        "{events:?}"
+    );
+}

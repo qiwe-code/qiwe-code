@@ -64,6 +64,13 @@ impl Widget<Event, Theme, Renderer> for FocusableScreen<'_> {
     ) {
         let state = tree.state.downcast_mut::<State>();
         state.switch_to(self.request);
+        if state.focused {
+            operation.custom(
+                Some(&self.id),
+                layout.bounds(),
+                &mut crate::ui::focus::FocusedShell,
+            );
+        }
         operation.focusable(Some(&self.id), layout.bounds(), state);
     }
     fn update(

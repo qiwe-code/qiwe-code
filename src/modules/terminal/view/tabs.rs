@@ -5,7 +5,7 @@ use crate::ui::theme::iced;
 use crate::{
     i18n::{I18n, Key},
     modules::terminal::state::{Tab, TitleAction, TitleControl},
-    ui::{context_menu, icons::Icon, theme},
+    ui::{context_menu, focus::KeyboardButton, icons::Icon, theme},
 };
 use iced::{
     Alignment, Element, Length, Point, Size, keyboard,
@@ -67,13 +67,13 @@ fn control<'a>(tab: &'a Tab, i18n: &'a I18n, selected: bool) -> Element<'a, Even
                 text(tab.title.label(i18n))
                     .size(12)
                     .wrapping(text::Wrapping::None),
-                icon_control(
+                container(crate::ui::presentation::IconButton::Small.view(
                     i18n,
                     Icon::Close,
                     Key::TerminalCloseTab,
-                    format!("terminal-close-tab-{request}"),
-                    Event::Close(request),
-                ),
+                    Some(Event::Close(request)),
+                ))
+                .id(format!("terminal-close-tab-{request}")),
             ]
             .spacing(style::TAB_CONTENT_GAP)
             .height(Length::Fill)
@@ -87,8 +87,7 @@ fn control<'a>(tab: &'a Tab, i18n: &'a I18n, selected: bool) -> Element<'a, Even
         })
         .height(style::TAB_BAR_HEIGHT - 2.)
         .style(theme::action(false))
-        .on_press(Event::Select(request))
-        .into()
+        .keyboard_action(format!("terminal-select-{request}"), Event::Select(request))
     };
     let line =
         container(space().height(2).width(Length::Fill)).style(theme::tab_indicator(selected));
@@ -124,14 +123,18 @@ pub(crate) fn tab_menu<'a, M: Clone + 'a>(
     context_menu::overlay(
         base,
         point,
-        Size::new(180., 40.),
+        Size::new(200., 76.),
         move || {
             let key = Key::TerminalRenameTab;
-            container(
-                context_menu::action(key, i18n.text(key))
-                    .on_press(map(Event::Title(id, TitleAction::Rename))),
-            )
-            .id("terminal-rename-action")
+            column![
+                container(
+                    context_menu::action(key, i18n.text(key))
+                        .on_press(map(Event::Title(id, TitleAction::Rename)))
+                )
+                .id("terminal-rename-action"),
+                context_menu::action(Key::TerminalCloseTab, i18n.text(Key::TerminalCloseTab))
+                    .on_press(map(Event::Close(id))),
+            ]
             .into()
         },
         map(Event::Title(id, TitleAction::Dismiss)),

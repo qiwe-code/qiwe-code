@@ -215,9 +215,9 @@ terminal tab in the project's directory. Later openings restore existing tabs. E
 independent interactive shell. Commands inherit your account's permissions and environment. Commands
 can modify files, launch programs, and access the network.
 
-Click the terminal area before typing. The terminal supports Unicode text, colors, cursor movement,
-command history, Tab completion, and common function keys. Ctrl+C interrupts the current command.
-The shell determines which commands and programs are available.
+Opening the terminal or selecting a tab focuses its shell. The terminal supports Unicode text,
+colors, cursor movement, command history, Tab completion, and common function keys. Ctrl+C
+interrupts the current command. The shell determines which commands and programs are available.
 
 | Control                             | Action                                                 |
 | ----------------------------------- | ------------------------------------------------------ |
@@ -227,6 +227,14 @@ The shell determines which commands and programs are available.
 | Minus opposite the Terminal heading | Hide the panel while keeping all tabs and sessions     |
 | Mouse wheel                         | Read earlier terminal output                           |
 | Mouse drag                          | Select visible terminal text                           |
+
+Use F6 from another panel to reach the terminal tabs. From the shell, use Shift+F6. The shell keeps
+Tab and F6. On the tab bar, use Left, Right, Home, End, Tab or Shift+Tab. Press Enter or Space to
+select a tab or activate the plus or minus button. Shift+F10 opens the focused tab's menu. Choose
+Rename or Close. Closing a tab ends its session.
+
+Press Shift+Page Up or Shift+Page Down to read earlier or later output. Each page keeps one line in
+view. Programs using the alternate screen receive these keys directly.
 
 Closing the last tab hides the panel. Opening the panel again creates a new tab when no tabs remain.
 Tabs scroll horizontally when they exceed the available width. New tabs scroll into view. An ended
@@ -268,6 +276,9 @@ receive **Ctrl+F**. Type text to search the tab's screen and retained history. Q
 matches and shows the current match number and total. Press **Enter** for the next match or
 **Shift+Enter** for the previous match. QIWE scrolls the selected match into view. Press **Escape**
 to close search and type in the terminal again.
+
+Use Tab or Shift+Tab to reach the previous, next and close buttons. Press Enter or Space to activate
+them.
 
 Each tab remembers its search text. The results include incoming output and exclude lines that leave
 the history.
