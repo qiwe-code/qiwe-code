@@ -433,7 +433,7 @@ struct Stashed {
     active: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TabMenu {
     Open,
     Actions,
@@ -473,6 +473,12 @@ impl State {
         }
         let step = if forward { 1 } else { count - 1 };
         Some(self.files[(self.active + step) % count].id)
+    }
+
+    pub(super) fn move_target(&self, right: bool) -> Option<usize> {
+        self.active
+            .checked_add_signed(if right { 1 } else { -1 })
+            .filter(|index| *index < self.files.len())
     }
 
     fn trim_closed_documents(&mut self, budget: usize) {
@@ -1618,6 +1624,16 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    pub(super) fn move_active_tab(&mut self, right: bool) -> Task<Message> {
+        self.tabs.menu = None;
+        let Some(target) = self.tabs.move_target(right) else {
+            return Task::none();
+        };
+        self.tabs.files.swap(self.tabs.active, target);
+        self.tabs.active = target;
+        Task::batch([self.reveal_tab(), self.save()])
     }
 
     pub(super) fn select_tab(&mut self, id: u64) -> Task<Message> {

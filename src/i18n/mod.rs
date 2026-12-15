@@ -1099,6 +1099,8 @@ message_keys! {
     CloseTab => "close-tab",
     OpenTabs => "open-tabs",
     RecentlyClosedTabs => "recently-closed-tabs",
+    MoveTabLeft => "move-tab-left",
+    MoveTabRight => "move-tab-right",
     TabActions => "tab-actions",
     EditorTabs => "editor-tabs",
     ConfigureTabs => "configure-tabs",

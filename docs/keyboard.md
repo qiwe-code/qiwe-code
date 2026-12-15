@@ -6,29 +6,29 @@ way to select content, activate controls and return to the previous task.
 
 ## Workspace and tools
 
-| Surface                       | Current keyboard path                                           | Remaining checks and gaps                                              |
-| ----------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Spaces and projects           | F6, arrows, Enter, Shift+F10, navigation bar                    | Header selectors, pinning, moving and restoring projects               |
-| Project files                 | F6, arrows, Enter, Shift+F10, project files shortcut            | File operations, nested dialogs, focus after rename                    |
-| Uncommitted files             | Panel shortcut, arrows, Space for files and folders             | Commit options, grouping, history and rollback focus                   |
-| Branches and history          | Git shortcut, F6, arrows, Enter, row menus                      | Filters, multiple repositories, pagination and branch dialogs          |
-| Commit files                  | Arrows, Enter and change navigation                             | Focus after switching comparisons                                      |
-| Comparison                    | Previous and next change, open working source                   | View options, stage, restore and conflict resolution                   |
-| File tabs                     | Ctrl+Tab, Ctrl+Shift+Tab, close and reopen shortcuts            | Tab list, reorder and overflow                                         |
-| Search everywhere             | Double Shift, Tab, Shift+Tab, arrows, Enter and Escape          | Return focus                                                           |
-| Actions                       | Search by localized title, display active binding, Enter to run | Extend context checks and cover additional menu actions                |
-| Text search                   | Current file and project shortcuts, Enter and Shift+Enter       | Filters, replacement options and results traversal                     |
-| Editor                        | Text editing, save, formatting, definitions, navigation history | Completion, rename, documentation popups and context menu parity       |
-| Structure and bookmarks       | Panel shortcuts and tree keys                                   | Filter focus, group controls and return to editor                      |
-| Problems and dependencies     | Panel commands                                                  | Result rows, details and links                                         |
-| Markdown, images and diagrams | Open from file tree                                             | Preview modes, links, zoom and diagram controls                        |
-| Debugger and tests            | Run, build, test and debug actions                              | Session controls, frames, output and stop                              |
-| Terminal                      | Panel command, shell input and terminal key handling            | Session switching, find, exit focus without intercepting shell input   |
-| Docker                        | Panel command                                                   | Lists, logs, graph, operation dialogs and confirmations                |
-| Pipelines                     | Panel command and panel search                                  | Runs, jobs, logs, provider selection and retry                         |
-| Kubernetes                    | Module code exists outside the bundled catalog                  | Verify availability before exposing actions                            |
-| Deployment                    | Compare and upload shortcuts                                    | Connection forms, remote tree, transfer decisions and separate windows |
-| External modules              | Host renders module controls                                    | Verify host actions separately from module-defined content             |
+| Surface                       | Current keyboard path                                           | Remaining checks and gaps                                                     |
+| ----------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Spaces and projects           | F6, arrows, Enter, Shift+F10, navigation bar                    | Header selectors, pinning, moving and restoring projects                      |
+| Project files                 | F6, arrows, Enter, Shift+F10, project files shortcut            | File operations, nested dialogs, focus after rename                           |
+| Uncommitted files             | Panel shortcut, arrows, Space for files and folders             | Commit options, grouping, history and rollback focus                          |
+| Branches and history          | Git shortcut, F6, arrows, Enter, row menus                      | Filters, multiple repositories, pagination and branch dialogs                 |
+| Commit files                  | Arrows, Enter and change navigation                             | Focus after switching comparisons                                             |
+| Comparison                    | Change shortcuts, F6, Tab, arrows, Enter for tools and files    | Conflict resolution and focus after stage or restore                          |
+| File tabs                     | Cycle, list, reorder, close, reopen and actions menu            | Check return after the previous control disappears after closing the last tab |
+| Search everywhere             | Double Shift, Tab, Shift+Tab, arrows, Enter and Escape          | Check return after the previous control disappears                            |
+| Actions                       | Search by localized title, display active binding, Enter to run | Extend context checks and cover additional menu actions                       |
+| Text search                   | Current file and project shortcuts, Enter and Shift+Enter       | Filters, replacement options and results traversal                            |
+| Editor                        | F6, editing, save, formatting, definitions, history             | Completion, rename, documentation popups and context menu parity              |
+| Structure and bookmarks       | Panel shortcuts and tree keys                                   | Filter focus, group controls and return to editor                             |
+| Problems and dependencies     | Panel commands                                                  | Result rows, details and links                                                |
+| Markdown, images and diagrams | F6, Tab and Enter for Markdown and SVG views                    | Links, zoom and diagram controls                                              |
+| Debugger and tests            | Run, build, test and debug actions                              | Session controls, frames, output and stop                                     |
+| Terminal                      | Panel command, shell input and terminal key handling            | Session switching, find, exit focus without intercepting shell input          |
+| Docker                        | Panel command                                                   | Lists, logs, graph, operation dialogs and confirmations                       |
+| Pipelines                     | Panel command and panel search                                  | Runs, jobs, logs, provider selection and retry                                |
+| Kubernetes                    | Module code exists outside the bundled catalog                  | Verify availability before exposing actions                                   |
+| Deployment                    | Compare and upload shortcuts                                    | Connection forms, remote tree, transfer decisions and separate windows        |
+| External modules              | Host renders module controls                                    | Verify host actions separately from module-defined content                    |
 
 ## Windows and dialogs
 

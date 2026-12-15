@@ -77,6 +77,20 @@ pub(crate) fn setting<'a, M: Clone + 'a>(
     })
 }
 
+pub(crate) fn menu_trigger<'a, M: Clone + 'a>(
+    id: &'static str,
+    content: impl Into<Element<'a, M>>,
+    open: impl Fn(iced::Point) -> M + Copy + 'a,
+) -> Element<'a, M> {
+    Element::new(Control {
+        id: id.into(),
+        content: crate::ui::context_menu::anchored(content, open),
+        action: None,
+        role: Role::Anchor(Box::new(open)),
+        activate: |message, _| message,
+    })
+}
+
 pub(crate) fn adjustable<'a, M: Clone + 'a>(
     id: impl Into<Id>,
     content: impl Into<Element<'a, M>>,
@@ -94,6 +108,7 @@ pub(crate) fn adjustable<'a, M: Clone + 'a>(
 enum Role<'a, M> {
     Control(fn(Id) -> M),
     Setting,
+    Anchor(Box<dyn Fn(iced::Point) -> M + 'a>),
     Adjust(Box<dyn Fn(bool) -> M + 'a>),
     Menu(Option<M>),
     Tree {
@@ -189,7 +204,7 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             );
         }
         if self.action.is_some()
-            || matches!(self.role, Role::Adjust(_))
+            || matches!(self.role, Role::Adjust(_) | Role::Anchor(_))
             || tree.state.downcast_ref::<Focus>().active
         {
             operation.focusable(
@@ -220,7 +235,7 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
         ) {
-            if (self.action.is_some() || matches!(self.role, Role::Adjust(_)))
+            if (self.action.is_some() || matches!(self.role, Role::Adjust(_) | Role::Anchor(_)))
                 && bounds
                     .intersection(viewport)
                     .is_some_and(|visible| cursor.is_over(visible))
@@ -249,6 +264,10 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
                 (Role::Adjust(step), Named::ArrowRight | Named::ArrowLeft) => {
                     Some(step(*key == Named::ArrowRight))
                 }
+                (Role::Anchor(open), Named::Enter | Named::Space) => Some(open(iced::Point::new(
+                    bounds.x,
+                    bounds.y + bounds.height + 6.,
+                ))),
                 (Role::Menu(submenu), Named::ArrowRight) => submenu.clone(),
                 (Role::Tree { toggle, .. }, Named::Space) => toggle.clone(),
                 (_, Named::Space | Named::Enter)

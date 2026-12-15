@@ -935,10 +935,14 @@ menus, and any other interaction closes an open menu. Linux retains its existing
 
 See the [keyboard coverage matrix](keyboard.md) for supported actions and verification limits.
 
-Press F6 to move between visible navigation lists. Shift+F6 moves in reverse order. These lists
-include spaces, projects, files, branches, commits, and files in a commit. Up and Down move focus
-without opening the item. Enter activates the focused item. Right expands a group or moves to its
-first child. Left collapses a group or moves to its parent.
+Press F6 to move between lists, the editor and the tab and comparison toolbars. Shift+F6 moves in
+reverse order. Lists include spaces, projects, files, branches, commits, and files in a commit. Up
+and Down move focus without opening the item. Enter activates the focused item. Right expands a
+group or moves to its first child. Left collapses a group or moves to its parent.
+
+Home and End move to the first and last available items in trees and menus. On toolbars, use Tab and
+Shift+Tab to select controls. Enter or Space activates a button. Use Left and Right to change
+comparison options.
 
 Press Shift+F10 on a row with a context menu. Up and Down skip disabled menu items. Enter or Space
 runs the focused command. Right opens a submenu. Left returns to the parent menu.
@@ -969,32 +973,36 @@ physical key positions across keyboard layouts. Text fields and the terminal ret
 keyboard controls. The settings-opening shortcut remains fixed. macOS also reserves its hide and
 quit shortcuts. The table lists the defaults.
 
-| Group   | macOS               | Windows and Linux  | Action                          |
-| ------- | ------------------- | ------------------ | ------------------------------- |
-| Actions | Command + Shift + P | Ctrl + Shift + P   | Find an action                  |
-| Actions | Command + 1         | Ctrl + 1           | Toggle project files            |
-| Actions | Command + 3         | Ctrl + 3           | Toggle Git                      |
-| Actions | Command + 4         | Ctrl + 4           | Toggle Terminal                 |
-| Actions | Command + 5         | Ctrl + 5           | Toggle Docker                   |
-| Actions | Command + 6         | Ctrl + 6           | Toggle Pipelines                |
-| Actions | Command + 9         | Ctrl + 9           | Toggle uncommitted files        |
-| Code    | Command + L         | Ctrl + G           | Go to a source line             |
-| Code    | Command + F         | Ctrl + F           | Find text in the current file   |
-| Code    | Command + Shift + F | Ctrl + Shift + F   | Find text in project files      |
-| Code    | Shift + Command + O | Ctrl + Shift + N   | Open search with files only     |
-| Code    | F4                  | F4                 | Open the working file from Git  |
-| Code    | Command + C         | Ctrl + C           | Copy selected source text       |
-| Code    | Command + A         | Ctrl + A           | Select all source text          |
-| Tabs    | Ctrl + Tab          | Ctrl + Tab         | Select the next tab             |
-| Tabs    | Ctrl + Shift + Tab  | Ctrl + Shift + Tab | Select the previous tab         |
-| Tabs    | Command + W         | Ctrl + W           | Close the active file tab       |
-| Tabs    | Command + Shift + T | Ctrl + Shift + T   | Reopen the last closed file tab |
+| Group   | macOS                 | Windows and Linux  | Action                          |
+| ------- | --------------------- | ------------------ | ------------------------------- |
+| Actions | Command + Shift + P   | Ctrl + Shift + P   | Find an action                  |
+| Actions | Command + 1           | Ctrl + 1           | Toggle project files            |
+| Actions | Command + 3           | Ctrl + 3           | Toggle Git                      |
+| Actions | Command + 4           | Ctrl + 4           | Toggle Terminal                 |
+| Actions | Command + 5           | Ctrl + 5           | Toggle Docker                   |
+| Actions | Command + 6           | Ctrl + 6           | Toggle Pipelines                |
+| Actions | Command + 9           | Ctrl + 9           | Toggle uncommitted files        |
+| Code    | Command + L           | Ctrl + G           | Go to a source line             |
+| Code    | Command + F           | Ctrl + F           | Find text in the current file   |
+| Code    | Command + Shift + F   | Ctrl + Shift + F   | Find text in project files      |
+| Code    | Shift + Command + O   | Ctrl + Shift + N   | Open search with files only     |
+| Code    | F4                    | F4                 | Open the working file from Git  |
+| Code    | Command + C           | Ctrl + C           | Copy selected source text       |
+| Code    | Command + A           | Ctrl + A           | Select all source text          |
+| Tabs    | Command + Shift + J   | Ctrl + Shift + J   | List open tabs                  |
+| Tabs    | Command + Shift + K   | Ctrl + Shift + K   | Open tab actions                |
+| Tabs    | Command + Shift + `[` | Ctrl + Shift + `[` | Move the active tab left        |
+| Tabs    | Command + Shift + `]` | Ctrl + Shift + `]` | Move the active tab right       |
+| Tabs    | Ctrl + Tab            | Ctrl + Tab         | Select the next tab             |
+| Tabs    | Ctrl + Shift + Tab    | Ctrl + Shift + Tab | Select the previous tab         |
+| Tabs    | Command + W           | Ctrl + W           | Close the active file tab       |
+| Tabs    | Command + Shift + T   | Ctrl + Shift + T   | Reopen the last closed file tab |
 
 Find action opens the Actions tab in the current project. Type part of a translated action name. Tab
 and Shift+Tab switch search tabs and keep the query. Use Up and Down to select a result. Press Enter
-to run it or Escape to cancel. The result shows the active shortcut. A saved assignment takes
-priority over a new default. If you assign F6 or Shift+F6, that assignment takes priority over
-workspace list navigation.
+to run it. Escape cancels search and returns focus to the previous control when available. The
+result shows the active shortcut. A saved assignment takes priority over a new default. If you
+assign F6 or Shift+F6, that assignment takes priority over workspace list navigation.
 
 Pressing Shift twice within 300 milliseconds also opens search everywhere. This double-press opening
 stays fixed and does not appear in settings.

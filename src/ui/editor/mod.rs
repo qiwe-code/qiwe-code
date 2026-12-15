@@ -453,30 +453,33 @@ fn source_view<'a>(
             Some(projection.clone()),
         ));
     }
-    let editor = crate::ui::context_menu::positioned(editor, move |point, local| {
-        use crate::app::editor::menu::{Event, Hit, message};
-        let (local, hint) = projection.hit(local);
-        let hit = if let Some(kind) = hint {
-            Some(Hit::Hint(kind))
-        } else {
-            buffer
-                .content
-                .with_editor(|editor| {
-                    let buffer = editor.buffer();
-                    buffer.hit(
-                        local.x - TEXT_PADDING + buffer.scroll().horizontal,
-                        local.y - TEXT_PADDING,
-                    )
-                })
-                .map(|cursor| {
-                    Hit::Source(text_editor::Position {
-                        line: cursor.line,
-                        column: cursor.index,
+    let editor = crate::ui::context_menu::positioned(
+        crate::ui::focus::panel(editor),
+        move |point, local| {
+            use crate::app::editor::menu::{Event, Hit, message};
+            let (local, hint) = projection.hit(local);
+            let hit = if let Some(kind) = hint {
+                Some(Hit::Hint(kind))
+            } else {
+                buffer
+                    .content
+                    .with_editor(|editor| {
+                        let buffer = editor.buffer();
+                        buffer.hit(
+                            local.x - TEXT_PADDING + buffer.scroll().horizontal,
+                            local.y - TEXT_PADDING,
+                        )
                     })
-                })
-        };
-        message(Event::Open(id, point, hit))
-    });
+                    .map(|cursor| {
+                        Hit::Source(text_editor::Position {
+                            line: cursor.line,
+                            column: cursor.index,
+                        })
+                    })
+            };
+            message(Event::Open(id, point, hit))
+        },
+    );
     let editor = documentation::overlay(app, editor);
     let editor = completion::overlay(app, editor);
     let editor = definition::overlay(app, editor);

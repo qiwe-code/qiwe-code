@@ -7,7 +7,7 @@ use crate::{
 };
 use iced::{
     Alignment, Element, Length, Size,
-    widget::{Column, button, container, row, scrollable, text},
+    widget::{Column, container, row, scrollable, text},
 };
 use std::path::Path;
 
@@ -71,7 +71,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 };
                 files = files.push(tooltip::view(
                     container(
-                        button(
+                        context_menu::row(
                             row![
                                 file_icons::file(Path::new(&preview.title)),
                                 ellipsis::text(label, 13.)
@@ -79,8 +79,6 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                             .spacing(8)
                             .align_y(Alignment::Center),
                         )
-                        .padding(context_menu::ROW_PADDING)
-                        .width(Length::Fill)
                         .height(theme::TAB_MENU_ROW_HEIGHT)
                         .style(theme::action(preview.id == app.preview().id))
                         .on_press(if closed {
@@ -119,7 +117,9 @@ fn actions(app: &App) -> Element<'_, Message> {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        if let Some(command) = command {
+        if let Some(command) = command
+            && !app.workspace.preferences.shortcuts.conflict(command)
+        {
             line = line.push(
                 text(app.workspace.preferences.shortcuts.binding(command).label())
                     .size(12)

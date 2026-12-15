@@ -87,6 +87,8 @@ pub(crate) struct Dialog {
 #[derive(Default)]
 pub(crate) struct State {
     pub dialog: Option<Dialog>,
+    return_focus: Option<iced::widget::Id>,
+    focus_request: u64,
     files: Option<Vec<FileCandidate>>,
     visits: std::collections::VecDeque<Visit>,
     pub(super) request: u64,
@@ -103,6 +105,7 @@ impl State {
 pub(crate) enum Event {
     Open(Scope),
     ChangeScope(Scope),
+    RememberFocus(u64, iced::widget::Id),
     Changed(String),
     Moved(bool),
     CycleScope(bool),
@@ -157,7 +160,23 @@ impl App {
                     selection: 0,
                     symbols: None,
                 });
-                return Task::batch([operation::focus(INPUT_ID), self.refresh_search_rows()]);
+                self.search_everywhere.return_focus = None;
+                self.search_everywhere.focus_request =
+                    self.search_everywhere.focus_request.wrapping_add(1);
+                let request = self.search_everywhere.focus_request;
+                let focus = iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::find_focused(),
+                )
+                .map(move |id| Message::SearchEverywhere(Event::RememberFocus(request, id)))
+                .chain(operation::focus(INPUT_ID));
+                return Task::batch([focus, self.refresh_search_rows()]);
+            }
+            Event::RememberFocus(request, id)
+                if self.search_everywhere.dialog.is_some()
+                    && self.search_everywhere.focus_request == request
+                    && id != iced::widget::Id::new(INPUT_ID) =>
+            {
+                self.search_everywhere.return_focus = Some(id);
             }
             Event::ChangeScope(scope) => {
                 if let Some(dialog) = self.search_everywhere.dialog.as_mut()
@@ -220,7 +239,13 @@ impl App {
             Event::Selected => return self.activate_search_row(),
             Event::Located(id, symbol) => return self.open_located_symbol(id, symbol),
             Event::Symbols(id, found) => return self.receive_search_symbols(id, found),
-            Event::Cancel => self.search_everywhere.dialog = None,
+            Event::Cancel if self.search_everywhere.dialog.take().is_some() => {
+                return self
+                    .search_everywhere
+                    .return_focus
+                    .take()
+                    .map_or_else(|| self.focus_active_editor(), operation::focus);
+            }
             _ => {}
         }
         Task::none()

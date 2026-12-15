@@ -40,6 +40,10 @@ pub(crate) fn title(command: Command) -> Key {
         Command::SaveFile => Key::EditorSave,
         Command::Copy => Key::CopyCodeSelection,
         Command::SelectAll => Key::SelectAllCode,
+        Command::OpenTabs => Key::OpenTabs,
+        Command::TabActions => Key::TabActions,
+        Command::MoveTabLeft => Key::MoveTabLeft,
+        Command::MoveTabRight => Key::MoveTabRight,
         Command::NextTab => Key::NextTab,
         Command::PreviousTab => Key::PreviousTab,
         Command::CloseTab => Key::CloseTab,
@@ -177,6 +181,11 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
         Command::PreviousChange | Command::NextChange => Some(Message::Comparison(
             super::tabs::comparison::Event::Step(command == Command::NextChange),
         )),
+        Command::OpenTabs => Some(Message::RequestTabMenu(super::tabs::TabMenu::Open)),
+        Command::TabActions => Some(Message::RequestTabMenu(super::tabs::TabMenu::Actions)),
+        Command::MoveTabLeft | Command::MoveTabRight => {
+            Some(Message::MoveActiveTab(command == Command::MoveTabRight))
+        }
         Command::NextTab | Command::PreviousTab => {
             Some(Message::CycleTab(command == Command::NextTab))
         }

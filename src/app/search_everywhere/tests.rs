@@ -365,3 +365,71 @@ fn reverse_tab_from_all_opens_actions_and_preserves_the_query() {
         Scope::All
     );
 }
+
+#[tokio::test]
+async fn cancelling_search_restores_the_original_tree_focus_after_switching_scopes() {
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+        widget::Id,
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
+    let mut app = app();
+    app.loaded = true;
+    app.file_panel_visible = true;
+    app.navigation = Navigation::Files;
+    let mut renderer =
+        iced_test::renderer::Renderer::new(crate::ui::theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let size = iced::Size::new(1080., 720.);
+    let original = Id::from("project:/tmp/alpha/main.rs".to_owned());
+    let mut ui = UserInterface::build(
+        app.view(),
+        size,
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    ui.operate(
+        &renderer,
+        &mut operation::focusable::focus(original.clone()),
+    );
+    let mut cache = ui.into_cache();
+    for (event, expected) in [
+        (Event::Open(Scope::All), Id::new(INPUT_ID)),
+        (Event::ChangeScope(Scope::Actions), Id::new(INPUT_ID)),
+        (Event::Cancel, original),
+    ] {
+        let task = app.update_search_everywhere(event);
+        let mut messages = Vec::new();
+        let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+        if let Some(mut stream) = task::into_stream(task) {
+            while let Some(action) = stream.next().await {
+                match action {
+                    Action::Widget(mut op) => {
+                        ui.operate(&renderer, op.as_mut());
+                        while let operation::Outcome::Chain(mut next) = op.finish() {
+                            ui.operate(&renderer, next.as_mut());
+                            op = next;
+                        }
+                    }
+                    Action::Output(message) => messages.push(message),
+                    _ => {}
+                }
+            }
+        }
+        let mut focused = operation::focusable::find_focused();
+        ui.operate(&renderer, &mut operation::black_box(&mut focused));
+        assert!(
+            matches!(focused.finish(),operation::Outcome::Some(id) if id==expected),
+            "{expected:?}"
+        );
+        cache = ui.into_cache();
+        for message in messages {
+            let _ = app.update(message);
+        }
+    }
+}

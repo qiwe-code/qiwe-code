@@ -1937,6 +1937,7 @@ fn file_tabs(app: &App) -> Element<'_, Message> {
 }
 
 fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
+    use crate::ui::focus::{self, KeyboardButton};
     const MARKDOWN_BUTTONS: [(MarkdownViewMode, Icon, Key, &str); 3] = [
         (
             MarkdownViewMode::Source,
@@ -2175,12 +2176,16 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
         bar = bar.push(
             theme::compact_button(app.i18n.text(label))
                 .style(theme::action(false))
-                .on_press_maybe(available.then_some(Message::ToggleSvgSource(tab.id))),
+                .keyboard_action(
+                    "tab-svg-mode",
+                    available.then_some(Message::ToggleSvgSource(tab.id)),
+                ),
         );
     }
     if overflow {
         bar = bar.push(tooltip::view(
-            context_menu::anchored(
+            focus::menu_trigger(
+                "tab-overflow-trigger",
                 container(
                     button(container(icon(Icon::Down, theme::MUTED)).center(Length::Fill))
                         .width(theme::FILE_TAB_TOOL_SIZE)
@@ -2194,7 +2199,7 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
                 .id("open-tabs"),
                 Message::OpenTabMenu,
             ),
-            text(app.i18n.text(Key::OpenTabs)).size(12),
+            text(tab_hint(app, crate::domain::shortcuts::Command::OpenTabs)).size(12),
             tooltip::Position::Bottom,
         ));
     }
@@ -2217,7 +2222,7 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
                 .width(theme::FILE_TAB_TOOL_SIZE)
                 .height(theme::FILE_TAB_TOOL_HEIGHT)
                 .style(theme::action(split))
-                .on_press(Message::ToggleDiffView(app.preview().id)),
+                .keyboard_action("tab-diff-mode", Message::ToggleDiffView(app.preview().id)),
                 text(app.i18n.text(if split {
                     Key::DiffUnified
                 } else {
@@ -2237,7 +2242,12 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
                 mode == selected,
             );
             tooltip::view(
-                container(button).id(id),
+                container(focus::setting(
+                    format!("tab-{id}"),
+                    button,
+                    Message::SetMarkdownViewMode(tab.id, mode),
+                ))
+                .id(id),
                 text(app.i18n.text(label)).size(12),
                 tooltip::Position::Bottom,
             )
@@ -2246,7 +2256,8 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
         bar = bar.push(Row::with_children(buttons));
     }
     bar = bar.push(tooltip::view(
-        context_menu::anchored(
+        focus::menu_trigger(
+            "tab-actions-trigger",
             container(
                 button(container(icon(Icon::More, theme::MUTED)).center(Length::Fill))
                     .width(theme::FILE_TAB_TOOL_HEIGHT)
@@ -2260,14 +2271,25 @@ fn file_tabs_bar(app: &App, available_width: f32) -> Element<'_, Message> {
             .id("tab-actions"),
             Message::OpenTabActions,
         ),
-        text(app.i18n.text(Key::TabActions)).size(12),
+        text(tab_hint(app, crate::domain::shortcuts::Command::TabActions)).size(12),
         tooltip::Position::Bottom,
     ));
-    container(bar)
-        .id("file-tabs-header")
-        .height(theme::FILE_TABS_HEIGHT)
-        .style(theme::sidebar)
-        .into()
+    focus::toolbar(
+        container(bar)
+            .id("file-tabs-header")
+            .height(theme::FILE_TABS_HEIGHT)
+            .style(theme::sidebar),
+    )
+}
+
+fn tab_hint(app: &App, command: crate::domain::shortcuts::Command) -> String {
+    let label = app.i18n.text(crate::app::shortcuts::title(command));
+    let shortcuts = &app.workspace.preferences.shortcuts;
+    if shortcuts.conflict(command) {
+        label
+    } else {
+        format!("{label}  {}", shortcuts.binding(command).compact_label())
+    }
 }
 
 fn source_pane(app: &App) -> Element<'_, Message> {

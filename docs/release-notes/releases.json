@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-tab-controls",
+        "category": "added",
+        "text": {
+          "en": "List and reorder tabs with customizable shortcuts. Use F6 and Tab to reach comparison controls and preview modes.",
+          "ru": "Открывайте список вкладок и меняйте их порядок настраиваемыми сочетаниями клавиш. Используйте F6 и Tab для перехода к настройкам сравнения и просмотра.",
+          "es": "Usa atajos personalizables para ver y reordenar las pestañas. Pulsa F6 y Tab para acceder a los controles de comparación y vista previa."
+        },
+        "sources": [
+          "src/app/tabs.rs",
+          "src/ui/screens/diff/toolbar.rs",
+          "src/ui/screens/workspace.rs"
+        ]
+      },
+      {
         "id": "keyboard-action-search",
         "category": "added",
         "text": {

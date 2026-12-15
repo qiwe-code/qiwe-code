@@ -513,6 +513,10 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                         Command::ReopenTab,
                         Some(Key::ReopenClosedTabDescription)
                     ),
+                    shortcut_setting(app, Command::OpenTabs, None),
+                    shortcut_setting(app, Command::TabActions, None),
+                    shortcut_setting(app, Command::MoveTabLeft, None),
+                    shortcut_setting(app, Command::MoveTabRight, None),
                 ],
             ),
             shortcut_group(

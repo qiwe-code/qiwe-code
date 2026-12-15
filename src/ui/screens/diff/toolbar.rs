@@ -1,5 +1,6 @@
 //! Controls shared by both comparison layouts.
 use super::*;
+use crate::ui::focus::{self, KeyboardButton};
 use crate::ui::theme::iced::widget::column;
 use crate::ui::{icons::Icon, presentation::IconButton};
 use crate::{
@@ -22,19 +23,27 @@ impl<T> fmt::Display for Choice<T> {
 }
 
 fn select<'a, T: Copy + PartialEq + 'a>(
+    id: &'static str,
     app: &App,
     items: &[(T, Key)],
     active: T,
-    on_pick: impl Fn(T) -> Message + 'a,
+    on_pick: impl Fn(T) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
     let choices = items
         .iter()
         .map(|(value, key)| Choice(*value, app.i18n.text(*key)))
         .collect::<Vec<_>>();
     let current = choices.iter().find(|choice| choice.0 == active).cloned();
-    theme::Select::Compact
-        .view(choices, current, move |choice: Choice<T>| on_pick(choice.0))
-        .into()
+    let select =
+        theme::Select::Compact.view(choices, current, move |choice: Choice<T>| on_pick(choice.0));
+    let Some(index) = items.iter().position(|item| item.0 == active) else {
+        return select.into();
+    };
+    let previous = items[index.saturating_sub(1)].0;
+    let next = items[(index + 1).min(items.len() - 1)].0;
+    focus::adjustable(id, select, move |forward| {
+        on_pick(if forward { next } else { previous })
+    })
 }
 
 fn tool<'a>(
@@ -59,19 +68,21 @@ fn tool<'a>(
         }),
         _ => {}
     }
-    if let Some(command) = shortcut {
+    if let Some(command) = shortcut
+        && !app.workspace.preferences.shortcuts.conflict(command)
+    {
         let keys = app.workspace.preferences.shortcuts.binding(command).label();
         hint.push_str(&format!("  {keys}"));
         if command == Command::OpenWorkingSource && cfg!(target_os = "macos") {
             hint.push_str("  ⌘↓");
         }
     }
-    tooltip::view(
-        IconButton::Compact.button(symbol, action, active),
-        text(hint).size(12),
-        tooltip::Position::Bottom,
-    )
-    .into()
+    let button = IconButton::Compact.button(symbol, action.clone(), active);
+    let control = match action {
+        Some(message) => focus::setting(format!("diff-{label:?}"), button, message),
+        None => button.into(),
+    };
+    tooltip::view(control, text(hint).size(12), tooltip::Position::Bottom).into()
 }
 
 pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
@@ -149,7 +160,8 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
                 .id("diff-next-file"),
             )
             .push(tooltip::view(
-                context_menu::anchored(
+                focus::menu_trigger(
+                    "diff-files-trigger",
                     container(crate::ui::icons::icon(Icon::List, theme::MUTED))
                         .center(24)
                         .id("diff-files"),
@@ -165,6 +177,7 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
     let mut bar = row![
         actions,
         container(select(
+            "diff-view-choice",
             app,
             &[
                 (DiffView::SideBySide, Key::DiffColumns),
@@ -175,6 +188,7 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
         ))
         .id("diff-view"),
         container(select(
+            "diff-spaces-choice",
             app,
             &[
                 (SpacePolicy::Exact, Key::DiffExact),
@@ -187,6 +201,7 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
         ))
         .id("diff-spaces"),
         container(select(
+            "diff-highlight-choice",
             app,
             &[
                 (Highlight::Words, Key::DiffWords),
@@ -271,7 +286,8 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
                 .is_some_and(|buffer| !buffer.protected() && buffer.error.is_none());
         bar = bar.push(
             container(
-                theme::compact_button(app.i18n.text(Key::GitMarkResolved)).on_press_maybe(
+                theme::compact_button(app.i18n.text(Key::GitMarkResolved)).keyboard_action(
+                    "diff-mark-resolved",
                     saved.then_some(Message::Comparison(Event::MarkResolved(tab.id))),
                 ),
             )
@@ -281,10 +297,14 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
         let message = |event: fn(u64, [u8; 32], usize) -> Event| {
             selected.map(|index| Message::Comparison(event(tab.id, document.fingerprint, index)))
         };
-        let restore = theme::compact_button(app.i18n.text(Key::DiffRestore))
-            .on_press_maybe(message(Event::Restore).filter(|_| tab.can_restore_hunk()));
-        let stage = theme::compact_button(app.i18n.text(Key::DiffStage))
-            .on_press_maybe(message(Event::Stage).filter(|_| tab.can_stage_hunk()));
+        let restore = theme::compact_button(app.i18n.text(Key::DiffRestore)).keyboard_action(
+            "diff-restore-action",
+            message(Event::Restore).filter(|_| tab.can_restore_hunk()),
+        );
+        let stage = theme::compact_button(app.i18n.text(Key::DiffStage)).keyboard_action(
+            "diff-stage-action",
+            message(Event::Stage).filter(|_| tab.can_stage_hunk()),
+        );
         let stage = container(stage).id("diff-stage-selected");
         let stage: Element<'_, Message> =
             if tab.editor.as_ref().is_some_and(|buffer| buffer.protected()) {
@@ -308,16 +328,13 @@ pub(crate) fn toolbar(app: &App) -> Option<Element<'_, Message>> {
             ))
         };
     }
-    Some(
-        column![
-            container(bar.wrap())
-                .width(Length::Fill)
-                .padding([2, 8])
-                .style(theme::surface),
-            divider()
-        ]
-        .into(),
-    )
+    Some(focus::toolbar(column![
+        container(bar.wrap())
+            .width(Length::Fill)
+            .padding([2, 8])
+            .style(theme::surface),
+        divider()
+    ]))
 }
 
 pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {

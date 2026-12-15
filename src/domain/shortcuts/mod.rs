@@ -39,6 +39,10 @@ pub(crate) enum Command {
     SaveFile,
     Copy,
     SelectAll,
+    OpenTabs,
+    TabActions,
+    MoveTabLeft,
+    MoveTabRight,
     PreviousTab,
     NextTab,
     CloseTab,
@@ -55,7 +59,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 47] = [
+    pub(crate) const ALL: [Self; 51] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -90,6 +94,10 @@ impl Command {
         Self::SaveFile,
         Self::Copy,
         Self::SelectAll,
+        Self::OpenTabs,
+        Self::TabActions,
+        Self::MoveTabLeft,
+        Self::MoveTabRight,
         Self::PreviousTab,
         Self::NextTab,
         Self::CloseTab,
@@ -125,8 +133,10 @@ impl Command {
                 Self::ParameterInfo | Self::SymbolPackage => "P",
                 Self::GoToLine if cfg!(target_os = "macos") => "L",
                 Self::GoToLine => "G",
-                Self::NavigateBack => "BracketLeft",
-                Self::NavigateForward => "BracketRight",
+                Self::OpenTabs => "J",
+                Self::TabActions => "K",
+                Self::NavigateBack | Self::MoveTabLeft => "BracketLeft",
+                Self::NavigateForward | Self::MoveTabRight => "BracketRight",
                 Self::RecentFiles | Self::RecentLocations => "E",
                 Self::NavigationBar => "ArrowUp",
                 Self::Bookmarks => "2",
@@ -187,7 +197,11 @@ impl Command {
             ),
             shift: matches!(
                 self,
-                Self::PreviousTab
+                Self::OpenTabs
+                    | Self::TabActions
+                    | Self::MoveTabLeft
+                    | Self::MoveTabRight
+                    | Self::PreviousTab
                     | Self::FindAction
                     | Self::GoToTypeDefinition
                     | Self::RunTest
@@ -330,7 +344,11 @@ impl Shortcuts {
     pub(crate) fn conflict(&self, command: Command) -> bool {
         matches!(
             command,
-            Command::NextTab
+            Command::OpenTabs
+                | Command::TabActions
+                | Command::MoveTabLeft
+                | Command::MoveTabRight
+                | Command::NextTab
                 | Command::PreviousTab
                 | Command::FindAction
                 | Command::ProjectFiles

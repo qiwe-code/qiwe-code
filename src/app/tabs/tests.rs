@@ -4147,3 +4147,223 @@ fn control_tab_wraps_in_display_order_and_preserves_modal_focus() {
     cycle(&mut app, false);
     assert_eq!(app.preview().id, second);
 }
+
+#[test]
+fn moving_a_tab_keeps_its_draft_selection_and_saved_order() {
+    use super::super::editor::{Buffer, Target};
+    let mut app = app();
+    let first = open(&mut app, "first.txt");
+    let active = open(&mut app, "second.txt");
+    let mut editor = Buffer::new(
+        "original".into(),
+        Target::Local("project/second.txt".into()),
+    );
+    editor.document.edit("unfinished".into());
+    app.preview_mut().editor = Some(editor);
+    let ids = |app: &App| app.tabs.files.iter().map(|tab| tab.id).collect::<Vec<_>>();
+    for _ in 0..2 {
+        let _ = app.update(Message::MoveActiveTab(false));
+        assert_eq!(ids(&app), [active, first]);
+        assert_eq!(app.preview().id, active);
+        assert!(app.preview().editor.as_ref().unwrap().document.dirty());
+    }
+    app.remember_project_tabs();
+    let mut restored = self::app();
+    restored.workspace =
+        serde_json::from_value(serde_json::to_value(&app.workspace).unwrap()).unwrap();
+    let _ = restored.load_directory();
+    assert_eq!(restored.tabs.files[0].title, "second.txt");
+    assert_eq!(restored.preview().title, "second.txt");
+    let _ = app.update(Message::SearchEverywhere(
+        crate::app::search_everywhere::Event::Open(crate::app::search_everywhere::Scope::All),
+    ));
+    let _ = app.update(Message::MoveActiveTab(true));
+    assert_eq!(ids(&app), [active, first]);
+    let _ = app.update(Message::DismissDialog);
+    let _ = app.update(Message::MoveActiveTab(true));
+    assert_eq!(ids(&app), [first, active]);
+    assert_eq!(app.preview().id, active);
+}
+
+#[tokio::test]
+async fn keyboard_opens_tab_menus_and_reaches_hidden_and_closed_files() {
+    use iced::{
+        advanced::renderer::Headless,
+        futures::StreamExt,
+        keyboard::{
+            Key, Modifiers,
+            key::{Code, Named, Physical},
+        },
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    for (name, code, menu) in [
+        ("О", Code::KeyJ, TabMenu::Open),
+        ("Л", Code::KeyK, TabMenu::Actions),
+    ] {
+        let mut app = app();
+        for i in 0..25 {
+            open(&mut app, &format!("long-name-{i}.txt"));
+        }
+        let closed = open(&mut app, "closed.txt");
+        let _ = app.close_tab(closed);
+        let last = app.preview().id;
+        let first = app.tabs.files[0].id;
+        let _ = app.select_tab(first);
+        let msg = crate::app::shortcuts::key_message(
+            &Key::Character(name.into()),
+            Physical::Code(code),
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            &app.workspace.preferences.shortcuts,
+        )
+        .unwrap();
+        let mut stream = task::into_stream(app.update(msg)).unwrap();
+        let size = iced::Size::new(1080., 720.);
+        let mut messages = Vec::new();
+        {
+            let mut ui = UserInterface::build(
+                app.view(),
+                size,
+                user_interface::Cache::default(),
+                &mut renderer,
+            );
+            while let Some(action) = stream.next().await {
+                match action {
+                    Action::Widget(mut op) => {
+                        ui.operate(&renderer, op.as_mut());
+                        let _ = op.finish();
+                    }
+                    Action::Output(message) => messages.push(message),
+                    _ => {}
+                }
+            }
+        }
+        for message in messages {
+            let _ = app.update(message);
+        }
+        assert!(app.tabs.menu.is_some());
+        assert_eq!(app.tabs.menu_kind, menu);
+        let mut ui = iced_test::Simulator::with_size(diff_settings(), size, app.view());
+        if menu == TabMenu::Actions {
+            for key in [
+                Named::Home,
+                Named::ArrowDown,
+                Named::ArrowDown,
+                Named::Enter,
+            ] {
+                ui.tap_key(key);
+            }
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            assert_eq!(app.tabs.menu_kind, TabMenu::Closed);
+            ui = iced_test::Simulator::with_size(diff_settings(), size, app.view());
+            ui.tap_key(Named::ArrowDown);
+        } else {
+            ui.tap_key(Named::End);
+            assert!(
+                ui.find(iced::widget::Id::from(format!("open-file-tab-{last}")))
+                    .unwrap()
+                    .visible_bounds()
+                    .is_some()
+            );
+        }
+        ui.tap_key(Named::Enter);
+        let actions = ui.into_messages().collect::<Vec<_>>();
+        assert_eq!(actions.len(), 1);
+        if menu == TabMenu::Actions {
+            assert!(matches!(actions[0],Message::ReopenSelected(id) if id==closed));
+        } else {
+            assert!(matches!(actions[0],Message::SelectTab(id) if id==last));
+        }
+        for action in actions {
+            let _ = app.update(action);
+        }
+        assert!(app.tabs.menu.is_none());
+        assert_eq!(
+            app.preview().title,
+            if menu == TabMenu::Actions {
+                "closed.txt"
+            } else {
+                "long-name-24.txt"
+            }
+        );
+    }
+}
+
+#[test]
+fn keyboard_panel_cycle_reaches_tab_controls_diff_choices_and_commit_files() {
+    use crate::app::tabs::comparison::Event;
+    use iced::keyboard::key::Named::*;
+    let mut app = comparison_app();
+    app.file_panel_visible = false;
+    app.workspace.preferences.show_spaces_sidebar = false;
+    app.preview_mut().commit_files = vec![
+        ChangedFile {
+            original: None,
+            path: "balance.py".into(),
+            status: 'M',
+        },
+        ChangedFile {
+            original: None,
+            path: "next.py".into(),
+            status: 'M',
+        },
+    ]
+    .into();
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+    for key in [
+        F6, Enter, F6, Tab, Enter, Tab, Tab, Tab, Enter, Tab, ArrowRight, Tab, ArrowRight, Tab,
+        ArrowRight,
+    ] {
+        ui.tap_key(key);
+    }
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [
+                Message::ToggleDiffView(_),
+                Message::Comparison(Event::Step(true)),
+                Message::Comparison(Event::Files(Some(_))),
+                Message::Comparison(Event::View(DiffView::Unified)),
+                Message::Comparison(Event::Configure(_)),
+                Message::Comparison(Event::Configure(_))
+            ]
+        ),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn keyboard_panel_cycle_keeps_editor_tab_input_and_markdown_controls_separate() {
+    use iced::keyboard::key::Named::*;
+    let mut app = app();
+    app.file_panel_visible = false;
+    app.workspace.preferences.show_spaces_sidebar = false;
+    app.workspace.preferences.markdown_view_mode = MarkdownViewMode::Source;
+    let tab = open(&mut app, "guide.md");
+    let _ = app.finish_preview(tab, Ok(Document::new("# Heading".into(), "markdown")));
+    let mut ui = iced_test::Simulator::with_size(diff_settings(), (1440., 920.), app.view());
+    for key in [F6, Tab, Enter, Tab, Space, F6, Tab] {
+        ui.tap_key(key);
+    }
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [
+                Message::SetMarkdownViewMode(_, MarkdownViewMode::Split),
+                Message::SetMarkdownViewMode(_, MarkdownViewMode::Preview),
+                Message::Editor(crate::app::editor::Event::Action(
+                    _,
+                    iced::widget::text_editor::Action::Edit(_)
+                ))
+            ]
+        ),
+        "{messages:?}"
+    );
+}

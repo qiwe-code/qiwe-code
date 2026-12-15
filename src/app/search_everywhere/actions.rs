@@ -18,7 +18,8 @@ impl App {
             CodeActions => self.can_request_code_actions(),
             Problems => self.can_view_file_problems(),
             CallHierarchy => self.can_explore_calls(),
-            CloseTab => self.preview().is_open(),
+            CloseTab | OpenTabs | TabActions => self.preview().is_open(),
+            MoveTabLeft | MoveTabRight => self.tabs.move_target(command == MoveTabRight).is_some(),
             NextTab | PreviousTab => self.tabs.files.len() > 1,
             ReopenTab => self.recently_closed().next().is_some(),
             Search | GoToLine | ToggleBookmark => {

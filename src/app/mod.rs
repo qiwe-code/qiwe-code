@@ -557,6 +557,9 @@ pub(crate) enum Message {
     CopyPath,
     PathCopied(u64, PathBuf),
     ClearCopiedPath(u64),
+    RequestTabMenu(tabs::TabMenu),
+    TabMenuAnchor(u64, tabs::TabMenu, iced::Point),
+    MoveActiveTab(bool),
     OpenTabMenu(iced::Point),
     OpenTabActions(iced::Point),
     CloseTabs(bool),
@@ -947,6 +950,9 @@ impl App {
                     | Message::ReopenSelected(_)
                     | Message::ShowClosedTabs
                     | Message::ConfigureTabs
+                    | Message::OpenTabMenu(_)
+                    | Message::RequestTabMenu(_)
+                    | Message::MoveActiveTab(_)
                     | Message::OpenTabActions(_)
                     | Message::CloseTab(_)
                     | Message::CloseActiveTab
@@ -990,6 +996,35 @@ impl App {
                 return Task::none();
             }
             Message::Editor(event) => return self.update_editor(event),
+            Message::MoveActiveTab(right) if self.navigation != Navigation::Settings => {
+                return self.move_active_tab(right);
+            }
+            Message::RequestTabMenu(kind)
+                if self.navigation != Navigation::Settings && self.preview().is_open() =>
+            {
+                let tab = self.preview().id;
+                return iced::widget::selector::find(iced::widget::Id::new("tab-actions")).then(
+                    move |item| {
+                        let Some(bounds) = item.and_then(|item| item.visible_bounds()) else {
+                            return Task::none();
+                        };
+                        Task::done(Message::TabMenuAnchor(
+                            tab,
+                            kind,
+                            iced::Point::new(bounds.x, bounds.y + bounds.height + 6.),
+                        ))
+                    },
+                );
+            }
+            Message::TabMenuAnchor(tab, kind, point)
+                if self.navigation != Navigation::Settings && self.preview().id == tab =>
+            {
+                return self.update(if kind == tabs::TabMenu::Actions {
+                    Message::OpenTabActions(point)
+                } else {
+                    Message::OpenTabMenu(point)
+                });
+            }
             Message::OpenTabMenu(point) | Message::OpenTabActions(point)
                 if self.space_draft.is_none()
                     && self.project_add.is_none()
@@ -1596,8 +1631,8 @@ impl App {
                 if self.space_menu.take().is_some() {
                     return Task::none();
                 }
-                if self.search_everywhere.dialog.take().is_some() {
-                    return Task::none();
+                if self.search_everywhere.dialog.is_some() {
+                    return self.update_search_everywhere(search_everywhere::Event::Cancel);
                 }
                 if self.line_navigation.take().is_some() {
                     return Task::none();

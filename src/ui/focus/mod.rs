@@ -1,7 +1,7 @@
 //! Move focus between form fields or tree rows and keep the focused item visible.
 
 mod control;
-pub(crate) use control::{adjustable, control, menu_row, setting, tree_row};
+pub(crate) use control::{adjustable, control, menu_row, menu_trigger, setting, tree_row};
 
 use crate::ui::theme::iced;
 use iced::{
@@ -71,6 +71,19 @@ pub(crate) fn file_list<'a, Message: 'a>(
     })
 }
 
+/// Include a region in F6 traversal without intercepting its own editing keys.
+pub(crate) fn panel<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(Input {
+        content: content.into(),
+        scope: Scope::Panel,
+    })
+}
+
+/// Tab moves between the controls of the active toolbar.
+pub(crate) fn toolbar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    panel(form(content.into()))
+}
+
 pub(crate) fn panels<'a, Message: 'a>(
     content: Element<'a, Message>,
     shortcuts: &crate::domain::shortcuts::Shortcuts,
@@ -98,6 +111,7 @@ pub(crate) fn menu<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a
 #[derive(Clone, Copy, PartialEq)]
 enum Scope {
     Modal,
+    Panel,
     Panels([bool; 2]),
     Settings,
     Menu,
@@ -137,7 +151,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        let panel = matches!(self.scope, Scope::Tree { popup: false });
+        let panel = matches!(self.scope, Scope::Tree { popup: false } | Scope::Panel);
         if panel {
             operation.custom(None, layout.bounds(), &mut PanelBoundary::Start);
         }
@@ -176,7 +190,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                 }
                 (
                     Scope::Tree { .. } | Scope::Menu,
-                    Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight,
+                    Named::ArrowUp
+                    | Named::ArrowDown
+                    | Named::ArrowLeft
+                    | Named::ArrowRight
+                    | Named::Home
+                    | Named::End,
                 ) if modifiers.is_empty() => {
                     let mut rows = TreeRows {
                         menu: self.scope == Scope::Menu,
@@ -189,8 +208,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                         && !rows.other_focus
                     {
                         match key {
-                            Named::ArrowDown => Some(0),
-                            Named::ArrowUp => Some(rows.depths.len() - 1),
+                            Named::ArrowDown | Named::Home => Some(0),
+                            Named::ArrowUp | Named::End => Some(rows.depths.len() - 1),
                             _ => None,
                         }
                     } else {
@@ -256,7 +275,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
             shell,
             viewport,
         );
-        if self.scope == Scope::Modal && !matches!(event, Event::Window(_)) {
+        if (self.scope == Scope::Modal && !matches!(event, Event::Window(_)))
+            || (self.scope == Scope::Menu
+                && matches!(event, Event::Keyboard(keyboard::Event::KeyPressed { .. })))
+        {
             shell.capture_event();
         }
     }
@@ -433,6 +455,8 @@ impl TreeRows {
         let (index, expanded) = self.focused?;
         let depth = self.depths[index];
         match key {
+            Named::Home => Some(0),
+            Named::End => Some(self.depths.len() - 1),
             Named::ArrowUp => Some(index.saturating_sub(1)),
             Named::ArrowDown => Some((index + 1).min(self.depths.len() - 1)),
             Named::ArrowLeft if expanded != Some(true) => self.depths[..index]
