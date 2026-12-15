@@ -448,3 +448,36 @@ async fn cancelling_search_restores_the_original_tree_focus_after_switching_scop
         }
     }
 }
+
+#[test]
+fn action_search_opens_commit_editor_and_only_offers_rollback_for_selected_changes() {
+    use crate::{domain::workspace::FilePanel, i18n::Key};
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        app.file_panel_visible = false;
+        let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+        let _ = app.update_search_everywhere(Event::Changed(app.i18n.text(Key::CommitEditor)));
+        assert_eq!(
+            app.search_everywhere.dialog.as_ref().unwrap().rows.first(),
+            Some(&Row::CommitEditor)
+        );
+        let _ = app.update_search_everywhere(Event::Selected);
+        assert!(app.file_panel_visible);
+        assert_eq!(app.file_panel, FilePanel::Changes);
+        let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+        let rows = &app.search_everywhere.dialog.as_ref().unwrap().rows;
+        assert!(rows.contains(&Row::Command(Command::CommitGroup)));
+        assert!(!rows.contains(&Row::Command(Command::CommitRollback)));
+        app.changes.commit.selected.insert("one.rs".into());
+        let _ = app.update_search_everywhere(Event::Changed(app.i18n.text(Key::CommitRollback)));
+        assert!(
+            app.search_everywhere
+                .dialog
+                .as_ref()
+                .unwrap()
+                .rows
+                .contains(&Row::Command(Command::CommitRollback))
+        );
+    }
+}

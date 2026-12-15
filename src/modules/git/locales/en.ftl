@@ -124,6 +124,7 @@ git-history-detached = Switching to this commit leaves you outside any branch.
 git-history-rewrite = This action can rewrite the history of the branch shown below.
 git-history-reset-hint = Reset moves the current branch. The mode controls what happens to local changes.
 
+git-commit-editor = Open commit editor
 git-commit-rollback = Rollback
 git-commit-confirm = Discard all staged and unstaged edits in these files?
 git-commit-group = Group by

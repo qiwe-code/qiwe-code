@@ -545,6 +545,16 @@ automatic status polling stops.
 Grouping, commit options, message history, and rollback open beside their buttons. These menus keep
 the file list and message editor in place. Press Escape or click outside to close a menu.
 
+Use F6 and Shift+F6 to move between the toolbar, file tree and commit form. Entering the form
+focuses the message editor. Use Shift+Tab to reach commit options. Left and Right move between
+toolbar buttons. Home and End select the first and last buttons. Tab and Shift+Tab move between form
+controls. Enter or Space activates a focused button. In the grouping menu and message history, use
+Up, Down, Home and End. Press Enter on a history row to copy the complete message into the editor.
+
+In the rollback dialog, press Tab to focus the selected paths. Scroll with arrows or page keys. Tab
+then reaches Cancel and the rollback button. Escape cancels the request. Opening the dialog never
+restores files by itself.
+
 Use **Group by** to toggle directories, repositories, and ignored entries. Expand or collapse all
 folders from the toolbar. Each checkbox sits beside its file or folder icon. A folder checkbox
 selects all eligible files, including files in collapsed folders. A minus sign indicates partial
@@ -560,10 +570,10 @@ staged and unstaged edits.
 Open the commit editor with Cmd+K on macOS or Ctrl+K on other platforms. The editor uses saved file
 contents, including unstaged changes in selected files. Other staged files stay in the index. Use
 Ctrl+Alt+G for grouping, Ctrl+Alt+Z for rollback, and Ctrl+Alt+Y for the last 20 commit messages.
-Ctrl+Alt+M toggles Amend. Amend replaces the latest commit and can change only its message. The
-settings button offers an author override, a Signed-off-by trailer, and a whitespace check. Press
-Cmd+Enter or Ctrl+Enter in the message field to commit. Add Shift to open the push dialog after Git
-creates the commit. Review the destination before sending changes.
+Ctrl+Alt+K opens commit options. Ctrl+Alt+M toggles Amend. Amend replaces the latest commit and can
+change only its message. The settings button offers an author override, a Signed-off-by trailer, and
+a whitespace check. Press Cmd+Enter or Ctrl+Enter in the message field to commit. Add Shift to open
+the push dialog after Git creates the commit. Review the destination before sending changes.
 
 Working-file comparisons use the current branch's `HEAD`, including both staged and unstaged
 changes. Two-column comparisons use green for additions, blue for replacements, and red for
@@ -994,6 +1004,11 @@ quit shortcuts. The table lists the defaults.
 | Actions | Command + 5           | Ctrl + 5           | Toggle Docker                    |
 | Actions | Command + 6           | Ctrl + 6           | Toggle Pipelines                 |
 | Actions | Command + Shift + 8   | Ctrl + Shift + 8   | Open notification history        |
+| Actions | Ctrl + Alt + G        | Ctrl + Alt + G     | Group uncommitted files          |
+| Actions | Ctrl + Alt + K        | Ctrl + Alt + K     | Open commit options              |
+| Actions | Ctrl + Alt + M        | Ctrl + Alt + M     | Toggle Amend                     |
+| Actions | Ctrl + Alt + Y        | Ctrl + Alt + Y     | Show commit message history      |
+| Actions | Ctrl + Alt + Z        | Ctrl + Alt + Z     | Review files for rollback        |
 | Actions | Command + 9           | Ctrl + 9           | Toggle uncommitted files         |
 | Code    | Command + L           | Ctrl + G           | Go to a source line              |
 | Code    | Command + F           | Ctrl + F           | Find text in the current file    |
@@ -1013,6 +1028,11 @@ quit shortcuts. The table lists the defaults.
 | Tabs    | Ctrl + Shift + Tab    | Ctrl + Shift + Tab | Select the previous tab          |
 | Tabs    | Command + W           | Ctrl + W           | Close the active file tab        |
 | Tabs    | Command + Shift + T   | Ctrl + Shift + T   | Reopen the last closed file tab  |
+
+Search for **Open commit editor** to focus the commit message. A custom command assigned to
+Command+K or Ctrl+K takes precedence over this shortcut. The five commit tools appear in action
+search when the Uncommitted Files panel is visible. Rollback requires a selection. Configure these
+five shortcuts under **Keyboard shortcuts**.
 
 Find action opens the Actions tab in the current project. Type part of a translated action name. Tab
 and Shift+Tab switch search tabs and keep the query. Use Up and Down to select a result. Press Enter

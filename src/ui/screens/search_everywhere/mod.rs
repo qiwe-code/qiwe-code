@@ -124,8 +124,17 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                         ));
                     }
                 }
-                Row::Command(_) | Row::ProjectCommand(_) | Row::ExpandMacro => {
+                Row::Command(_) | Row::ProjectCommand(_) | Row::ExpandMacro | Row::CommitEditor => {
                     let (key, hint) = match entry {
+                        Row::CommitEditor => (
+                            Key::CommitEditor,
+                            app.workspace
+                                .preferences
+                                .shortcuts
+                                .commit_editor()
+                                .map(|binding| binding.compact_label())
+                                .unwrap_or_default(),
+                        ),
                         Row::Command(command) => {
                             let shortcuts = &app.workspace.preferences.shortcuts;
                             let hint = if shortcuts.conflict(*command) {

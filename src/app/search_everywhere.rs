@@ -62,6 +62,7 @@ pub(crate) enum Row {
     Space(usize),
     Command(Command),
     ExpandMacro,
+    CommitEditor,
 
     ProjectCommand(crate::domain::debugger::ProjectAction),
     Symbol(crate::domain::language::symbols::Symbol),
@@ -276,6 +277,9 @@ impl App {
                     Task::none()
                 }
             }
+            Some(Row::CommitEditor) if self.panel_available(crate::modules::ModuleId::Git) => {
+                self.update(Message::Commit(super::commit::Event::Open))
+            }
             Some(Row::ExpandMacro) => {
                 self.update(super::editor::documentation::Event::ExpandMacro.message())
             }
@@ -302,7 +306,7 @@ impl App {
             Some(Row::Project { space, project }) => {
                 self.update(Message::SelectProject(space, project))
             }
-            Some(Row::Symbol(_)) | None => Task::none(),
+            Some(Row::Symbol(_) | Row::CommitEditor) | None => Task::none(),
         }
     }
 

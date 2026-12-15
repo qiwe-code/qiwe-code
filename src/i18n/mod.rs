@@ -745,6 +745,7 @@ message_keys! {
     GitBulkDone => "git-bulk-done",
     GitBulkFailed => "git-bulk-failed",
     GitBulkResult => "git-bulk-result",
+    CommitEditor => "git-commit-editor",
     CommitRollback => "git-commit-rollback",
     CommitConfirm => "git-commit-confirm",
     CommitGroup => "git-commit-group",

@@ -5,13 +5,36 @@ use crate::{
         changes,
         commit::{Event, INPUT, Panel},
     },
-    ui::{context_menu, icons::sized_icon, tooltip},
+    domain::shortcuts::Command,
+    ui::{
+        context_menu,
+        focus::{self, KeyboardButton},
+        icons::sized_icon,
+        tooltip,
+    },
 };
 use iced::widget::{scrollable, space, text_editor};
 
 fn event(value: Event) -> Message {
     Message::Commit(value)
 }
+fn hint(app: &App, key: Key) -> String {
+    let label = app.i18n.text(key);
+    let command = match key {
+        Key::CommitHistory => Command::CommitHistory,
+        Key::CommitGroup => Command::CommitGroup,
+        Key::CommitRollback => Command::CommitRollback,
+        Key::CommitSettings => Command::CommitSettings,
+        Key::CommitHint => Command::CommitAmend,
+        _ => return label,
+    };
+    let shortcuts = &app.workspace.preferences.shortcuts;
+    if shortcuts.conflict(command) {
+        return label;
+    }
+    format!("{label} · {}", shortcuts.binding(command).compact_label())
+}
+
 fn tool(
     app: &App,
     symbol: Icon,
@@ -30,38 +53,40 @@ fn tool(
     };
     let control = button(sized_icon(symbol, color, 18.))
         .style(theme::action(active))
-        .padding([4, 2])
-        .on_press_maybe(action);
-    let control: Element<'static, Message> = if let Some(panel) = panel {
-        context_menu::anchored(container(control).id(panel.id()), move |point| {
-            event(Event::Show(panel, point))
-        })
+        .padding([4, 2]);
+    let control = if let Some(panel) = panel {
+        focus::menu_trigger(
+            panel.trigger(),
+            container(control.on_press_maybe(action)).id(panel.id()),
+            move |point| event(Event::Show(panel, point)),
+        )
     } else {
-        control.into()
+        let id = if matches!(key, Key::CommitSelectAll | Key::CommitClear) {
+            "commit-selection".to_owned()
+        } else {
+            format!("commit-{key:?}")
+        };
+        control.keyboard_action(id, action)
     };
     tooltip::view(
         control,
-        text({
-            let label = app.i18n.text(key);
-            match key {
-                Key::CommitHistory => format!("{label} · Ctrl+Alt+Y"),
-                Key::CommitGroup => format!("{label} · Ctrl+Alt+G"),
-                Key::CommitRollback => format!("{label} · Ctrl+Alt+Z"),
-                _ => label,
-            }
-        })
-        .size(12),
+        text(hint(app, key)).size(12),
         tooltip::Position::Bottom,
     )
     .into()
 }
 fn option(app: &App, key: Key, checked: bool, toggle: Event) -> Element<'static, Message> {
-    theme::checkbox(checked)
+    let action = event(toggle.clone());
+    let checkbox = theme::checkbox(checked)
         .size(theme::COMMIT_CHECKBOX_SIZE)
         .text_size(12)
         .label(app.i18n.text(key))
-        .on_toggle(move |_| event(toggle.clone()))
-        .into()
+        .on_toggle(move |_| event(toggle.clone()));
+    if key == Key::CommitAmend {
+        focus::setting("commit-amend", checkbox, action)
+    } else {
+        focus::menu_row(checkbox.into(), action, None)
+    }
 }
 pub(in crate::ui::screens) fn toolbar(app: &App, width: f32) -> Element<'_, Message> {
     let f = &app.changes.commit;
@@ -121,11 +146,13 @@ pub(in crate::ui::screens) fn toolbar(app: &App, width: f32) -> Element<'_, Mess
     ]
     .spacing(if width < 210. { 1 } else { 5 })
     .align_y(Alignment::Center);
-    container(tools)
-        .id("working-changes-toolbar")
-        .padding([2, 6])
-        .width(Length::Fill)
-        .into()
+    focus::strip(
+        container(tools)
+            .id("working-changes-toolbar")
+            .padding([2, 6])
+            .width(Length::Fill),
+        true,
+    )
 }
 
 pub(in crate::ui::screens) fn footer(app: &App, width: f32) -> Element<'_, Message> {
@@ -153,7 +180,7 @@ pub(in crate::ui::screens) fn footer(app: &App, width: f32) -> Element<'_, Messa
     }
     let amend = tooltip::view(
         option(app, Key::CommitAmend, f.amend.is_some(), Event::Amend),
-        text(format!("{} · Ctrl+Alt+M", app.i18n.text(Key::CommitHint))).size(12),
+        text(hint(app, Key::CommitHint)).size(12),
         tooltip::Position::Top,
     );
     body = body.push(
@@ -214,7 +241,12 @@ pub(in crate::ui::screens) fn footer(app: &App, width: f32) -> Element<'_, Messa
                 } else {
                     theme::primary
                 })
-                .on_press_maybe(
+                .keyboard_action(
+                    if push {
+                        "commit-submit-push"
+                    } else {
+                        "commit-submit"
+                    },
                     (!f.pending && !app.modules.git.git_actions.pending)
                         .then(|| event(Event::Submit(push))),
                 ),
@@ -228,7 +260,7 @@ pub(in crate::ui::screens) fn footer(app: &App, width: f32) -> Element<'_, Messa
     } else {
         body = body.push(row![submit(false), submit(true)].spacing(4));
     }
-    crate::ui::focus::form(body.into())
+    focus::primary_field(body, INPUT)
 }
 
 pub(in crate::ui::screens) fn overlay<'a>(
@@ -281,15 +313,21 @@ fn popup(app: &App, panel: Panel) -> Element<'_, Message> {
         }
         return body
             .push(text(app.i18n.text(Key::CommitConfirm)).size(13))
-            .push(scrollable(paths).height(76).style(theme::scroll))
+            .push(focus::reading(
+                "commit-restore-files",
+                scrollable(paths).height(76).style(theme::scroll),
+            ))
             .push(
                 row![
                     theme::compact_button(app.i18n.text(Key::Cancel))
                         .style(theme::secondary)
-                        .on_press(event(Event::Close)),
+                        .keyboard_action("commit-cancel", event(Event::Close)),
                     theme::compact_button(app.i18n.text(Key::CommitRollback))
                         .style(theme::danger)
-                        .on_press_maybe((!f.selected.is_empty()).then(|| event(Event::Restore)))
+                        .keyboard_action(
+                            "commit-confirm-restore",
+                            (!f.selected.is_empty() && !f.pending).then(|| event(Event::Restore))
+                        )
                 ]
                 .spacing(4),
             )
@@ -311,7 +349,8 @@ fn popup(app: &App, panel: Panel) -> Element<'_, Message> {
         }
         let mut rows = Column::new().width(Length::Fill);
         for (i, (_, msg)) in f.history.iter().enumerate() {
-            rows = rows.push(
+            let action = event(Event::Use(i));
+            rows = rows.push(focus::menu_row(
                 button(crate::ui::ellipsis::text(
                     msg.lines().next().unwrap_or_default().to_owned(),
                     12.,
@@ -319,8 +358,11 @@ fn popup(app: &App, panel: Panel) -> Element<'_, Message> {
                 .padding(4)
                 .width(Length::Fill)
                 .style(theme::action(false))
-                .on_press(event(Event::Use(i))),
-            );
+                .on_press(action.clone())
+                .into(),
+                action,
+                None,
+            ));
         }
         body = body.push(scrollable(rows).height(196).style(theme::scroll));
     }

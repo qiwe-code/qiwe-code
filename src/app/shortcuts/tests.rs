@@ -584,3 +584,73 @@ fn notification_history_honors_existing_digit_bindings_and_blocks_background_com
         Some(Message::SearchEverywhere(_))
     ));
 }
+
+#[test]
+fn commit_tools_follow_the_visible_panel_and_respect_saved_bindings() {
+    use crate::{
+        app::commit::{Event as Commit, Panel},
+        domain::workspace::FilePanel,
+    };
+    let mut app = workspace_app();
+    app.file_panel_visible = true;
+    app.file_panel = FilePanel::Project;
+    assert!(app.commit_tool(Command::CommitGroup).is_none());
+    app.file_panel = FilePanel::Changes;
+    assert!(app.commit_tool(Command::CommitRollback).is_none());
+    app.changes.commit.selected.insert("file".into());
+    assert!(matches!(
+        app.commit_tool(Command::CommitRollback),
+        Some(Commit::Panel(Panel::Rollback))
+    ));
+    for (code, letter, command) in [
+        (key::Code::KeyG, "п", Command::CommitGroup),
+        (key::Code::KeyK, "л", Command::CommitSettings),
+        (key::Code::KeyM, "ь", Command::CommitAmend),
+        (key::Code::KeyY, "н", Command::CommitHistory),
+        (key::Code::KeyZ, "я", Command::CommitRollback),
+    ] {
+        let key = KeyboardKey::Character(letter.into());
+        let modifiers = Modifiers::CTRL | Modifiers::ALT;
+        let physical = key::Physical::Code(code);
+        let mut shortcuts = crate::domain::shortcuts::Shortcuts::default();
+        assert!(
+            matches!(key_message(&key,physical,modifiers,&shortcuts),Some(Message::Shortcut(Event::Commit(action))) if action==command)
+        );
+        shortcuts =
+            serde_json::from_value(serde_json::json!({"CloseTab":command.default_binding()}))
+                .unwrap();
+        shortcuts.normalize();
+        assert!(shortcuts.conflict(command));
+        assert!(matches!(
+            key_message(&key, physical, modifiers, &shortcuts),
+            Some(Message::CloseActiveTab)
+        ));
+    }
+    app.changes.commit.pending = true;
+    assert!(app.commit_tool(Command::CommitGroup).is_none());
+}
+
+#[test]
+fn commit_editor_does_not_override_consumed_or_custom_keys() {
+    let mut app = workspace_app();
+    let id = window::Id::unique();
+    app.window_id = Some(id);
+    app.file_panel_visible = false;
+    let open = press(id, "л", key::Code::KeyK, Modifiers::COMMAND);
+    let mut captured = open.clone();
+    if let Event::Key(_, _, status) = &mut captured {
+        *status = Status::Captured;
+    }
+    let _ = app.update_shortcuts(captured);
+    assert!(!app.file_panel_visible);
+    let _ = app.update_shortcuts(open.clone());
+    assert!(app.file_panel_visible);
+    app.file_panel_visible = false;
+    let shortcuts = &mut app.workspace.preferences.shortcuts;
+    shortcuts
+        .assign(Command::CloseTab, shortcuts.commit_editor().unwrap())
+        .unwrap();
+    assert!(shortcuts.commit_editor().is_none());
+    let _ = app.update_shortcuts(open);
+    assert!(!app.file_panel_visible);
+}

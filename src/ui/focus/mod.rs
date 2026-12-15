@@ -124,6 +124,17 @@ pub(crate) fn toolbar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<
     panel(form(content.into()))
 }
 
+/// Enter a form at its main field, retaining visual Tab order inside the form.
+pub(crate) fn primary_field<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    id: &'static str,
+) -> Element<'a, M> {
+    Element::new(Input {
+        content: form(content.into()),
+        scope: Scope::Primary(id),
+    })
+}
+
 /// Traverse a horizontal row of buttons without changing the selected item.
 pub(crate) fn strip<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
@@ -167,6 +178,7 @@ pub(crate) fn menu<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a
 enum Scope {
     Modal,
     Panel,
+    Primary(&'static str),
     Strip,
     Inactive,
     Panels([bool; 2]),
@@ -210,10 +222,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
     ) {
         let panel = matches!(
             self.scope,
-            Scope::Tree { popup: false } | Scope::Panel | Scope::Strip
+            Scope::Tree { popup: false } | Scope::Panel | Scope::Primary(_) | Scope::Strip
         );
         if panel {
-            operation.custom(None, layout.bounds(), &mut PanelBoundary::Start);
+            let preferred = match self.scope {
+                Scope::Primary(id) => Some(iced::widget::Id::new(id)),
+                _ => None,
+            };
+            operation.custom(None, layout.bounds(), &mut PanelBoundary::Start(preferred));
         }
         self.content
             .as_widget_mut()
@@ -422,7 +438,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
 pub(crate) struct FocusedShell;
 
 enum PanelBoundary {
-    Start,
+    Start(Option<iced::widget::Id>),
     End,
 }
 
@@ -430,6 +446,7 @@ enum PanelBoundary {
 struct Panels {
     index: usize,
     start: Option<usize>,
+    preferred: Option<iced::widget::Id>,
     targets: Vec<usize>,
     active: Option<usize>,
     shell: bool,
@@ -451,7 +468,10 @@ impl Operation for Panels {
             self.active = Some(self.targets.len());
         }
         match state.downcast_ref::<PanelBoundary>() {
-            Some(PanelBoundary::Start) => self.start = Some(self.index),
+            Some(PanelBoundary::Start(preferred)) => {
+                self.start = Some(self.index);
+                self.preferred = preferred.clone();
+            }
             Some(PanelBoundary::End) => {
                 if let Some(start) = self.start.take()
                     && self.index > start
@@ -465,10 +485,13 @@ impl Operation for Panels {
 
     fn focusable(
         &mut self,
-        _: Option<&iced::widget::Id>,
+        id: Option<&iced::widget::Id>,
         _: Rectangle,
         field: &mut dyn focusable::Focusable,
     ) {
+        if self.start.is_some() && id.is_some() && id == self.preferred.as_ref() {
+            self.start = Some(self.index);
+        }
         if self.start.is_some() && field.is_focused() {
             self.active = Some(self.targets.len());
         }

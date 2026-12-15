@@ -347,3 +347,63 @@ fn external_zones_do_not_move_the_workspace_toolbar() {
         assert_eq!(bounds(&app), baseline);
     }
 }
+
+#[tokio::test]
+async fn commit_editor_focus_waits_until_the_outgoing_project_tree_is_replaced() {
+    use super::super::commit::{Event, INPUT};
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    for cancel in [false, true] {
+        let mut app = App::new(Rc::new(I18n::new(Language::English)));
+        app.workspace
+            .create_space("Test".into(), vec!["project".into()]);
+        app.file_panel_visible = true;
+        app.file_panel = FilePanel::Project;
+        let start = Instant::now();
+        app.panel_motion.files = Some(Slide {
+            item: FilePanel::Project,
+            start,
+            from: 1.,
+            opening: false,
+        });
+        let _ = app.update(Message::Commit(Event::Open));
+        assert_eq!(app.file_panel_slide().0, FilePanel::Project);
+        if cancel {
+            let _ = app.update(Message::SelectFilePanel(FilePanel::Project));
+            let _ = app.update(Message::SelectFilePanel(FilePanel::Changes));
+        }
+        let task = app.update(Message::PanelMotionFrame(
+            start + theme::PANEL_SLIDE_TRANSITION,
+        ));
+        assert_eq!(app.file_panel_slide().0, FilePanel::Changes);
+        let mut ui = UserInterface::build(
+            app.view(),
+            iced::Size::new(1080., 720.),
+            user_interface::Cache::default(),
+            &mut renderer,
+        );
+        if let Some(mut stream) = task::into_stream(task) {
+            while let Some(action) = stream.next().await {
+                if let Action::Widget(mut op) = action {
+                    ui.operate(&renderer, op.as_mut());
+                }
+            }
+        }
+        let mut focus = operation::focusable::find_focused();
+        ui.operate(&renderer, &mut operation::black_box(&mut focus));
+        assert_eq!(
+            matches!(focus.finish(),operation::Outcome::Some(id) if id==iced::widget::Id::new(INPUT)),
+            !cancel
+        );
+    }
+}

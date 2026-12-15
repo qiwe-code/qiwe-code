@@ -124,6 +124,7 @@ git-history-detached = Cambiar a este commit te deja fuera de cualquier rama.
 git-history-rewrite = Esta acción puede reescribir el historial de la rama indicada.
 git-history-reset-hint = El restablecimiento mueve la rama actual. El modo determina qué ocurre con los cambios locales.
 
+git-commit-editor = Abrir editor de commits
 git-commit-rollback = Revertir
 git-commit-confirm = ¿Descartar los cambios preparados y sin preparar de estos archivos?
 git-commit-group = Agrupar por

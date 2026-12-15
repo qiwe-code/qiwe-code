@@ -348,6 +348,18 @@ fn source_view<'a>(
                         key.modifiers,
                     )
                 {
+                    // Ctrl+Alt can produce printable text through AltGr.
+                    if command.commit_tool()
+                        && (app.commit_tool(command).is_none()
+                            || (key.modifiers.control()
+                                && key.modifiers.alt()
+                                && key
+                                    .text
+                                    .as_ref()
+                                    .is_some_and(|s| s.chars().any(|c| !c.is_control()))))
+                    {
+                        return Binding::from_key_press(key);
+                    }
                     return match command {
                         Command::Copy | Command::SelectAll
                             if app.is_editable_comparison()

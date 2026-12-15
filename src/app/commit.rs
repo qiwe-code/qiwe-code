@@ -22,6 +22,7 @@ pub(crate) const INPUT: &str = "commit-message";
 
 #[derive(Default)]
 pub(crate) struct State {
+    focus_requested: bool,
     pub selected: BTreeSet<PathBuf>,
     pub flat: bool,
     pub combined: bool,
@@ -46,6 +47,15 @@ pub(crate) enum Panel {
 }
 
 impl Panel {
+    pub(crate) fn trigger(self) -> &'static str {
+        match self {
+            Self::Group => "commit-group-trigger",
+            Self::Settings => "commit-settings-trigger",
+            Self::Rollback => "commit-rollback-trigger",
+            Self::History => "commit-history-trigger",
+        }
+    }
+
     pub(crate) fn id(self) -> &'static str {
         match self {
             Self::Group => "commit-group",
@@ -140,13 +150,45 @@ impl App {
         Ok(paths)
     }
 
+    /// A panel switch displays the outgoing tree until the first slide finishes.
+    pub(super) fn focus_commit_when_visible(&mut self, task: Task<Message>) -> Task<Message> {
+        if !self.changes.commit.focus_requested {
+            return task;
+        }
+        if !self.file_panel_visible
+            || self.file_panel != FilePanel::Changes
+            || self.navigation == super::Navigation::Settings
+            || self.changes.commit.popup.is_some()
+            || self.search_everywhere.dialog.is_some()
+            || self.editor.pending.is_some()
+            || self.text_search.project.is_some()
+            || self.line_navigation.is_some()
+            || self.auth_dialog.is_some()
+            || self.project_add.is_some()
+            || self.space_draft.is_some()
+            || self.notifications.open
+            || self.update_prompt_visible()
+            || self.modules.git.git_actions.has_dialog()
+        {
+            self.changes.commit.focus_requested = false;
+            return task;
+        }
+        if self.file_panel_slide().0 != FilePanel::Changes {
+            return task;
+        }
+        self.changes.commit.focus_requested = false;
+        Task::batch([task, operation::focus(INPUT)])
+    }
+
     pub(super) fn update_commit(&mut self, event: Event) -> Task<Message> {
         let generation = self.generation;
         let root = self.commit_root();
         let status = &self.changes.status;
         let form = &mut self.changes.commit;
         if matches!(event, Event::Close) {
-            form.popup = None;
+            if let Some((panel, _)) = form.popup.take() {
+                return operation::focus(panel.trigger());
+            }
             return Task::none();
         }
         if form.pending && !matches!(event, Event::Done(..) | Event::Loaded(..)) {
@@ -158,7 +200,7 @@ impl App {
                 self.file_panel_visible = true;
                 self.file_panel = FilePanel::Changes;
                 form.popup = None;
-                return operation::focus(INPUT);
+                form.focus_requested = true;
             }
             Event::Toggle(path) => {
                 if form.showing(Panel::Rollback) {

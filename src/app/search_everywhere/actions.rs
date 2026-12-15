@@ -6,6 +6,9 @@ impl App {
     fn action_available(&self, command: Command) -> bool {
         use Command::*;
         match command {
+            CommitGroup | CommitSettings | CommitHistory | CommitAmend | CommitRollback => {
+                self.commit_tool(command).is_some()
+            }
             FindAction | Copy | SelectAll | DeploymentUpload | DeploymentCompare => false,
             NotificationHistory | ProjectFiles | GoToFile | RecentFiles | RecentLocations
             | NavigationBar | Bookmarks | Structure | Dependencies | FindInFiles
@@ -73,6 +76,12 @@ impl App {
             {
                 add(crate::app::shortcuts::title(command), Row::Command(command));
             }
+        }
+        if scope == Scope::Actions
+            && self.panel_available(ModuleId::Git)
+            && !self.changes.commit.pending
+        {
+            add(Key::CommitEditor, Row::CommitEditor);
         }
         if self.can_expand_macro() {
             add(Key::ExpandMacro, Row::ExpandMacro);

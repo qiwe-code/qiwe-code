@@ -23,6 +23,7 @@ pub(crate) struct State {
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Record(Command),
+    Commit(Command),
     Panel(crate::modules::ModuleId),
     Cancel,
     Key(window::Id, keyboard::Event, Status),
@@ -77,6 +78,11 @@ pub(crate) fn title(command: Command) -> Key {
         Command::NextChange => Key::DiffNextChange,
         Command::DeploymentCompare => Key::DeploymentCompare,
         Command::DeploymentUpload => Key::DeploymentUpload,
+        Command::CommitGroup => Key::CommitGroup,
+        Command::CommitSettings => Key::CommitSettings,
+        Command::CommitHistory => Key::CommitHistory,
+        Command::CommitAmend => Key::CommitAmend,
+        Command::CommitRollback => Key::CommitRollback,
         Command::FindAction => Key::FindAction,
         Command::NotificationHistory => Key::NotificationHistory,
         Command::ProjectFiles => Key::ProjectFiles,
@@ -93,6 +99,11 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
         Command::NotificationHistory => {
             Some(Message::Notification(super::notifications::Event::Open))
         }
+        Command::CommitGroup
+        | Command::CommitSettings
+        | Command::CommitHistory
+        | Command::CommitAmend
+        | Command::CommitRollback => Some(Message::Shortcut(Event::Commit(command))),
         Command::FindAction => Some(Message::SearchEverywhere(search_everywhere::Event::Open(
             search_everywhere::Scope::Actions,
         ))),
@@ -295,8 +306,42 @@ impl App {
         }
     }
 
+    pub(crate) fn commit_tool(&self, command: Command) -> Option<super::commit::Event> {
+        use super::commit::{Event as Commit, Panel};
+        let form = &self.changes.commit;
+        if !self.file_panel_visible
+            || self.file_panel != crate::domain::workspace::FilePanel::Changes
+            || !self.panel_available(crate::modules::ModuleId::Git)
+            || form.pending
+            || form.popup.is_some()
+        {
+            return None;
+        }
+        Some(match command {
+            Command::CommitGroup => Commit::Panel(Panel::Group),
+            Command::CommitSettings => Commit::Panel(Panel::Settings),
+            Command::CommitHistory if self.commit_root().is_some() => Commit::Panel(Panel::History),
+            Command::CommitAmend if self.commit_root().is_some() => Commit::Amend,
+            Command::CommitRollback if !form.selected.is_empty() => Commit::Panel(Panel::Rollback),
+            _ => return None,
+        })
+    }
+
     pub(super) fn update_shortcuts(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Commit(command) => {
+                if self.navigation != Navigation::Settings
+                    && self.search_everywhere.dialog.is_none()
+                    && self.auth_dialog.is_none()
+                    && self.project_add.is_none()
+                    && self.space_draft.is_none()
+                    && !self.modules.git.git_actions.has_dialog()
+                    && !self.modules.deployment.has_dialog()
+                    && let Some(action) = self.commit_tool(command)
+                {
+                    return self.update(Message::Commit(action));
+                }
+            }
             Event::Panel(id) => {
                 if self.panel_available(id) {
                     return self.update(Message::TogglePanel(super::Panel::Module(id)));
@@ -396,40 +441,13 @@ impl App {
                     && self.space_draft.is_none()
                     && self.search_everywhere.dialog.is_none()
                     && !self.modules.deployment.has_dialog()
-                    && (modifiers.command() || (modifiers.control() && modifiers.alt()))
-                    && let Some(binding) = shortcuts::binding(&key, physical_key, modifiers)
-                    && matches!(binding.key.as_str(), "K" | "M" | "Y" | "G" | "Z")
-                    && !Command::ALL
-                        .iter()
-                        .any(|c| self.workspace.preferences.shortcuts.binding(*c) == binding)
+                    && status != Status::Captured
+                    && modifiers == keyboard::Modifiers::COMMAND
+                    && self.panel_available(crate::modules::ModuleId::Git)
+                    && let Some(binding) = self.workspace.preferences.shortcuts.commit_editor()
+                    && shortcuts::matches(&binding, &key, physical_key, modifiers)
                 {
-                    use super::commit::{Event as Commit, Panel};
-                    if binding.key == "K"
-                        && modifiers.command()
-                        && !modifiers.alt()
-                        && !modifiers.shift()
-                    {
-                        return self.update(Message::Commit(Commit::Open));
-                    }
-                    if self.file_panel_visible
-                        && self.file_panel == crate::domain::workspace::FilePanel::Changes
-                        && modifiers.control()
-                        && modifiers.alt()
-                        && !modifiers.shift()
-                    {
-                        let event = match binding.key.as_str() {
-                            "M" => Some(Commit::Amend),
-                            "Y" => Some(Commit::Panel(Panel::History)),
-                            "G" => Some(Commit::Panel(Panel::Group)),
-                            "Z" if !self.changes.commit.selected.is_empty() => {
-                                Some(Commit::Panel(Panel::Rollback))
-                            }
-                            _ => None,
-                        };
-                        if let Some(event) = event {
-                            return self.update(Message::Commit(event));
-                        }
-                    }
+                    return self.update(Message::Commit(super::commit::Event::Open));
                 }
                 if status == Status::Captured {
                     return Task::none();

@@ -54,6 +54,11 @@ pub(crate) enum Command {
     DeploymentUpload,
     FindAction,
     NotificationHistory,
+    CommitGroup,
+    CommitSettings,
+    CommitHistory,
+    CommitAmend,
+    CommitRollback,
     ProjectFiles,
     WorkingChanges,
     Git,
@@ -63,7 +68,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 55] = [
+    pub(crate) const ALL: [Self; 60] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -113,6 +118,11 @@ impl Command {
         Self::DeploymentUpload,
         Self::FindAction,
         Self::NotificationHistory,
+        Self::CommitGroup,
+        Self::CommitSettings,
+        Self::CommitHistory,
+        Self::CommitAmend,
+        Self::CommitRollback,
         Self::ProjectFiles,
         Self::WorkingChanges,
         Self::Git,
@@ -121,9 +131,26 @@ impl Command {
         Self::Pipelines,
     ];
 
+    pub(crate) fn commit_tool(self) -> bool {
+        matches!(
+            self,
+            Self::CommitGroup
+                | Self::CommitSettings
+                | Self::CommitHistory
+                | Self::CommitAmend
+                | Self::CommitRollback
+        )
+    }
+
     pub(crate) fn default_binding(self) -> Binding {
+        let commit_tool = self.commit_tool();
         Binding {
             key: match self {
+                Self::CommitGroup => "G",
+                Self::CommitSettings => "K",
+                Self::CommitHistory => "Y",
+                Self::CommitAmend => "M",
+                Self::CommitRollback => "Z",
                 Self::FindAction => "P",
                 Self::NotificationHistory => "8",
                 Self::ProjectFiles => "1",
@@ -173,33 +200,41 @@ impl Command {
                 Self::ReopenTab => "T",
             }
             .to_owned(),
-            control: matches!(
-                self,
-                Self::NextTab | Self::PreviousTab | Self::QuickDocumentation | Self::CallHierarchy
-            ) || (!cfg!(target_os = "macos")
+            control: commit_tool
+                || matches!(
+                    self,
+                    Self::NextTab
+                        | Self::PreviousTab
+                        | Self::QuickDocumentation
+                        | Self::CallHierarchy
+                )
+                || (!cfg!(target_os = "macos")
+                    && !matches!(
+                        self,
+                        Self::CodeActions
+                            | Self::NextMatch
+                            | Self::PreviousMatch
+                            | Self::ToggleBookmark
+                            | Self::OpenWorkingSource
+                            | Self::PreviousChange
+                            | Self::NextChange
+                    )),
+            super_key: !commit_tool
                 && !matches!(
                     self,
-                    Self::CodeActions
-                        | Self::NextMatch
-                        | Self::PreviousMatch
-                        | Self::ToggleBookmark
+                    Self::NextTab
+                        | Self::PreviousTab
+                        | Self::QuickDocumentation
+                        | Self::CallHierarchy
+                        | Self::CodeActions
                         | Self::OpenWorkingSource
+                        | Self::ToggleBookmark
                         | Self::PreviousChange
                         | Self::NextChange
-                )),
-            super_key: !matches!(
-                self,
-                Self::NextTab
-                    | Self::PreviousTab
-                    | Self::QuickDocumentation
-                    | Self::CallHierarchy
-                    | Self::CodeActions
-                    | Self::OpenWorkingSource
-                    | Self::ToggleBookmark
-                    | Self::PreviousChange
-                    | Self::NextChange
-            ) && cfg!(target_os = "macos"),
-            alt: (self == Self::ReplaceInFile && cfg!(target_os = "macos"))
+                )
+                && cfg!(target_os = "macos"),
+            alt: commit_tool
+                || (self == Self::ReplaceInFile && cfg!(target_os = "macos"))
                 || matches!(
                     self,
                     Self::FormatCode
@@ -369,6 +404,11 @@ impl Shortcuts {
                 | Command::PreviousTab
                 | Command::FindAction
                 | Command::NotificationHistory
+                | Command::CommitGroup
+                | Command::CommitSettings
+                | Command::CommitHistory
+                | Command::CommitAmend
+                | Command::CommitRollback
                 | Command::ProjectFiles
                 | Command::WorkingChanges
                 | Command::Git
@@ -412,6 +452,18 @@ impl Shortcuts {
             .get(&command)
             .cloned()
             .unwrap_or_else(|| command.default_binding())
+    }
+
+    /// Cmd/Ctrl+K remains available for custom assignments.
+    pub(crate) fn commit_editor(&self) -> Option<Binding> {
+        let binding = Binding {
+            key: "K".into(),
+            control: !cfg!(target_os = "macos"),
+            super_key: cfg!(target_os = "macos"),
+            alt: false,
+            shift: false,
+        };
+        (!self.0.values().any(|value| *value == binding)).then_some(binding)
     }
 
     pub(crate) fn claims_f6(&self, shift: bool) -> bool {

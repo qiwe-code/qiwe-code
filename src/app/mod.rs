@@ -744,6 +744,7 @@ impl App {
         } else {
             task
         };
+        let task = self.focus_commit_when_visible(task);
         let task = self.sync_file_recommendations(task);
         let task = self.sync_outline(task);
         self.sync_dependencies(task)

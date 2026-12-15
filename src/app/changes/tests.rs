@@ -696,3 +696,142 @@ fn git_activity_opens_once_per_conflict_and_tracks_the_selected_file() {
         assert!(!app.operations_visible());
     }
 }
+
+#[test]
+fn changes_toolbar_tree_and_commit_form_share_the_panel_cycle() {
+    use crate::app::commit::{Event as C, Panel};
+    use iced::keyboard::key::Named::*;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let (mut app, _) = folder_test_app(false);
+        app.i18n = Rc::new(I18n::new(language));
+        app.workspace.preferences.show_spaces_sidebar = false;
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+        for key in [
+            F6, ArrowRight, Enter, End, Space, F6, Space, F6, Tab, Enter, Tab, Space, Tab, Space,
+            Tab, Enter, Tab, Enter,
+        ] {
+            ui.tap_key(key);
+        }
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    Message::Commit(C::Show(Panel::Group, _)),
+                    Message::Commit(C::All),
+                    Message::Commit(C::Folder(_)),
+                    Message::Commit(C::Submit(false)),
+                    Message::Commit(C::Submit(true)),
+                    Message::Commit(C::Amend),
+                    Message::Commit(C::Show(Panel::History, _)),
+                    Message::Commit(C::Show(Panel::Settings, _)),
+                ]
+            ),
+            "{events:?}"
+        );
+    }
+}
+
+#[test]
+fn commit_popup_arrows_skip_text_input_and_reveal_history_rows() {
+    use crate::app::commit::{Event as C, Panel};
+    use iced::keyboard::key::Named::*;
+    let (mut app, _) = folder_test_app(false);
+    let point = iced::Point::new(250., 220.);
+    app.changes.commit.popup = Some((Panel::Group, point));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    for key in [ArrowDown, Space, ArrowDown, Enter, End, Space, Escape] {
+        ui.tap_key(key);
+    }
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                Message::Commit(C::Directories),
+                Message::Commit(C::Repositories),
+                Message::Commit(C::Ignored),
+                Message::Commit(C::Close)
+            ]
+        ),
+        "{events:?}"
+    );
+
+    app.changes.commit.popup = Some((Panel::Settings, point));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    ui.tap_key(Tab);
+    ui.tap_key(ArrowDown);
+    ui.typewrite("A");
+    for key in [Tab, Space, ArrowDown, Enter, Escape] {
+        ui.tap_key(key);
+    }
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(events.as_slice(),[
+        Message::Commit(C::Author(name)),Message::Commit(C::Sign),Message::Commit(C::Check),Message::Commit(C::Close)
+    ] if name=="A"),
+        "{events:?}"
+    );
+
+    app.changes.commit.popup = Some((Panel::History, point));
+    app.changes.commit.history = (0..20)
+        .map(|i| (format!("id{i}"), format!("subject {i}\nbody {i}")))
+        .collect();
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    ui.tap_key(End);
+    assert!(ui.find("subject 19").unwrap().visible_bounds().is_some());
+    ui.tap_key(Enter);
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(events.as_slice(), [Message::Commit(C::Use(19))]),
+        "{events:?}"
+    );
+    for event in events {
+        let _ = app.update(event);
+    }
+    assert!(app.changes.commit.popup.is_none());
+    assert_eq!(
+        app.changes.commit.content.text().trim(),
+        "subject 19\nbody 19"
+    );
+}
+
+#[test]
+fn rollback_needs_explicit_confirmation_after_reviewing_the_file_list() {
+    use crate::app::commit::{Event as C, Panel};
+    use iced::keyboard::key::Named::*;
+    let (mut app, _) = folder_test_app(false);
+    let _ = app.update(Message::Commit(C::All));
+    let _ = app.update(Message::Commit(C::Show(
+        Panel::Rollback,
+        iced::Point::new(250., 210.),
+    )));
+    for confirm in [false, true] {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+        for key in [Enter, Space, Tab, End, Enter, Tab] {
+            ui.tap_key(key);
+        }
+        if confirm {
+            ui.tap_key(Tab);
+        }
+        ui.tap_key(Enter);
+        let events = ui.into_messages().collect::<Vec<_>>();
+        if confirm {
+            assert!(
+                matches!(events.as_slice(), [Message::Commit(C::Restore)]),
+                "{events:?}"
+            );
+        } else {
+            assert!(
+                matches!(events.as_slice(), [Message::Commit(C::Close)]),
+                "{events:?}"
+            );
+        }
+        assert!(!app.changes.commit.pending);
+    }
+}

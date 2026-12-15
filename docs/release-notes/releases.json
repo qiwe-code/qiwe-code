@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-commit-form",
+        "category": "added",
+        "text": {
+          "en": "Use F6 to move between uncommitted files and the commit form. Customize shortcuts for grouping, commit options, message history, Amend and rollback review.",
+          "ru": "Нажмите F6 для перехода между изменёнными файлами и формой коммита. Настройте сочетания клавиш для группировки, параметров, истории сообщений, исправления коммита и проверки файлов перед откатом.",
+          "es": "Usa F6 para pasar de los archivos modificados al formulario de commit. Personaliza atajos para agrupar, configurar y enmendar commits, consultar mensajes y revisar archivos antes de revertir cambios."
+        },
+        "sources": [
+          "src/ui/screens/working_changes/form.rs",
+          "src/app/shortcuts/mod.rs",
+          "src/app/commit.rs"
+        ]
+      },
+      {
         "id": "notification-history-and-update-controls",
         "category": "added",
         "text": {
