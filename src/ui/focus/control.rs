@@ -78,7 +78,7 @@ pub(crate) fn setting<'a, M: Clone + 'a>(
 }
 
 pub(crate) fn menu_trigger<'a, M: Clone + 'a>(
-    id: &'static str,
+    id: impl Into<Id>,
     content: impl Into<Element<'a, M>>,
     open: impl Fn(iced::Point) -> M + Copy + 'a,
 ) -> Element<'a, M> {

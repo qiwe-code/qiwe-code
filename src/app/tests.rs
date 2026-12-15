@@ -357,6 +357,115 @@ fn keyboard_navigation_reaches_projects_branches_and_commits() {
 }
 
 #[test]
+fn git_log_keyboard_opens_filters_and_skips_disabled_actions() {
+    use crate::modules::git::filter::{Event, Flag, Menu};
+    use iced::keyboard::key::Named;
+    let app = history_state(3, false);
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+    ui.click(iced::widget::Id::new("git-search")).unwrap();
+    for _ in 0..9 {
+        ui.tap_key(Named::Tab);
+        ui.tap_key(Named::Enter);
+    }
+    let messages = ui
+        .into_messages()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [
+                Message::LogFilter(Event::Toggle(Flag::Regex)),
+                Message::LogFilter(Event::Toggle(Flag::Case)),
+                Message::LogFilter(Event::Open(Menu::Branch, _)),
+                Message::LogFilter(Event::Open(Menu::User, _)),
+                Message::LogFilter(Event::Open(Menu::Date, _)),
+                Message::LogFilter(Event::Open(Menu::Sort, _)),
+                Message::Refresh,
+                Message::LogFilter(Event::Open(Menu::View, _)),
+            ]
+        ),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn git_keyboard_moves_from_search_to_branch_tools_and_activates_only_on_enter() {
+    use iced::keyboard::key::Named;
+    let app = history_state(3, false);
+    let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+    ui.click(iced::widget::Id::new("git-search")).unwrap();
+    for key in [Named::F6, Named::F6, Named::Enter] {
+        ui.tap_key(key);
+    }
+    let messages = ui
+        .into_messages()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::BranchSelection(
+                branch_selection::Event::CollapsePane
+            )]
+        ),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn git_calendar_keyboard_tracks_leap_days_and_applies_reverse_ranges() {
+    use crate::modules::git::filter::{Event, Menu, Period};
+    use iced::keyboard::key::Named;
+    use time::{Date, Month};
+    let mut app = history_state(3, false);
+    let jan = Date::from_calendar_date(2024, Month::January, 31).unwrap();
+    let feb = Date::from_calendar_date(2024, Month::February, 29).unwrap();
+    app.modules.git.filter.date = Some(Period::Range(jan, jan));
+    let _ = app.update(Message::LogFilter(Event::Open(
+        Menu::Calendar,
+        iced::Point::new(40., 40.),
+    )));
+    for (key, expected) in [
+        (Named::ArrowRight, jan.next_day()),
+        (Named::ArrowDown, jan.checked_add(time::Duration::days(7))),
+        (Named::PageDown, Some(feb)),
+        (Named::Enter, None),
+    ] {
+        let mut ui = iced_test::Simulator::with_size(ui_settings(), (1440., 920.), app.view());
+        for _ in 0..3 {
+            ui.tap_key(Named::Tab);
+        }
+        ui.tap_key(key);
+        let messages = ui
+            .into_messages()
+            .map(crate::app::modules::host_message)
+            .collect::<Vec<_>>();
+        match expected {
+            Some(target) => assert!(
+                matches!(messages.as_slice(), [Message::LogFilter(Event::Cursor(d))] if *d == target),
+                "{key:?}: {messages:?}"
+            ),
+            None => assert!(
+                matches!(messages.as_slice(), [Message::LogFilter(Event::Day(d))] if *d == jan),
+                "{messages:?}"
+            ),
+        }
+    }
+    for event in [
+        Event::Cursor(feb),
+        Event::Day(feb),
+        Event::Cursor(jan),
+        Event::Day(jan),
+        Event::Apply,
+    ] {
+        let _ = app.update(Message::LogFilter(event));
+    }
+    assert_eq!(app.modules.git.filter.date, Some(Period::Range(jan, feb)));
+    assert!(app.modules.git.filter.menu.is_none());
+}
+
+#[test]
 fn settings_keyboard_selects_sections_and_switches_without_a_mouse() {
     use iced::keyboard::key::Named;
     let mut app = App::new(Rc::new(I18n::new(Language::English)));

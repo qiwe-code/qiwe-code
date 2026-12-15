@@ -47,6 +47,7 @@ pub(crate) enum Event {
     Authors(u64, u64, BTreeSet<String>),
     Date(Option<Period>),
     Month(i32),
+    Cursor(Date),
     Day(Date),
     Apply,
     Toggle(Flag),
@@ -65,7 +66,7 @@ pub(crate) struct State {
     pub user: Option<String>,
     pub authors: BTreeSet<String>,
     pub date: Option<Period>,
-    pub month: Option<Date>,
+    pub cursor: Option<Date>,
     pub start: Option<Date>,
     pub end: Option<Date>,
     pub flags: BTreeSet<Flag>,
@@ -98,11 +99,48 @@ impl State {
                 .is_ok_and(|t| (start..=end).contains(&t.date())),
         }
     }
-    pub fn month(&self) -> Date {
-        self.month
+    pub fn cursor(&self) -> Date {
+        self.cursor
             .unwrap_or_else(|| OffsetDateTime::now_utc().date())
-            .replace_day(1)
-            .unwrap()
+    }
+    pub fn month(&self) -> Date {
+        self.cursor().replace_day(1).unwrap()
+    }
+}
+
+pub(crate) fn adjacent_month(day: Date, forward: bool) -> Option<Date> {
+    let first = day.replace_day(1).ok()?;
+    let next = if forward {
+        first.checked_add(time::Duration::days(32))?
+    } else {
+        first.previous_day()?
+    };
+    next.replace_day(day.day().min(next.month().length(next.year())))
+        .ok()
+}
+
+pub(crate) fn calendar_target(day: Date, event: &iced::keyboard::Event) -> Option<Date> {
+    use iced::keyboard::{Event, Key, key::Named};
+    let Event::KeyPressed {
+        key: Key::Named(key),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if !modifiers.is_empty() {
+        return None;
+    }
+    match key {
+        Named::ArrowLeft => day.previous_day(),
+        Named::ArrowRight => day.next_day(),
+        Named::ArrowUp => day.checked_sub(time::Duration::days(7)),
+        Named::ArrowDown => day.checked_add(time::Duration::days(7)),
+        Named::PageUp | Named::PageDown => adjacent_month(day, *key == Named::PageDown),
+        Named::Home => day.replace_day(1).ok(),
+        Named::End => day.replace_day(day.month().length(day.year())).ok(),
+        _ => None,
     }
 }
 #[cfg(test)]

@@ -170,7 +170,7 @@ pub(super) fn view<'a>(app: View<'a>, height: f32) -> Element<'a, Message> {
                 .padding(0)
                 .width(Length::Fill)
                 .style(theme::tree_item(active))
-                .on_press_maybe(msg),
+                .keyboard_action(app.state.widget_id(id), msg),
             )
             .id(id),
             text(app.i18n.text(key)).size(12),
@@ -219,15 +219,18 @@ pub(super) fn view<'a>(app: View<'a>, height: f32) -> Element<'a, Message> {
             }
             let button = item(id, symbol, key, active, msg);
             tools = if symbol == Icon::Settings {
-                tools.push(context_menu::anchored(button, |p| {
-                    event(SelectionEvent::Settings(Some(p)))
-                }))
+                tools.push(focus::menu_trigger(
+                    app.state.widget_id("git-settings-action"),
+                    button,
+                    |p| event(SelectionEvent::Settings(Some(p))),
+                ))
             } else {
                 tools.push(button)
             };
         }
         if count < 13 {
-            tools = tools.push(context_menu::anchored(
+            tools = tools.push(focus::menu_trigger(
+                app.state.widget_id("git-more-action"),
                 item("git-more-tools", Icon::Down, Key::BranchMore, false, None),
                 move |p| {
                     Message::Log(crate::modules::git::log::Action::Tools(
@@ -239,7 +242,12 @@ pub(super) fn view<'a>(app: View<'a>, height: f32) -> Element<'a, Message> {
             ));
         }
     }
-    tool_rail::view_with_width("git-toolbar", "git-toolbar-scroll", tools, WIDTH)
+    focus::toolbar(tool_rail::view_with_width(
+        "git-toolbar",
+        "git-toolbar-scroll",
+        tools,
+        WIDTH,
+    ))
 }
 
 pub(super) fn settings<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<'a, Message> {

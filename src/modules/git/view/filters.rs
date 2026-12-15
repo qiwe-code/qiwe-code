@@ -4,6 +4,7 @@ use crate::modules::git::{
     actions::history::{Action, Event as History, Target},
     filter::{Event, Flag, Menu, Period},
 };
+use crate::ui::focus::KeyboardButton;
 use crate::ui::icons::sized_icon;
 use std::collections::BTreeSet;
 
@@ -14,19 +15,23 @@ pub(super) fn toolbar<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
         .id(app.state.widget_id("git-search"))
         .on_input(Message::Search)
         .width((width - 420.).clamp(96., 210.));
-    let toggle = |label: &'static str, key, flag| {
+    let toggle = |id, label: &'static str, key, flag| {
         tooltip::view(
             button(text(label).size(12))
                 .padding([4, 5])
                 .style(theme::action(f.has(flag)))
-                .on_press(Message::Filter(Event::Toggle(flag))),
+                .keyboard_action(
+                    app.state.widget_id(id),
+                    Message::Filter(Event::Toggle(flag)),
+                ),
             text(t(key)).size(12),
             tooltip::Position::Bottom,
         )
     };
     let dropdown = |key, menu, active: Option<String>, id| {
         let label = active.as_ref().map_or_else(|| t(key), |s| short(s, 13));
-        context_menu::anchored(
+        focus::menu_trigger(
+            app.state.widget_id(id),
             container(
                 button(
                     row![
@@ -39,18 +44,19 @@ pub(super) fn toolbar<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                 .padding([4, 5])
                 .style(theme::action(active.is_some())),
             )
-            .id(id),
+            .id(app.state.widget_id(id)),
             move |p| Message::Filter(Event::Open(menu, p)),
         )
     };
     let popup = |key, symbol, menu, id| {
-        context_menu::anchored(
+        focus::menu_trigger(
+            app.state.widget_id(id),
             container(tooltip::view(
                 container(sized_icon(symbol, theme::MUTED, 16.)).center(24),
                 text(t(key)).size(12),
                 tooltip::Position::Bottom,
             ))
-            .id(id),
+            .id(app.state.widget_id(id)),
             move |p| Message::Filter(Event::Open(menu, p)),
         )
     };
@@ -86,8 +92,8 @@ pub(super) fn toolbar<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
         .map(|k| history::event(History::Choose(Target::Commit(k), Action::Pick)));
     let tools = row![
         field,
-        toggle(".*", Key::LogRegex, Flag::Regex),
-        toggle("Cc", Key::LogCase, Flag::Case),
+        toggle("log-regex", ".*", Key::LogRegex, Flag::Regex),
+        toggle("log-case", "Cc", Key::LogCase, Flag::Case),
         dropdown(Key::GitLogBranch, Menu::Branch, branch, "log-branch"),
         dropdown(Key::LogUser, Menu::User, f.user.clone(), "log-user"),
         dropdown(Key::GitLogDate, Menu::Date, date, "log-date"),
@@ -96,15 +102,22 @@ pub(super) fn toolbar<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
     .align_y(Alignment::Center)
     .spacing(2);
     let right = row![
-        container(IconButton::Compact.view(
+        container(IconButton::Compact.keyboard_view(
+            app.state.widget_id("log-refresh-action"),
             app.i18n,
             Icon::Refresh,
             Key::Refresh,
             Some(Message::Refresh)
         ))
         .id(app.state.widget_id("git-refresh")),
-        container(IconButton::Compact.view(app.i18n, Icon::CherryPick, Key::GitHistoryPick, pick))
-            .id("log-pick"),
+        container(IconButton::Compact.keyboard_view(
+            app.state.widget_id("log-pick-action"),
+            app.i18n,
+            Icon::CherryPick,
+            Key::GitHistoryPick,
+            pick
+        ))
+        .id(app.state.widget_id("log-pick")),
         popup(Key::GitLogView, Icon::Eye, Menu::View, "log-view")
     ]
     .align_y(Alignment::Center);
@@ -171,7 +184,7 @@ pub(super) fn popup<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<'a
                 Menu::Branch | Menu::User => {
                     let query = f.find.to_lowercase();
                     let search = theme::compact_field(&t(Key::LogFind), &f.find)
-                        .id("log-filter-find")
+                        .id(app.state.widget_id("log-filter-find"))
                         .on_input(|s| Message::Filter(Event::Find(s)));
                     if menu == Menu::Branch {
                         items = items.push(check(
@@ -361,9 +374,19 @@ fn heading_repo<'a>(value: String) -> Element<'a, Message> {
 
 fn calendar<'a>(app: View<'a>) -> Element<'a, Message> {
     let f = &app.state.filter;
+    let cursor = f.cursor();
     let month = f.month();
     let arrow = |icon, delta| {
-        IconButton::Compact.button(icon, Some(Message::Filter(Event::Month(delta))), false)
+        IconButton::Compact
+            .button(icon, None, false)
+            .keyboard_action(
+                app.state.widget_id(if delta < 0 {
+                    "log-prev-month"
+                } else {
+                    "log-next-month"
+                }),
+                Message::Filter(Event::Month(delta)),
+            )
     };
     let mut grid = column![
         row![
@@ -393,13 +416,22 @@ fn calendar<'a>(app: View<'a>) -> Element<'a, Message> {
                 let active = f
                     .start
                     .is_some_and(|start| (start..=f.end.unwrap_or(start)).contains(&day));
-                days = days.push(
-                    button(container(text(day.day()).size(12)).center_x(Length::Fill))
-                        .width(42)
-                        .padding(4)
-                        .style(theme::action(active))
-                        .on_press(Message::Filter(Event::Day(day))),
-                );
+                let button = button(container(text(day.day()).size(12)).center_x(Length::Fill))
+                    .width(42)
+                    .padding(4)
+                    .style(theme::action(active));
+                let action = Message::Filter(Event::Day(day));
+                days = days.push(if day == cursor {
+                    context_menu::on_focused_key(
+                        button.keyboard_action(app.state.widget_id("log-calendar-day"), action),
+                        move |event| {
+                            super::super::filter::calendar_target(day, event)
+                                .map(|date| Message::Filter(Event::Cursor(date)))
+                        },
+                    )
+                } else {
+                    button.on_press(action).into()
+                });
             } else {
                 days = days.push(space().width(42));
             }
@@ -407,8 +439,10 @@ fn calendar<'a>(app: View<'a>) -> Element<'a, Message> {
         grid = grid.push(days);
     }
     grid.push(
-        theme::compact_button(app.i18n.text(Key::LogApply))
-            .on_press_maybe(f.start.map(|_| Message::Filter(Event::Apply))),
+        theme::compact_button(app.i18n.text(Key::LogApply)).keyboard_action(
+            app.state.widget_id("log-calendar-apply"),
+            f.start.map(|_| Message::Filter(Event::Apply)),
+        ),
     )
     .into()
 }

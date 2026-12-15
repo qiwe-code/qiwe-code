@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-git-log-controls",
+        "category": "added",
+        "text": {
+          "en": "Use the keyboard to switch Git log tabs, filter commits by date and open branch and file actions.",
+          "ru": "Переключайте вкладки истории Git, выбирайте даты коммитов и открывайте действия веток и файлов с клавиатуры.",
+          "es": "Usa el teclado para cambiar de pestaña en el historial de Git, filtrar por fecha y abrir acciones de ramas y archivos."
+        },
+        "sources": [
+          "src/modules/git/view/filters.rs",
+          "src/modules/git/view/mod.rs",
+          "src/modules/git/view/rail.rs"
+        ]
+      },
+      {
         "id": "keyboard-commit-form",
         "category": "added",
         "text": {

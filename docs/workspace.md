@@ -647,6 +647,16 @@ branch filter, selected commit, and pane layout. Open the arrow menu and choose 
 Editor Tab** to place a log alongside source files. Close additional logs with their close buttons.
 Switching projects clears these logs. Both locations use compact, single-line commit rows.
 
+Use F6 or Shift+F6 to move between log tabs, filters, branch tools, lists and commit file actions.
+Use Left and Right on tabs and commit file actions. Tab and Shift+Tab move between filters or branch
+tools. Enter or Space activates a button. Use Up and Down in menus. Press Tab to reach the search
+field in the branch or author menu.
+
+Choose a custom date range to focus the calendar. Left and Right move one day. Up and Down move one
+week. Page Up and Page Down change the month. Home and End select the first or last day for
+navigation. Press Enter on each endpoint, then Tab and Enter to apply. Escape closes the calendar
+without applying the range.
+
 Select a project file and open **Show History** from the same menu. The history starts at HEAD and
 follows renames. Choose another branch to inspect its revisions. Select a revision to preview its
 patch. **Show diff** opens the full comparison in the editor. **Show all affected files** lists

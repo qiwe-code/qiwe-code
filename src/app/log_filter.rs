@@ -27,7 +27,9 @@ impl App {
         )
     }
     pub(super) fn update_log_filter(&mut self, event: Event) -> Task<Message> {
+        let date_trigger = self.modules.git.widget_id("log-date");
         let f = &mut self.modules.git.filter;
+        let restore_date = matches!(f.menu, Some((Menu::Calendar, _)));
         let reload = matches!(
             event,
             Event::Order(_) | Event::FirstParent | Event::NoMerges | Event::Signature
@@ -39,11 +41,14 @@ impl App {
                 if kind == Menu::Calendar {
                     f.start = None;
                     f.end = None;
-                    f.month = if let Some(Period::Range(d, _)) = f.date {
+                    f.cursor = if let Some(Period::Range(d, _)) = f.date {
                         Some(d)
                     } else {
                         None
                     };
+                    return iced::widget::operation::focus(
+                        self.modules.git.widget_id("log-calendar-day"),
+                    );
                 }
                 if kind == Menu::User
                     && let Some(repo) = &self.repository
@@ -78,15 +83,21 @@ impl App {
                 return Task::none();
             }
             Event::Month(delta) => {
-                let m = f.month();
-                f.month = if delta < 0 {
-                    m.previous_day()
-                } else {
-                    m.checked_add(time::Duration::days(32))
-                };
+                if let Some(date) =
+                    crate::modules::git::filter::adjacent_month(f.cursor(), delta > 0)
+                {
+                    f.cursor = Some(date);
+                }
                 return Task::none();
             }
+            Event::Cursor(date) => {
+                f.cursor = Some(date);
+                return iced::widget::operation::focus(
+                    self.modules.git.widget_id("log-calendar-day"),
+                );
+            }
             Event::Day(d) => {
+                f.cursor = Some(d);
                 if let Some(start) = f.start
                     && f.end.is_none()
                 {
@@ -105,6 +116,9 @@ impl App {
             }
             Event::Close => {
                 f.menu = None;
+                if restore_date {
+                    return iced::widget::operation::focus(date_trigger);
+                }
                 return Task::none();
             }
             Event::Branch(key) => {
@@ -138,6 +152,11 @@ impl App {
             self.close_commit_files();
             return self.load_repository();
         }
-        self.update(Message::Search(self.modules.git.query.clone()))
+        let search = self.update(Message::Search(self.modules.git.query.clone()));
+        if restore_date {
+            Task::batch([search, iced::widget::operation::focus(date_trigger)])
+        } else {
+            search
+        }
     }
 }

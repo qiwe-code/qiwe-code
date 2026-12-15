@@ -8,6 +8,7 @@ use crate::ui::presentation::{
 use crate::ui::theme::iced;
 use Event as Message;
 
+use crate::ui::focus::KeyboardButton;
 use crate::ui::tooltip;
 use crate::{
     domain::repository::{Branch, ReferenceKind, project::BranchKey},
@@ -124,14 +125,17 @@ fn header<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
     let mut bar = Row::new().align_y(Alignment::Center);
     let narrow = width - left < 240.;
     let hide = || {
-        container(IconButton::Compact.view(
-            app.i18n,
-            Icon::Minus,
-            Key::HidePanel,
-            Some(Message::Hide),
-        ))
-        .id("git-hide")
-        .padding([0, 4])
+        focus::panel(
+            container(IconButton::Compact.keyboard_view(
+                "git-hide-action",
+                app.i18n,
+                Icon::Minus,
+                Key::HidePanel,
+                Some(Message::Hide),
+            ))
+            .id("git-hide")
+            .padding([0, 4]),
+        )
     };
     if !app.editor_log {
         let mut title = row![log_tabs(app)].align_y(Alignment::Center);
@@ -140,10 +144,10 @@ fn header<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
         }
         bar = bar.push(container(title).width(left).padding([0, 4]));
     }
-    bar = bar.push(filters::toolbar(
+    bar = bar.push(focus::toolbar(filters::toolbar(
         app,
         (width - left - if app.editor_log || narrow { 0. } else { 32. }).max(96.),
-    ));
+    )));
     if !app.editor_log && !narrow {
         bar = bar.push(hide());
     }
@@ -1050,17 +1054,21 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
     let state = &app.state.files;
     let id = app.state.log_id;
     let panel = move |event| Message::Log(Action::Panel(id, event));
-    let tool = |symbol, key, msg| IconButton::Small.view(app.i18n, symbol, key, msg);
+    let tool = |name, symbol, key, msg| {
+        IconButton::Small.keyboard_view(app.state.widget_id(name), app.i18n, symbol, key, msg)
+    };
     let selected = state
         .selected
         .filter(|&i| i < app.state.changed_files.len());
     let heading = row![
         tool(
+            "commit-file-diff",
             Icon::SplitDiff,
             Key::GitLogDiff,
             selected.map(Message::OpenCommitFile)
         ),
         tool(
+            "commit-file-revert",
             Icon::Rollback,
             Key::GitFileRevert,
             selected
@@ -1068,12 +1076,15 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
                 .map(|_| panel(Panel::Revert))
         ),
         tool(
+            "commit-file-history",
             Icon::Clock,
             Key::GitHistoryUntil,
             selected.map(|_| panel(Panel::History))
         ),
-        context_menu::anchored(
-            container(tool(Icon::Eye, Key::GitLogView, None)).id("commit-view-options"),
+        focus::menu_trigger(
+            app.state.widget_id("commit-view-action"),
+            container(tool("commit-view", Icon::Eye, Key::GitLogView, None))
+                .id("commit-view-options"),
             move |p| panel(Panel::Menu(p))
         ),
         container(tooltip::view(
@@ -1085,11 +1096,13 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
         ))
         .center_x(Length::Fill),
         tool(
+            "commit-file-expand",
             Icon::ExpandLines,
             Key::CommitExpand,
             (!state.flat).then(|| panel(Panel::Expand(true)))
         ),
         tool(
+            "commit-file-collapse",
             Icon::CollapseLines,
             Key::CommitCollapse,
             (!state.flat).then(|| panel(Panel::Expand(false)))
@@ -1142,7 +1155,7 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
         );
     }
     let mut content = column![
-        heading,
+        focus::strip(heading, true),
         divider(),
         crate::ui::focus::file_list(
             scrollable(files)
@@ -1159,7 +1172,10 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
     ]
     .spacing(6);
     if state.preview && selected.is_some() {
-        content = content.push(divider()).push(patch_view(&state.patch));
+        content = content.push(divider()).push(focus::panel(focus::reading(
+            app.state.widget_id("commit-preview"),
+            patch_view(&state.patch),
+        )));
     }
     if !state.hide_details
         && let Some(commit) = &state.commit
@@ -1198,10 +1214,11 @@ fn changed_files_content<'a>(app: View<'a>, width: f32, height: f32) -> Element<
                 .style(theme::MUTED.text()),
             );
         }
-        content = content.push(divider()).push(
+        content = content.push(divider()).push(focus::panel(focus::reading(
+            app.state.widget_id("commit-details"),
             container(scrollable(details).style(theme::scroll))
                 .max_height((height * 0.31).min(112.)),
-        );
+        )));
     }
     content.height(Length::Fill).into()
 }
@@ -1320,7 +1337,7 @@ fn tab_strip<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
             button(text(label).size(12).wrapping(text::Wrapping::None))
                 .padding([5, 7])
                 .style(theme::action(false))
-                .on_press(Message::Log(Action::Select(id)))
+                .keyboard_action(format!("git-select-{id}"), Message::Log(Action::Select(id)))
         ]
         .align_y(Alignment::Center);
         if id != 0 {
@@ -1328,7 +1345,7 @@ fn tab_strip<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
                 button(crate::ui::icons::sized_icon(Icon::Close, theme::MUTED, 12.))
                     .padding(3)
                     .style(theme::action(false))
-                    .on_press(Message::Log(Action::Close(id))),
+                    .keyboard_action(format!("git-close-{id}"), Message::Log(Action::Close(id))),
             );
         }
         tabs = tabs.push(
@@ -1357,33 +1374,42 @@ fn tab_strip<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
     } else {
         space().into()
     };
-    container(
-        row![
-            title,
-            scrollable(tabs)
-                .id("git-log-tabs")
-                .direction(scrollable::Direction::Horizontal(
-                    scrollable::Scrollbar::hidden()
+    focus::strip(
+        container(
+            row![
+                title,
+                scrollable(tabs)
+                    .id("git-log-tabs")
+                    .direction(scrollable::Direction::Horizontal(
+                        scrollable::Scrollbar::hidden()
+                    ))
+                    .width(total.min((width - title_width - 48.).max(0.)))
+                    .style(theme::scroll),
+                container(IconButton::Compact.keyboard_view(
+                    "git-add-log",
+                    app.i18n,
+                    Icon::Plus,
+                    Key::GitNewLog,
+                    Some(Message::Log(Action::New))
                 ))
-                .width(total.min((width - title_width - 48.).max(0.)))
-                .style(theme::scroll),
-            container(IconButton::Compact.view(
-                app.i18n,
-                Icon::Plus,
-                Key::GitNewLog,
-                Some(Message::Log(Action::New))
-            ))
-            .id("git-new-log"),
-            context_menu::anchored(
-                container(IconButton::Compact.view(app.i18n, Icon::Down, Key::GitLogMenu, None))
+                .id("git-new-log"),
+                focus::menu_trigger(
+                    "git-log-menu-action",
+                    container(IconButton::Compact.view(
+                        app.i18n,
+                        Icon::Down,
+                        Key::GitLogMenu,
+                        None
+                    ))
                     .id("git-log-menu"),
-                |p| Message::Log(Action::Menu(Some(p)))
-            )
-        ]
-        .align_y(Alignment::Center),
+                    |p| Message::Log(Action::Menu(Some(p)))
+                )
+            ]
+            .align_y(Alignment::Center),
+        )
+        .center_y(theme::PANEL_HEADER_HEIGHT),
+        true,
     )
-    .center_y(theme::PANEL_HEADER_HEIGHT)
-    .into()
 }
 
 pub(crate) fn patch_view<M: 'static>(patch: &str) -> Element<'_, M> {
