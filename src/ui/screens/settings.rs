@@ -695,7 +695,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
         .height(Length::Fill)
         .into()
     };
-    let body = if selected == SettingsTab::Archive {
+    let body = if matches!(selected, SettingsTab::Archive | SettingsTab::Modules) {
         focus::file_list(body, false)
     } else {
         body
@@ -745,6 +745,9 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
     } else {
         crate::ui::context_menu::on_key(base, |_| None)
     };
+    if selected == SettingsTab::Modules {
+        return crate::ui::modules::overlay(app, base);
+    }
     if selected == SettingsTab::Archive {
         return archive::overlay(app, base);
     }

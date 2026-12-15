@@ -4,7 +4,10 @@ use crate::ui::theme::iced;
 use crate::{
     app::modules::external,
     domain::modules::{ButtonStyle, TextStyle, WidgetAction, WidgetNode},
-    ui::theme,
+    ui::{
+        focus::{self, KeyboardButton},
+        theme,
+    },
 };
 use iced::{
     Alignment, Element, Length,
@@ -67,20 +70,16 @@ pub(crate) fn render<'a>(
             label,
             style,
             disabled,
-        } => {
-            let widget = id.clone();
-            let module_id = module.to_owned();
-            theme::text_button(label)
-                .on_press_maybe(
-                    (!disabled).then(|| message(&module_id, &widget, WidgetAction::Click)),
-                )
-                .style(match style {
-                    ButtonStyle::Primary => theme::primary,
-                    ButtonStyle::Secondary => theme::secondary,
-                    ButtonStyle::Danger => theme::danger,
-                })
-                .into()
-        }
+        } => theme::text_button(label)
+            .style(match style {
+                ButtonStyle::Primary => theme::primary,
+                ButtonStyle::Secondary => theme::secondary,
+                ButtonStyle::Danger => theme::danger,
+            })
+            .keyboard_action(
+                format!("external:{module}:{id}"),
+                (!disabled).then(|| message(module, id, WidgetAction::Click)),
+            ),
         WidgetNode::TextInput {
             id,
             value,
@@ -90,6 +89,7 @@ pub(crate) fn render<'a>(
             let widget = id.clone();
             let module_id = module.to_owned();
             theme::text_field(placeholder, value)
+                .id(format!("external:{module}:{id}"))
                 .on_input_maybe((!disabled).then_some(move |input: String| {
                     message(&module_id, &widget, WidgetAction::Change { value: input })
                 }))
@@ -98,13 +98,16 @@ pub(crate) fn render<'a>(
         WidgetNode::Checkbox { id, label, checked } => {
             let widget = id.clone();
             let module_id = module.to_owned();
-            theme::checkbox(*checked)
-                .label(label.clone())
-                .on_toggle(move |value: bool| {
-                    message(&module_id, &widget, WidgetAction::Toggle { value })
-                })
-                .text_size(13)
-                .into()
+            focus::setting(
+                format!("external:{module}:{id}"),
+                theme::checkbox(*checked)
+                    .label(label.clone())
+                    .on_toggle(move |value: bool| {
+                        message(&module_id, &widget, WidgetAction::Toggle { value })
+                    })
+                    .text_size(13),
+                message(module, id, WidgetAction::Toggle { value: !checked }),
+            )
         }
         WidgetNode::Toggle {
             id,
@@ -113,12 +116,18 @@ pub(crate) fn render<'a>(
         } => {
             let widget = id.clone();
             let module_id = module.to_owned();
-            container(
-                theme::switch(*checked).on_toggle_maybe((!disabled).then_some(
-                    move |value: bool| message(&module_id, &widget, WidgetAction::Toggle { value }),
-                )),
-            )
-            .into()
+            let switch = theme::switch(*checked).on_toggle_maybe((!disabled).then_some(
+                move |value: bool| message(&module_id, &widget, WidgetAction::Toggle { value }),
+            ));
+            if *disabled {
+                switch.into()
+            } else {
+                focus::setting(
+                    format!("external:{module}:{id}"),
+                    switch,
+                    message(module, id, WidgetAction::Toggle { value: !checked }),
+                )
+            }
         }
         WidgetNode::Progress { value } => container(
             progress_bar(0.0..=1.0, *value)
@@ -158,8 +167,8 @@ pub(crate) fn zone_panel<'a>(
         ));
         tabs = tabs.push(
             theme::compact_button(name)
-                .on_press(select)
-                .style(theme::action(selected)),
+                .style(theme::action(selected))
+                .keyboard_action(format!("module-tab:{}", module.manifest.id), select),
         );
         let panel = app
             .modules
@@ -178,16 +187,34 @@ pub(crate) fn zone_panel<'a>(
         active_panel = Some((&outgoing.id, outgoing.panel.as_ref()));
     }
     let body = match active_panel {
-        Some((id, Some(panel))) => super::focus::form(render(id, panel)),
+        Some((id, Some(panel @ WidgetNode::Scroll { .. }))) => render(id, panel),
+        Some((id, Some(panel))) => scrollable(render(id, panel))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::scroll)
+            .into(),
         _ => container(space()).into(),
     };
-    column![
-        container(tabs).padding([6, 12]).width(Length::Fill),
+    let tabs = scrollable(tabs)
+        .direction(scrollable::Direction::Horizontal(
+            scrollable::Scrollbar::default().width(4).scroller_width(4),
+        ))
+        .width(Length::Fill)
+        .style(theme::scroll);
+    let content = column![
+        container(focus::inline_strip(tabs))
+            .padding([6, 12])
+            .width(Length::Fill),
         crate::ui::presentation::divider(),
         container(body).padding(12).width(Length::Fill),
     ]
-    .width(Length::Fill)
-    .into()
+    .width(Length::Fill);
+    if modules.is_empty() {
+        // A sliding panel can still display its last frame after the module stops.
+        content.into()
+    } else {
+        focus::toolbar(content)
+    }
 }
 
 /// Compact header strip for modules placed in the workspace header.
@@ -198,8 +225,21 @@ pub(crate) fn header_panel<'a>(app: &'a crate::app::App) -> Element<'a, crate::a
         if let Some(state) = app.modules.external.sessions.get(&module.manifest.id)
             && let Some(panel) = &state.panel
         {
-            strip = strip.push(super::focus::form(render(&module.manifest.id, panel)));
+            strip = strip.push(render(&module.manifest.id, panel));
         }
     }
-    container(strip).into()
+    let bar = || scrollable::Scrollbar::default().width(3).scroller_width(3);
+    let controls = scrollable::Scrollable::with_direction(
+        strip,
+        scrollable::Direction::Both {
+            horizontal: bar(),
+            vertical: bar(),
+        },
+    )
+    .style(theme::scroll);
+    focus::header_form(
+        container(controls)
+            .max_width(320)
+            .max_height(theme::WORKSPACE_HEADER_HEIGHT),
+    )
 }

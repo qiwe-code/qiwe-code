@@ -19,7 +19,7 @@ const MAX_RESTARTS: u32 = 3;
 #[derive(Default)]
 pub(crate) struct State {
     pub registry: ModuleRegistry,
-    /// Installation awaiting the permission confirmation.
+    /// Only the visible request can authorize an installation or removal.
     pub confirm: Option<Pending>,
     pub installing: bool,
     pub(crate) sessions: BTreeMap<String, SessionState>,
@@ -29,9 +29,12 @@ pub(crate) struct State {
     next_request: u64,
 }
 
-pub(crate) struct Pending {
-    pub path: PathBuf,
-    pub manifest: Manifest,
+pub(crate) enum Pending {
+    Install {
+        path: PathBuf,
+        manifest: Box<Manifest>,
+    },
+    Remove(String),
 }
 
 pub(crate) struct SessionState {
@@ -49,6 +52,7 @@ pub(crate) enum Event {
     Confirm,
     Cancel,
     Installed(Result<(ModuleRegistry, String), Error>),
+    RequestRemoval(String),
     Remove(String),
     Removed(String, Result<ModuleRegistry, Error>),
     SetEnabled(String, bool),
@@ -112,6 +116,15 @@ pub(crate) fn message(event: Event) -> crate::app::Message {
 }
 
 impl crate::app::App {
+    fn focus_module_setting(&self, id: impl Into<iced::widget::Id>) -> Task<crate::app::Message> {
+        if self.settings_tab == crate::app::SettingsTab::Modules && self.windows.settings.is_some()
+        {
+            crate::ui::focus::focus_and_reveal(id)
+        } else {
+            Task::none()
+        }
+    }
+
     pub(super) fn update_external(&mut self, event: Event) -> Task<crate::app::Message> {
         match event {
             Event::Loaded(Ok(modules)) => {
@@ -127,6 +140,8 @@ impl crate::app::App {
                 self.notifications
                     .error(Key::ModuleRegistryLoadFailed, None);
             }
+            Event::Pick
+                if self.modules.external.installing || self.modules.external.confirm.is_some() => {}
             Event::Pick => {
                 self.modules.external.installing = true;
                 return Task::perform(pick_package(self.i18n.text(Key::Modules)), |path| {
@@ -138,30 +153,45 @@ impl crate::app::App {
                     message(Event::ManifestRead(Box::new(result)))
                 });
             }
-            Event::Picked(None) => self.modules.external.installing = false,
+            Event::Picked(None) => {
+                self.modules.external.installing = false;
+                return self.focus_module_setting("module-install");
+            }
             Event::ManifestRead(boxed) => match *boxed {
                 Ok((path, manifest)) => {
                     self.modules.external.installing = false;
-                    self.modules.external.confirm = Some(Pending { path, manifest });
+                    self.modules.external.confirm = Some(Pending::Install {
+                        path,
+                        manifest: Box::new(manifest),
+                    });
+                    return self.focus_module_setting("module-cancel");
                 }
                 Err(_) => {
                     self.modules.external.installing = false;
                     self.notifications.error(Key::ModuleInstallFailed, None);
+                    return self.focus_module_setting("module-install");
                 }
             },
             Event::Confirm => {
-                let Some(pending) = self.modules.external.confirm.take() else {
+                let Some(Pending::Install { path, .. }) = &self.modules.external.confirm else {
                     return Task::none();
                 };
+                let path = path.clone();
+                self.modules.external.confirm = None;
                 self.modules.external.installing = true;
-                return Task::perform(install_package(pending.path), |result| {
+                return Task::perform(install_package(path), |result| {
                     message(Event::Installed(result))
                 });
             }
-            Event::Cancel => {
-                self.modules.external.confirm = None;
-                self.modules.external.installing = false;
-            }
+            Event::Cancel => match self.modules.external.confirm.take() {
+                Some(Pending::Remove(id)) => {
+                    return self.focus_module_setting(format!("module-remove:{id}"));
+                }
+                Some(Pending::Install { .. }) => {
+                    return self.focus_module_setting("module-install");
+                }
+                None => {}
+            },
             Event::Installed(Ok((modules, id))) => {
                 self.modules.external.installing = false;
                 let updating = self.modules.external.registry.get(&id).is_some();
@@ -188,13 +218,27 @@ impl crate::app::App {
                     })
                     .unwrap_or_default();
                 self.notifications.success(Key::ModuleInstalled, Some(name));
-                return self.save();
+                return Task::batch([self.save(), self.focus_module_setting("module-install")]);
             }
             Event::Installed(Err(error)) => {
                 self.modules.external.installing = false;
                 self.notifications.error(external_error_key(error), None);
+                return self.focus_module_setting("module-install");
+            }
+            Event::RequestRemoval(id) => {
+                let state = &mut self.modules.external;
+                if !state.installing && state.confirm.is_none() && state.registry.get(&id).is_some()
+                {
+                    state.confirm = Some(Pending::Remove(id));
+                    return self.focus_module_setting("module-cancel");
+                }
             }
             Event::Remove(id) => {
+                if !matches!(&self.modules.external.confirm, Some(Pending::Remove(target)) if *target == id)
+                {
+                    return Task::none();
+                }
+                self.modules.external.confirm = None;
                 self.external_stop(&id);
                 return Task::perform(remove_module(id.clone()), move |result| {
                     message(Event::Removed(id.clone(), result))
@@ -206,7 +250,7 @@ impl crate::app::App {
                 self.modules.external.restarts.remove(&id);
                 self.workspace.preferences.disabled_modules.remove(&id);
                 self.external_sync_zones();
-                return self.save();
+                return Task::batch([self.save(), self.focus_module_setting("module-install")]);
             }
             Event::Removed(id, Err(_)) => {
                 if self.external_enabled(&id)
@@ -215,6 +259,7 @@ impl crate::app::App {
                     self.external_start(&module.manifest);
                 }
                 self.notifications.error(Key::ModuleRemoveFailed, None);
+                return self.focus_module_setting(format!("module-remove:{id}"));
             }
             Event::SetEnabled(id, enabled) => {
                 if self.external_enabled(&id) == enabled {
@@ -256,7 +301,16 @@ impl crate::app::App {
                 }
             }
             Event::SelectZone(zone, id) => {
-                self.modules.external.active.insert(zone, id);
+                if self.external_enabled(&id)
+                    && self
+                        .modules
+                        .external
+                        .registry
+                        .get(&id)
+                        .is_some_and(|item| item.manifest.placement == zone)
+                {
+                    self.modules.external.active.insert(zone, id);
+                }
             }
         }
         Task::none()

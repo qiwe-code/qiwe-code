@@ -34,7 +34,7 @@ way to select content, activate controls and return to the previous task.
 | Pipelines                     | F6, filters, run and job trees, status popups, provider choice, retry, job actions and back                       | Job logs open on the provider site. Live job actions require permission. |
 | Kubernetes                    | Module code exists outside the bundled catalog                                                                    | Verify availability before exposing actions                              |
 | Deployment                    | Shortcuts, F6, remote tree, connection and transfer controls                                                      | Live server responses, native pickers and transfer focus                 |
-| External modules              | Host renders module controls                                                                                      | Verify host actions separately from module-defined content               |
+| External modules              | F6, tab arrows, Enter, Tab, switches, checkboxes, fields and scrollable panels                                    | Module authors control panel updates and content                         |
 
 ## Windows and dialogs
 
@@ -44,6 +44,7 @@ way to select content, activate controls and return to the previous task.
 | Shortcut recording               | Enter, combination, Escape, Backspace, conflict owner, return to the command after editing                      | System-level shortcut interception on each platform            |
 | Context menus                    | Shift+F10, arrows, Enter, Space and Escape                                                                      | Check every trigger, nested menus and focus restoration        |
 | Language servers                 | F6, search, filters, arrow keys, paging, detection, paths, guides, interpreter and build options                | Native file picker return on Windows and Linux                 |
+| Module settings                  | F6, arrows, activation, installation and removal, cancellation and focus return                                 | Native picker and signed installation on each platform         |
 | Archive                          | F6, arrows, paging, Tab, restore, deletion confirmation and return focus                                        | Verify native focus rings at high zoom                         |
 | New space and project            | Tab, form actions and Alt+Shift+Up/Down for folder order                                                        | File picker return and validation errors                       |
 | Authentication and confirmations | Tab, Shift+Tab, Enter, Space and Escape                                                                         | Browser return and focus after asynchronous changes            |
@@ -64,6 +65,12 @@ On macOS, the isolated settings run used Command+Comma, F6 and arrows to reach L
 Typing `go` filtered the list. Enter ran detection and focused Choose path. Command+period cancelled
 the native picker and preserved that focus. Simulation covers 40 archived spaces, confirmation
 cancellation and focus after restoring entries across groups.
+
+Two local test modules ran in the right panel on macOS. F6 reached their tabs. Right and Enter
+selected the second module. Tab, Enter and Space changed its counter and switch. The input accepted
+text and cursor movement. Escape cancelled removal and restored focus to Remove. A third module in
+the header received focus through Shift+F6. Tab revealed its input and accepted Cyrillic text. The
+test used a temporary registry without installing or deleting a package.
 
 Keep copy and select-all with the focused widget. Keep direct deployment actions outside general
 search until the target and confirmation flow are visible. Never execute destructive operations

@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-module-panels",
+        "category": "added",
+        "text": {
+          "en": "Use F6 and Tab to reach module panels and controls. Switch tabs with arrows and Enter. Confirm removal in Settings.",
+          "ru": "Переходите к панелям и кнопкам модулей клавишами F6 и Tab. Выбирайте вкладки стрелками и Enter. Подтверждайте удаление в настройках.",
+          "es": "Usa F6 y Tab para acceder a los paneles y controles de los módulos. Selecciona pestañas con las flechas e Intro. Confirma la eliminación en Ajustes."
+        },
+        "sources": [
+          "src/ui/external_module_panel.rs",
+          "src/ui/modules.rs",
+          "src/app/modules/external/mod.rs"
+        ]
+      },
+      {
         "id": "keyboard-settings-rows",
         "category": "added",
         "text": {

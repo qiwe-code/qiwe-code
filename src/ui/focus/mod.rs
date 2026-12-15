@@ -218,6 +218,15 @@ pub(crate) fn strip<'a, M: 'a>(
     })
 }
 
+/// Header forms participate in reverse F6 while text inputs retain horizontal arrows.
+pub(crate) fn header_form<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content: form(content.into()),
+        scope: Scope::HeaderForm,
+    })
+}
+
 /// Put header controls before the first workspace panel in the reverse F6 cycle.
 pub(crate) fn header_strip<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Element::new(Input {
@@ -259,6 +268,7 @@ enum Scope {
     Modal,
     Panel,
     FloatingPanel,
+    HeaderForm,
     Primary(&'static str),
     Filtered(&'static str),
     Rows(Option<&'static str>),
@@ -421,6 +431,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                 | Scope::Filtered(_)
                 | Scope::Panel
                 | Scope::FloatingPanel
+                | Scope::HeaderForm
                 | Scope::Primary(_)
                 | Scope::Strip { .. }
         );
@@ -448,7 +459,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                 None,
                 layout.bounds(),
                 &mut PanelBoundary::End {
-                    header: matches!(self.scope, Scope::Strip { header: true }),
+                    header: matches!(
+                        self.scope,
+                        Scope::Strip { header: true } | Scope::HeaderForm
+                    ),
                     floating: self.scope == Scope::FloatingPanel,
                 },
             );

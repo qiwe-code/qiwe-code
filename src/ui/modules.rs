@@ -1,6 +1,11 @@
 //! Present the module catalog and its shared controls.
 
+use crate::app::modules::external::{self, Event as External, Pending};
 use crate::ui::theme::iced;
+use crate::ui::{
+    focus::{self, KeyboardButton},
+    modal,
+};
 use crate::{
     app::{App, Message, modules::Event},
     domain::modules::{Permission, Placement},
@@ -69,12 +74,6 @@ pub(crate) fn panel(app: &App, id: ModuleId) -> Element<'_, Message> {
     }
 }
 
-fn external(id: &crate::domain::modules::Manifest) -> Message {
-    Message::Module(Event::External(
-        crate::app::modules::external::Event::Remove(id.id.clone()),
-    ))
-}
-
 fn set_external_enabled(id: &str, enabled: bool) -> Message {
     Message::Module(Event::External(
         crate::app::modules::external::Event::SetEnabled(id.to_owned(), enabled),
@@ -108,7 +107,7 @@ pub(crate) fn settings(app: &App) -> Element<'_, Message> {
     ]
     .spacing(0);
     for module in MODULES {
-        list = list.push(
+        list = list.push(focus::action_row(
             container(column![
                 row![
                     text(app.i18n.text(title(module.id)))
@@ -122,8 +121,15 @@ pub(crate) fn settings(app: &App) -> Element<'_, Message> {
                     )
                     .padding([3, 8])
                     .style(theme::badge),
-                    container(theme::switch(app.module_enabled(module.id)).on_toggle(
-                        move |enabled| Message::Module(Event::SetEnabled(module.id, enabled))
+                    container(focus::setting(
+                        format!("system-switch:{}", module.id.key()),
+                        theme::switch(app.module_enabled(module.id)).on_toggle(move |enabled| {
+                            Message::Module(Event::SetEnabled(module.id, enabled))
+                        }),
+                        Message::Module(Event::SetEnabled(
+                            module.id,
+                            !app.module_enabled(module.id)
+                        ))
                     ))
                     .id(format!("module-{}-enabled", module.id.key())),
                 ]
@@ -134,7 +140,7 @@ pub(crate) fn settings(app: &App) -> Element<'_, Message> {
             ])
             .id(format!("module-{}", module.id.key()))
             .width(Length::Fill),
-        );
+        ));
     }
     list.into()
 }
@@ -143,7 +149,7 @@ pub(crate) fn settings(app: &App) -> Element<'_, Message> {
 pub(crate) fn external_settings(app: &App) -> Element<'_, Message> {
     let external_state = &app.modules.external;
     let mut list = column![].spacing(8);
-    list = list.push(
+    list = list.push(focus::action_row(
         row![
             text(app.i18n.text(Key::ExternalModules))
                 .size(14)
@@ -154,19 +160,16 @@ pub(crate) fn external_settings(app: &App) -> Element<'_, Message> {
             } else {
                 app.i18n.text(Key::InstallModule)
             })
-            .on_press_maybe(
-                (!external_state.installing && external_state.confirm.is_none()).then_some(
-                    Message::Module(Event::External(crate::app::modules::external::Event::Pick,)),
-                ),
-            )
-            .style(theme::primary),
+            .style(theme::primary)
+            .keyboard_action(
+                "module-install",
+                (!external_state.installing && external_state.confirm.is_none())
+                    .then(|| external::message(External::Pick))
+            ),
         ]
         .spacing(12)
         .align_y(Alignment::Center),
-    );
-    if let Some(pending) = &external_state.confirm {
-        list = list.push(confirm_card(app, pending));
-    }
+    ));
     let installed = &external_state.registry.modules;
     if installed.is_empty() {
         list = list.push(
@@ -199,7 +202,7 @@ pub(crate) fn external_settings(app: &App) -> Element<'_, Message> {
                     .style(theme::badge),
             );
         }
-        list = list.push(
+        list = list.push(focus::action_row(
             container(column![
                 row![
                     column![
@@ -228,12 +231,18 @@ pub(crate) fn external_settings(app: &App) -> Element<'_, Message> {
                     .spacing(4)
                     .width(Length::Fill),
                     theme::text_button(app.i18n.text(Key::RemoveModule))
-                        .on_press(external(&module.manifest))
-                        .style(theme::danger),
-                    container(
+                        .style(theme::danger)
+                        .keyboard_action(
+                            format!("module-remove:{id}"),
+                            (!external_state.installing)
+                                .then(|| external::message(External::RequestRemoval(id.clone())))
+                        ),
+                    container(focus::setting(
+                        format!("module-switch:{id}"),
                         theme::switch(enabled)
                             .on_toggle(move |value| set_external_enabled(&id, value)),
-                    )
+                        set_external_enabled(&module.manifest.id, !enabled),
+                    ))
                     .id(format!("external-module-{}-enabled", module.manifest.id)),
                 ]
                 .spacing(16)
@@ -242,56 +251,61 @@ pub(crate) fn external_settings(app: &App) -> Element<'_, Message> {
             ])
             .id(format!("external-module-{}", module.manifest.id))
             .width(Length::Fill),
-        );
+        ));
     }
     list.into()
 }
 
-fn confirm_card<'a>(
-    app: &'a App,
-    pending: &'a crate::app::modules::external::Pending,
-) -> Element<'a, Message> {
+pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    let Some(pending) = &app.modules.external.confirm else {
+        return crate::ui::context_menu::idle(base);
+    };
     let mut args = crate::i18n::FluentArgs::new();
-    args.set(
-        "name",
-        pending.manifest.name.resolve(app.i18n.language().code()),
-    );
-    let mut permissions = column![].spacing(4);
-    for permission in &pending.manifest.permissions {
-        permissions = permissions.push(text(app.i18n.text(permission_key(*permission))).size(12));
-    }
-    if pending.manifest.permissions.is_empty() {
-        permissions = permissions.push(
-            text(app.i18n.text(Key::ModulePermissions))
-                .size(12)
-                .style(theme::FAINT.text()),
-        );
-    }
-    container(
-        column![
-            text(app.i18n.format(Key::ConfirmInstallTitle, &args))
-                .size(14)
-                .font(theme::semibold()),
-            text(app.i18n.text(Key::ConfirmInstallDescription))
-                .size(12)
-                .style(theme::MUTED.text()),
-            permissions,
-            row![
+    let (content, accept) = match pending {
+        Pending::Install { manifest, .. } => {
+            args.set("name", manifest.name.resolve(app.i18n.language().code()));
+            let mut content = modal::content(app.i18n.format(Key::ConfirmInstallTitle, &args))
+                .push(text(app.i18n.text(Key::ConfirmInstallDescription)).size(13));
+            for permission in &manifest.permissions {
+                content = content.push(text(app.i18n.text(permission_key(*permission))).size(13));
+            }
+            if manifest.permissions.is_empty() {
+                content = content.push(text(app.i18n.text(Key::ModulePermissions)).size(13));
+            }
+            (
+                content,
                 theme::text_button(app.i18n.text(Key::InstallModule))
-                    .on_press(Message::Module(Event::External(
-                        crate::app::modules::external::Event::Confirm,
-                    )))
-                    .style(theme::primary),
-                theme::text_button(app.i18n.text(Key::Cancel)).on_press(Message::Module(
-                    Event::External(crate::app::modules::external::Event::Cancel,)
-                )),
-            ]
-            .spacing(8),
-        ]
-        .spacing(8),
-    )
-    .padding(12)
-    .width(Length::Fill)
-    .style(theme::surface)
-    .into()
+                    .style(theme::primary)
+                    .keyboard_action("module-confirm", external::message(External::Confirm)),
+            )
+        }
+        Pending::Remove(id) => {
+            let Some(module) = app.modules.external.registry.get(id) else {
+                return crate::ui::context_menu::idle(base);
+            };
+            args.set(
+                "name",
+                module.manifest.name.resolve(app.i18n.language().code()),
+            );
+            (
+                modal::content(app.i18n.format(Key::StoreRemovePrompt, &args)),
+                theme::text_button(app.i18n.text(Key::RemoveModule))
+                    .style(theme::danger)
+                    .keyboard_action(
+                        "module-confirm",
+                        external::message(External::Remove(id.clone())),
+                    ),
+            )
+        }
+    };
+    let cancel = external::message(External::Cancel);
+    let content = content.push(
+        modal::actions()
+            .push(
+                theme::text_button(app.i18n.text(Key::Cancel))
+                    .keyboard_action("module-cancel", cancel.clone()),
+            )
+            .push(accept),
+    );
+    modal::overlay(base, content.into(), 440., cancel)
 }

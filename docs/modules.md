@@ -208,6 +208,16 @@ widget tree of native components. The application renders these trees and never 
 the interface process. Modules localize their own panel text; the host passes the interface language
 during initialization.
 
+Use F6 or Shift+F6 to reach an external panel or header controls. Use Left and Right on a tab strip.
+Home and End move to the first and last tabs. Press Enter or Space to select the focused tab. Tab
+and Shift+Tab visit enabled controls. Enter or Space activates buttons, switches and checkboxes.
+Text fields keep their editing keys. The host scrolls focused controls into view.
+
+In **Settings → Modules**, F6 switches between sections and the module list. Up and Down move
+between rows. Left and Right move between removal and activation controls. Use Tab to review actions
+in the installation or removal dialog. Both dialogs start on Cancel. Escape returns to the original
+button. Review the requested permissions before confirming installation.
+
 A module process runs while its module stays enabled. It starts on application start or activation
 and stops on deactivation, removal, or shutdown. A crashed module restarts at most three times per
 session. After that the application disables the module and reports it. Removal stops the process,

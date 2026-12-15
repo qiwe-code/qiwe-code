@@ -199,3 +199,273 @@ fn disabled_modules_release_the_process_and_ignore_late_exit_after_replacement()
     ));
     assert_eq!(app.modules.external.sessions[&id].request, 2);
 }
+
+#[test]
+fn keyboard_switches_zone_tabs_with_arrows_and_reveals_offscreen_titles() {
+    use crate::{
+        app::{Message, modules},
+        ui::{external_module_panel, focus, theme::iced},
+    };
+    use iced::keyboard::key::Named::*;
+    for placement in [
+        Placement::Left,
+        Placement::Right,
+        Placement::Top,
+        Placement::Bottom,
+    ] {
+        let mut app = app();
+        app.modules.external.registry.modules = (0..12)
+            .map(|n| installed(&format!("tab-{n}"), placement))
+            .collect();
+        app.external_sync_zones();
+        let view = focus::panels(
+            external_module_panel::zone_panel(&app, placement),
+            &app.workspace.preferences.shortcuts,
+        );
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (280., 240.), view);
+        for key in [F6, ArrowRight, Enter, End, Space] {
+            ui.tap_key(key);
+        }
+        assert!(ui.find("tab-11 module").unwrap().visible_bounds().is_some());
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(messages.as_slice(),[
+            Message::Module(modules::Event::External(Event::SelectZone(a,first))),
+            Message::Module(modules::Event::External(Event::SelectZone(b,last))),
+        ] if *a==placement && *b==placement && first=="tab-1" && last=="tab-11"),
+            "{messages:?}"
+        );
+    }
+}
+
+#[test]
+fn module_forms_skip_disabled_widgets_and_keep_editing_keys_in_the_input() {
+    use crate::{
+        app::{Message, modules},
+        domain::modules::WidgetNode,
+        ui::{external_module_panel, focus, theme::iced},
+    };
+    use iced::keyboard::key::Named::*;
+    let app = app();
+    let panel: WidgetNode = serde_json::from_value(serde_json::json!({
+        "type":"column","children":[
+            {"type":"button","label":"Disabled","id":"skip","disabled":true},
+            {"type":"button","label":"Send","id":"send"},
+            {"type":"toggle","id":"skip-toggle","checked":false,"disabled":true},
+            {"type":"checkbox","id":"check","checked":true,"label":"Check"},
+            {"type":"toggle","id":"switch","checked":false},
+            {"type":"text-input","id":"locked","disabled":true},
+            {"type":"text-input","id":"name"}
+        ]
+    }))
+    .unwrap();
+    for header in [true, false] {
+        let controls = external_module_panel::render("sample", &panel);
+        let form = if header {
+            focus::header_form(controls)
+        } else {
+            focus::toolbar(controls)
+        };
+        let mut ui =
+            iced_test::simulator(focus::panels(form, &app.workspace.preferences.shortcuts));
+        for key in [F6, Enter, Tab, Space, Tab, Enter, Tab] {
+            ui.tap_key(key);
+        }
+        ui.typewrite("ab");
+        ui.tap_key(ArrowLeft);
+        ui.typewrite("x");
+        let messages: Vec<_> = ui
+            .into_messages()
+            .map(|event| {
+                let Message::Module(modules::Event::External(Event::Widget(module, id, action))) =
+                    event
+                else {
+                    panic!("unexpected action {event:?}")
+                };
+                assert_eq!(module, "sample");
+                (id, action)
+            })
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                ("send".into(), WidgetAction::Click),
+                ("check".into(), WidgetAction::Toggle { value: false }),
+                ("switch".into(), WidgetAction::Toggle { value: true }),
+                ("name".into(), WidgetAction::Change { value: "a".into() }),
+                ("name".into(), WidgetAction::Change { value: "ab".into() }),
+                (
+                    "name".into(),
+                    WidgetAction::Change {
+                        value: "axb".into()
+                    }
+                ),
+            ]
+        );
+    }
+}
+
+#[test]
+fn module_settings_navigate_the_list_and_guard_removal_and_installation() {
+    use crate::{
+        app::{Message, SettingsTab, modules},
+        ui::{screens::settings, theme::iced},
+    };
+    use iced::keyboard::key::Named::*;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        app.settings_tab = SettingsTab::Modules;
+        app.modules
+            .external
+            .registry
+            .modules
+            .push(installed("alpha", Placement::Bottom));
+        fn render(app: &App) -> iced_test::Simulator<'_, Message, crate::ui::theme::Theme> {
+            iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (780., 610.),
+                settings::view(app),
+            )
+        }
+        let mut ui = render(&app);
+        for key in [F6, F6, Space, End, ArrowRight, Enter, ArrowLeft, Space] {
+            ui.tap_key(key);
+        }
+        let events: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(events.as_slice(),[
+            Message::Module(modules::Event::SetEnabled(_,false)),
+            Message::Module(modules::Event::External(Event::SetEnabled(id,false))),
+            Message::Module(modules::Event::External(Event::RequestRemoval(target)))
+        ] if id=="alpha" && target=="alpha"),
+            "{events:?}"
+        );
+        let _ = app.update_external(Event::RequestRemoval("alpha".into()));
+        assert!(
+            iced_test::runtime::task::into_stream(
+                app.update_external(Event::Remove("other".into()))
+            )
+            .is_none()
+        );
+        let mut ui = render(&app);
+        ui.tap_key(Escape);
+        let events: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Message::Module(modules::Event::External(Event::Cancel))]
+            ),
+            "{events:?}"
+        );
+        let _ = app.update_external(Event::Cancel);
+        assert!(
+            iced_test::runtime::task::into_stream(
+                app.update_external(Event::Remove("alpha".into()))
+            )
+            .is_none()
+        );
+        assert!(app.modules.external.registry.get("alpha").is_some());
+        let manifest = installed("beta", Placement::Right).manifest;
+        let _ = app.update_external(Event::ManifestRead(Box::new(Ok((
+            "beta.qiwe-module".into(),
+            manifest,
+        )))));
+        let mut ui = render(&app);
+        for key in [Tab, Space] {
+            ui.tap_key(key);
+        }
+        let events: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Message::Module(modules::Event::External(Event::Cancel))]
+            ),
+            "{events:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn live_header_and_zone_forms_reveal_each_focused_control() {
+    use crate::{
+        app::{Message, modules},
+        domain::modules::WidgetNode,
+        ui::{external_module_panel, focus, theme::iced},
+    };
+    use iced::keyboard::key::Named::*;
+    let mut app = app();
+    for placement in [Placement::Header, Placement::Bottom] {
+        let name = if placement == Placement::Header {
+            "header"
+        } else {
+            "bottom"
+        };
+        app.modules
+            .external
+            .registry
+            .modules
+            .push(installed(name, placement));
+        let children = (0..18)
+            .map(|n| WidgetNode::Button {
+                id: format!("command-{n}"),
+                label: format!("Command {n}"),
+                style: Default::default(),
+                disabled: false,
+            })
+            .collect();
+        let panel = if placement == Placement::Header {
+            WidgetNode::Row {
+                children,
+                spacing: 4,
+            }
+        } else {
+            WidgetNode::Column {
+                children,
+                spacing: 4,
+            }
+        };
+        app.modules.external.sessions.insert(
+            name.into(),
+            SessionState {
+                request: 1,
+                session: runtime::Session::start(
+                    std::path::Path::new("/bin/cat"),
+                    &protocol::HostMessage::initialize("en", "/tmp"),
+                )
+                .unwrap(),
+                panel: Some(panel),
+            },
+        );
+        app.external_sync_zones();
+        let view = if placement == Placement::Header {
+            external_module_panel::header_panel(&app)
+        } else {
+            external_module_panel::zone_panel(&app, placement)
+        };
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (320., 212.),
+            focus::panels(view, &app.workspace.preferences.shortcuts),
+        );
+        ui.tap_key(F6);
+        if placement != Placement::Header {
+            ui.tap_key(Tab);
+        }
+        for _ in 1..18 {
+            ui.tap_key(Tab);
+        }
+        ui.tap_key(Enter);
+        let item = ui.find("Command 17").unwrap().visible_bounds().unwrap();
+        assert!(
+            item.width > 48. && item.height > 8.,
+            "{placement:?} {item:?}"
+        );
+        let events: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(events.as_slice(),[Message::Module(modules::Event::External(Event::Widget(id,widget,WidgetAction::Click)))] if id==name && widget=="command-17"),
+            "{events:?}"
+        );
+    }
+}
