@@ -152,9 +152,9 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             .map(crate::app::modules::deployment_message)
         }),
     );
-    let base = super::text_search::file_overlay(
-        app,
-        crate::ui::focus::panels(base, &app.workspace.preferences.shortcuts),
+    let base = crate::ui::focus::panels(
+        super::text_search::file_overlay(app, base),
+        &app.workspace.preferences.shortcuts,
     );
     let base = crate::modules::deployment::overlay(
         &app.modules.deployment,

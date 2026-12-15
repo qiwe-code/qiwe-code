@@ -6,7 +6,9 @@ use crate::{
     infrastructure::text_search::{Request, Results},
     ui::{
         floating::Placement,
-        screens::text_search::{RESULT_HEIGHT, RESULTS_ID, reveal_preview_match, source},
+        screens::text_search::{
+            PREVIEW_ID, RESULT_HEIGHT, RESULTS_ID, reveal_preview_match, source,
+        },
     },
 };
 use iced::{
@@ -73,6 +75,8 @@ impl Default for SearchPanes {
 pub(crate) struct Search {
     pub preview: Option<Arc<source::Preview>>,
     pub snippets: Arc<[source::Snippet]>,
+    focus_request: u64,
+    return_focus: Option<iced::widget::Id>,
     pub snippet_window: Range<usize>,
     pub query: String,
     pub replacement: String,
@@ -92,6 +96,8 @@ impl Search {
         Self {
             preview: None,
             snippets: Arc::new([]),
+            focus_request: 0,
+            return_focus: None,
             snippet_window: 0..0,
             query: String::new(),
             replacement: String::new(),
@@ -106,6 +112,10 @@ impl Search {
             tab,
             root,
         }
+    }
+
+    pub(crate) fn has_matches(&self) -> bool {
+        !self.busy && self.error.is_none() && !self.results.hits.is_empty()
     }
 
     pub(super) fn prepare_results(&mut self) {
@@ -144,8 +154,16 @@ pub(crate) enum Event {
         Result<Option<super::line_navigation::LoadedPage>, crate::domain::Failure>,
     ),
     Open(bool),
+    OpenReplace,
+    RememberFocus(bool, u64, iced::widget::Id),
+    Step(bool),
+    Jump(usize),
+    ResultPage(bool),
+    PageReady(u64, bool, usize),
+    ScrollPreview(f32, f32),
     Place(bool, Placement),
     ResizePanes(pane_grid::ResizeEvent),
+    AdjustPanes(bool),
     Query(bool, String),
     Replacement(String),
     ToggleReplace,
@@ -187,6 +205,22 @@ impl App {
                 }
             }
             Event::Place(false, placement) => self.text_search.file_window = placement,
+            Event::AdjustPanes(grow)
+                if self
+                    .text_search
+                    .project
+                    .as_ref()
+                    .is_some_and(|search| search.preview.is_some()) =>
+            {
+                if let pane_grid::Node::Split { id, ratio, .. } = *self.text_search.panes.0.layout()
+                {
+                    let ratio = (ratio + if grow { 0.05 } else { -0.05 }).clamp(0.1, 0.9);
+                    return self.update_text_search(Event::ResizePanes(pane_grid::ResizeEvent {
+                        split: id,
+                        ratio,
+                    }));
+                }
+            }
             Event::ResizePanes(event) => {
                 self.text_search.panes.0.resize(event.split, event.ratio);
                 return self.reveal_search_preview();
@@ -234,9 +268,24 @@ impl App {
                     search.error = Some(Key::LineNumberNotFound);
                 }
             }
-            Event::Open(project) => {
-                if !project && self.file_search().is_some() {
-                    return operation::focus("file-search");
+            Event::RememberFocus(project, request, id) => {
+                if let Some(search) = self.search_mut(project)
+                    && search.focus_request == request
+                    && id
+                        != iced::widget::Id::new(if project {
+                            "project-search"
+                        } else {
+                            "file-search"
+                        })
+                {
+                    search.return_focus = Some(id);
+                }
+            }
+            Event::Open(_) | Event::OpenReplace => {
+                let project = matches!(event, Event::Open(true));
+                let replace = matches!(event, Event::OpenReplace);
+                if replace && self.editor_buffer().is_none() {
+                    return Task::none();
                 }
                 if self.editor.pending.is_some()
                     || self.auth_dialog.is_some()
@@ -246,6 +295,16 @@ impl App {
                     || self.navigation == super::Navigation::Settings
                 {
                     return Task::none();
+                }
+                if self.text_search.project.is_some() {
+                    return operation::focus("project-search");
+                }
+                if !project && self.file_search().is_some() {
+                    if replace && let Some(search) = &mut self.text_search.file {
+                        search.replace = true;
+                        return operation::focus("file-replacement");
+                    }
+                    return operation::focus("file-search");
                 }
                 if !project && self.preview().document.is_none() && self.editor_buffer().is_none() {
                     return Task::none();
@@ -262,20 +321,28 @@ impl App {
                 {
                     search.query = selected;
                 }
-                if project {
+                let request = self.text_search.serial.wrapping_add(1);
+                search.focus_request = request;
+                search.replace = replace;
+                let input = if project {
                     self.text_search.pinned = false;
                     self.text_search.project = Some(search);
-                } else if self.file_search().is_none() {
+                    "project-search"
+                } else {
+                    let has_query = !search.query.is_empty();
                     self.text_search.file = Some(search);
-                }
-                return Task::batch([
-                    self.schedule_search(project),
-                    operation::focus(if project {
-                        "project-search"
+                    if replace && has_query {
+                        "file-replacement"
                     } else {
                         "file-search"
-                    }),
-                ]);
+                    }
+                };
+                let focus = iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::find_focused(),
+                )
+                .map(move |id| Message::TextSearch(Event::RememberFocus(project, request, id)))
+                .chain(operation::focus(input));
+                return Task::batch([self.schedule_search(project), focus]);
             }
             Event::Query(project, value) => {
                 if let Some(search) = self.search_mut(project) {
@@ -291,6 +358,11 @@ impl App {
             Event::ToggleReplace => {
                 if let Some(search) = &mut self.text_search.file {
                     search.replace = !search.replace;
+                    return operation::focus(if search.replace {
+                        "file-replacement"
+                    } else {
+                        "file-search"
+                    });
                 }
             }
             Event::Option(project, option) => {
@@ -351,7 +423,48 @@ impl App {
                 }
                 return task;
             }
+            Event::Step(forward) => {
+                let project = self.text_search.project.is_some();
+                if project || self.file_search().is_some() {
+                    return self.update_text_search(Event::Move(project, forward));
+                }
+            }
+            Event::ScrollPreview(x, y) => {
+                return operation::scroll_by(PREVIEW_ID, operation::AbsoluteOffset { x, y });
+            }
+            Event::ResultPage(forward) => {
+                let serial = self.text_search.serial;
+                return iced::widget::selector::find(iced::widget::Id::new(RESULTS_ID)).then(
+                    move |item| {
+                        let Some(bounds) = item.and_then(|item| item.visible_bounds()) else {
+                            return Task::none();
+                        };
+                        let rows = (bounds.height / RESULT_HEIGHT).floor().max(1.) as usize;
+                        Task::done(Message::TextSearch(Event::PageReady(serial, forward, rows)))
+                    },
+                );
+            }
+            Event::PageReady(serial, forward, rows) if self.text_search.serial == serial => {
+                if let Some(search) = &self.text_search.project {
+                    let next = if forward {
+                        search.selected.saturating_add(rows)
+                    } else {
+                        search.selected.saturating_sub(rows)
+                    };
+                    return self.update_text_search(Event::Jump(next));
+                }
+            }
+            Event::Jump(index) => {
+                if let Some(search) = &mut self.text_search.project
+                    && search.has_matches()
+                {
+                    search.selected = index.min(search.results.hits.len() - 1);
+                    self.text_search.last_click = None;
+                    return self.load_search_context(true);
+                }
+            }
             Event::Move(project, forward) => {
+                self.text_search.last_click = None;
                 if let Some(search) = self.search_mut(project) {
                     if search.busy || search.error.is_some() {
                         return Task::none();
@@ -430,6 +543,7 @@ impl App {
                     self.text_search.file = Some(search);
                     return Task::batch([
                         task,
+                        operation::focus("file-search"),
                         Task::done(Message::TextSearch(Event::Reveal(
                             self.preview().id,
                             self.text_search.serial,
@@ -441,13 +555,23 @@ impl App {
             Event::Close(project) => {
                 self.text_search.cancelled.cancel();
                 self.text_search.serial += 1;
-                if project {
-                    self.text_search.project = None;
+                let closed = if project {
                     self.text_search.pinned = false;
+                    self.text_search.project.take()
                 } else {
-                    self.text_search.file = None;
-                }
-                return operation::focus(format!("text-editor-{}", self.preview().id));
+                    self.text_search.file.take()
+                };
+                let focus = closed
+                    .filter(|search| search.tab == self.preview().id)
+                    .and_then(|search| search.return_focus)
+                    .unwrap_or_else(|| format!("text-editor-{}", self.preview().id).into());
+                // Both searches share a cancellation token. Resume an interrupted file scan.
+                let resume = if project && self.file_search().is_some_and(|search| search.busy) {
+                    self.schedule_search(false)
+                } else {
+                    Task::none()
+                };
+                return Task::batch([resume, operation::focus(focus)]);
             }
             Event::Replace(all) => {
                 let Some(search) = self.file_search() else {
@@ -521,9 +645,18 @@ impl App {
             Event::Pin => {
                 self.text_search.saved = self.text_search.project.clone();
                 self.text_search.pinned = true;
+                return operation::focus("project-search");
             }
             Event::Restore => {
-                self.text_search.project = self.text_search.saved.clone();
+                let Some(mut saved) = self.text_search.saved.clone() else {
+                    return Task::none();
+                };
+                self.text_search.cancelled.cancel();
+                self.text_search.serial = self.text_search.serial.wrapping_add(1);
+                saved.tab = self.preview().id;
+                saved.focus_request = self.text_search.serial;
+                saved.return_focus = Some("search-restore".into());
+                self.text_search.project = Some(saved);
                 self.text_search.pinned = true;
                 self.text_search.last_click = None;
                 self.text_search.cancelled = CancellationToken::new();
@@ -533,10 +666,19 @@ impl App {
                     .as_ref()
                     .is_some_and(|search| search.preview.is_none())
                 {
-                    return self.load_search_context(true);
+                    return Task::batch([
+                        self.load_search_context(true),
+                        operation::focus("project-search"),
+                    ]);
                 }
+                return operation::focus("project-search");
             }
-            Event::Refresh => return self.schedule_search(true),
+            Event::Refresh => {
+                return Task::batch([
+                    self.schedule_search(true),
+                    operation::focus("project-search"),
+                ]);
+            }
             _ => {}
         }
         Task::none()

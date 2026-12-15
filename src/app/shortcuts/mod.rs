@@ -37,6 +37,9 @@ pub(crate) fn title(command: Command) -> Key {
         Command::GoToFile => Key::GoToFile,
         Command::Search => Key::FindFile,
         Command::FindInFiles => Key::FindFiles,
+        Command::ReplaceInFile => Key::ReplaceInFile,
+        Command::NextMatch => Key::NextMatch,
+        Command::PreviousMatch => Key::PreviousMatch,
         Command::SaveFile => Key::EditorSave,
         Command::Copy => Key::CopyCodeSelection,
         Command::SelectAll => Key::SelectAllCode,
@@ -177,6 +180,10 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
         ))),
         Command::Search => Some(Message::TextSearch(super::text_search::Event::Open(false))),
         Command::FindInFiles => Some(Message::TextSearch(super::text_search::Event::Open(true))),
+        Command::ReplaceInFile => Some(Message::TextSearch(super::text_search::Event::OpenReplace)),
+        Command::NextMatch | Command::PreviousMatch => Some(Message::TextSearch(
+            super::text_search::Event::Step(command == Command::NextMatch),
+        )),
         Command::OpenWorkingSource => Some(Message::OpenWorkingSource),
         Command::PreviousChange | Command::NextChange => Some(Message::Comparison(
             super::tabs::comparison::Event::Step(command == Command::NextChange),

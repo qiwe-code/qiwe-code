@@ -22,6 +22,13 @@ impl App {
             MoveTabLeft | MoveTabRight => self.tabs.move_target(command == MoveTabRight).is_some(),
             NextTab | PreviousTab => self.tabs.files.len() > 1,
             ReopenTab => self.recently_closed().next().is_some(),
+            ReplaceInFile => self.editor_buffer().is_some() && !self.text_search.pinned,
+            NextMatch | PreviousMatch => self
+                .text_search
+                .project
+                .as_ref()
+                .or_else(|| self.file_search())
+                .is_some_and(|search| search.has_matches()),
             Search | GoToLine | ToggleBookmark => {
                 self.preview().document.is_some() || self.editor_buffer().is_some()
             }

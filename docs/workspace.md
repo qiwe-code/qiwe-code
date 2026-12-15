@@ -978,30 +978,33 @@ physical key positions across keyboard layouts. Text fields and the terminal ret
 keyboard controls. The settings-opening shortcut remains fixed. macOS also reserves its hide and
 quit shortcuts. The table lists the defaults.
 
-| Group   | macOS                 | Windows and Linux  | Action                          |
-| ------- | --------------------- | ------------------ | ------------------------------- |
-| Actions | Command + Shift + P   | Ctrl + Shift + P   | Find an action                  |
-| Actions | Command + 1           | Ctrl + 1           | Toggle project files            |
-| Actions | Command + 3           | Ctrl + 3           | Toggle Git                      |
-| Actions | Command + 4           | Ctrl + 4           | Toggle Terminal                 |
-| Actions | Command + 5           | Ctrl + 5           | Toggle Docker                   |
-| Actions | Command + 6           | Ctrl + 6           | Toggle Pipelines                |
-| Actions | Command + 9           | Ctrl + 9           | Toggle uncommitted files        |
-| Code    | Command + L           | Ctrl + G           | Go to a source line             |
-| Code    | Command + F           | Ctrl + F           | Find text in the current file   |
-| Code    | Command + Shift + F   | Ctrl + Shift + F   | Find text in project files      |
-| Code    | Shift + Command + O   | Ctrl + Shift + N   | Open search with files only     |
-| Code    | F4                    | F4                 | Open the working file from Git  |
-| Code    | Command + C           | Ctrl + C           | Copy selected source text       |
-| Code    | Command + A           | Ctrl + A           | Select all source text          |
-| Tabs    | Command + Shift + J   | Ctrl + Shift + J   | List open tabs                  |
-| Tabs    | Command + Shift + K   | Ctrl + Shift + K   | Open tab actions                |
-| Tabs    | Command + Shift + `[` | Ctrl + Shift + `[` | Move the active tab left        |
-| Tabs    | Command + Shift + `]` | Ctrl + Shift + `]` | Move the active tab right       |
-| Tabs    | Ctrl + Tab            | Ctrl + Tab         | Select the next tab             |
-| Tabs    | Ctrl + Shift + Tab    | Ctrl + Shift + Tab | Select the previous tab         |
-| Tabs    | Command + W           | Ctrl + W           | Close the active file tab       |
-| Tabs    | Command + Shift + T   | Ctrl + Shift + T   | Reopen the last closed file tab |
+| Group   | macOS                 | Windows and Linux  | Action                           |
+| ------- | --------------------- | ------------------ | -------------------------------- |
+| Actions | Command + Shift + P   | Ctrl + Shift + P   | Find an action                   |
+| Actions | Command + 1           | Ctrl + 1           | Toggle project files             |
+| Actions | Command + 3           | Ctrl + 3           | Toggle Git                       |
+| Actions | Command + 4           | Ctrl + 4           | Toggle Terminal                  |
+| Actions | Command + 5           | Ctrl + 5           | Toggle Docker                    |
+| Actions | Command + 6           | Ctrl + 6           | Toggle Pipelines                 |
+| Actions | Command + 9           | Ctrl + 9           | Toggle uncommitted files         |
+| Code    | Command + L           | Ctrl + G           | Go to a source line              |
+| Code    | Command + F           | Ctrl + F           | Find text in the current file    |
+| Code    | Command + Option + F  | Ctrl + H           | Replace text in the current file |
+| Code    | Command + G           | F3                 | Select the next match            |
+| Code    | Command + Shift + G   | Shift + F3         | Select the previous match        |
+| Code    | Command + Shift + F   | Ctrl + Shift + F   | Find text in project files       |
+| Code    | Shift + Command + O   | Ctrl + Shift + N   | Open search with files only      |
+| Code    | F4                    | F4                 | Open the working file from Git   |
+| Code    | Command + C           | Ctrl + C           | Copy selected source text        |
+| Code    | Command + A           | Ctrl + A           | Select all source text           |
+| Tabs    | Command + Shift + J   | Ctrl + Shift + J   | List open tabs                   |
+| Tabs    | Command + Shift + K   | Ctrl + Shift + K   | Open tab actions                 |
+| Tabs    | Command + Shift + `[` | Ctrl + Shift + `[` | Move the active tab left         |
+| Tabs    | Command + Shift + `]` | Ctrl + Shift + `]` | Move the active tab right        |
+| Tabs    | Ctrl + Tab            | Ctrl + Tab         | Select the next tab              |
+| Tabs    | Ctrl + Shift + Tab    | Ctrl + Shift + Tab | Select the previous tab          |
+| Tabs    | Command + W           | Ctrl + W           | Close the active file tab        |
+| Tabs    | Command + Shift + T   | Ctrl + Shift + T   | Reopen the last closed file tab  |
 
 Find action opens the Actions tab in the current project. Type part of a translated action name. Tab
 and Shift+Tab switch search tabs and keep the query. Use Up and Down to select a result. Press Enter
@@ -1174,6 +1177,16 @@ to preview surrounding lines. Enter or a double click opens the matching file. O
 retains the query and results during this project session. Refresh repeats the query. Results do not
 persist after application restart. Double Shift continues to open the existing file and project
 search.
+
+Use Tab and Shift+Tab to reach search fields, options and buttons. Enter or Space activates a
+focused button. On the window title, use arrows to move the window. Hold Shift to resize it. Enter
+restores the default position and size.
+
+Use Up and Down to select project results. Page Up and Page Down move by one visible page. In the
+results list, Home and End select the first and last matches. Shift+Up and Shift+Down resize the
+results pane. Focus the preview to scroll it with arrows or page keys. Use F6 to reach pinned
+searches and saved results. Escape closes the search and returns focus to the previous control when
+available.
 
 An empty project search shows a centered query hint. Repeating the file search shortcut preserves
 the current search.

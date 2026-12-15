@@ -36,6 +36,9 @@ pub(crate) enum Command {
     RunTest,
     Search,
     FindInFiles,
+    ReplaceInFile,
+    NextMatch,
+    PreviousMatch,
     SaveFile,
     Copy,
     SelectAll,
@@ -59,7 +62,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 51] = [
+    pub(crate) const ALL: [Self; 54] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -91,6 +94,9 @@ impl Command {
         Self::DebugAtCaret,
         Self::Search,
         Self::FindInFiles,
+        Self::ReplaceInFile,
+        Self::NextMatch,
+        Self::PreviousMatch,
         Self::SaveFile,
         Self::Copy,
         Self::SelectAll,
@@ -147,7 +153,10 @@ impl Command {
                 Self::OpenWorkingSource => "F4",
                 Self::PreviousChange | Self::NextChange => "F7",
                 Self::FileStructure => "F12",
-                Self::CallHierarchy => "H",
+                Self::ReplaceInFile if cfg!(target_os = "macos") => "F",
+                Self::CallHierarchy | Self::ReplaceInFile => "H",
+                Self::NextMatch | Self::PreviousMatch if cfg!(target_os = "macos") => "G",
+                Self::NextMatch | Self::PreviousMatch => "F3",
                 Self::ProjectSymbols => "O",
                 Self::RunTest => "R",
                 Self::DebugAtCaret => "F5",
@@ -168,6 +177,8 @@ impl Command {
                 && !matches!(
                     self,
                     Self::CodeActions
+                        | Self::NextMatch
+                        | Self::PreviousMatch
                         | Self::ToggleBookmark
                         | Self::OpenWorkingSource
                         | Self::PreviousChange
@@ -185,16 +196,17 @@ impl Command {
                     | Self::PreviousChange
                     | Self::NextChange
             ) && cfg!(target_os = "macos"),
-            alt: matches!(
-                self,
-                Self::FormatCode
-                    | Self::CodeActions
-                    | Self::GoToImplementation
-                    | Self::CallHierarchy
-                    | Self::ProjectSymbols
-                    | Self::SymbolPackage
-                    | Self::Dependencies
-            ),
+            alt: (self == Self::ReplaceInFile && cfg!(target_os = "macos"))
+                || matches!(
+                    self,
+                    Self::FormatCode
+                        | Self::CodeActions
+                        | Self::GoToImplementation
+                        | Self::CallHierarchy
+                        | Self::ProjectSymbols
+                        | Self::SymbolPackage
+                        | Self::Dependencies
+                ),
             shift: matches!(
                 self,
                 Self::OpenTabs
@@ -207,6 +219,7 @@ impl Command {
                     | Self::RunTest
                     | Self::Problems
                     | Self::Dependencies
+                    | Self::PreviousMatch
                     | Self::FindInFiles
                     | Self::RecentLocations
                     | Self::GoToFile
@@ -357,6 +370,9 @@ impl Shortcuts {
                 | Command::Terminal
                 | Command::Docker
                 | Command::Pipelines
+                | Command::ReplaceInFile
+                | Command::NextMatch
+                | Command::PreviousMatch
                 | Command::FindInFiles
                 | Command::RecentFiles
                 | Command::RecentLocations

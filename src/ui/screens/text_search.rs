@@ -1,6 +1,8 @@
 //! Show source search controls and project results.
 pub(crate) mod source;
 mod spinner;
+use crate::domain::shortcuts::Command;
+use crate::ui::focus::{self, KeyboardButton};
 use crate::ui::theme::iced;
 use crate::{
     app::{
@@ -42,12 +44,32 @@ fn compact<'a>(
         "↑" => icons::sized_icon(icons::Icon::Up, theme::MUTED, 16.),
         _ => text(label).size(14).into(),
     };
+    let command = match event {
+        Event::Move(_, true) => Some(Command::NextMatch),
+        Event::Move(_, false) => Some(Command::PreviousMatch),
+        Event::ToggleReplace => Some(Command::ReplaceInFile),
+        _ => None,
+    };
+    let mut hint = app.i18n.text(key);
+    let bindings = &app.workspace.preferences.shortcuts;
+    if let Some(command) = command
+        && !bindings.conflict(command)
+    {
+        hint.push_str("  ");
+        hint.push_str(&bindings.binding(command).compact_label());
+    }
+    let enabled = !matches!(event, Event::Move(false, _))
+        || app.file_search().is_some_and(Search::has_matches);
+    let project = matches!(event, Event::Option(true, _) | Event::Close(true));
     crate::ui::tooltip::view(
         button(content)
-            .on_press(message(event))
             .style(theme::action(active))
-            .padding([4, 7]),
-        text(app.i18n.text(key)).size(12),
+            .padding([4, 7])
+            .keyboard_action(
+                format!("search-{project}-{key:?}"),
+                enabled.then(|| message(event)),
+            ),
+        text(hint).size(12),
         crate::ui::tooltip::Position::Bottom,
     )
     .into()
@@ -65,7 +87,7 @@ fn controls<'a>(app: &'a App, search: &'a Search, project: bool) -> Element<'a, 
     }
     bar = bar
         .push(icons::icon(icons::Icon::Search, theme::MUTED))
-        .push(
+        .push(search_field(
             theme::compact_field(
                 &if project {
                     app.i18n.text(Key::FindQuery)
@@ -83,7 +105,8 @@ fn controls<'a>(app: &'a App, search: &'a Search, project: bool) -> Element<'a, 
                 search.error == Some(Key::FindInvalid),
             ))
             .on_input(move |value| message(Event::Query(project, value))),
-        );
+            project,
+        ));
     for (label, key, option, active) in [
         ("Cc", Key::FindCase, 0, search.options.case),
         ("W", Key::FindWord, 1, search.options.word),
@@ -144,12 +167,20 @@ fn controls<'a>(app: &'a App, search: &'a Search, project: bool) -> Element<'a, 
     if !project && app.editor_buffer().is_some() && search.replace {
         content = content.push(
             row![
-                theme::compact_field(&app.i18n.text(Key::FindReplace), &search.replacement)
-                    .on_input(|value| message(Event::Replacement(value))),
-                theme::compact_button(app.i18n.text(Key::FindReplace))
-                    .on_press(message(Event::Replace(false))),
-                theme::compact_button(app.i18n.text(Key::FindReplaceAll))
-                    .on_press(message(Event::Replace(true)))
+                search_field(
+                    theme::compact_field(&app.i18n.text(Key::FindReplace), &search.replacement)
+                        .id("file-replacement")
+                        .on_input(|value| message(Event::Replacement(value))),
+                    false
+                ),
+                theme::compact_button(app.i18n.text(Key::FindReplace)).keyboard_action(
+                    "replace-one",
+                    search.has_matches().then(|| message(Event::Replace(false)))
+                ),
+                theme::compact_button(app.i18n.text(Key::FindReplaceAll)).keyboard_action(
+                    "replace-all",
+                    search.has_matches().then(|| message(Event::Replace(true)))
+                )
             ]
             .spacing(6),
         );
@@ -167,7 +198,7 @@ pub(crate) fn file_panel<'a>(app: &'a App, base: Element<'a, Message>) -> Elemen
         .as_ref()
         .filter(|search| app.workspace.directory() == Some(&search.root))
     {
-        content = content.push(
+        content = content.push(focus::panel(
             button(
                 row![
                     icons::icon(icons::Icon::Search, theme::MUTED),
@@ -175,15 +206,18 @@ pub(crate) fn file_panel<'a>(app: &'a App, base: Element<'a, Message>) -> Elemen
                 ]
                 .spacing(8),
             )
-            .on_press(message(Event::Restore))
-            .style(theme::action(false)),
-        );
+            .style(theme::action(false))
+            .keyboard_action("search-restore", message(Event::Restore)),
+        ));
     }
     if app.text_search.pinned
         && let Some(search) = &app.text_search.project
     {
         return content
-            .push(crate::ui::focus::form(project_view(app, search)))
+            .push(context_menu::on_focused_key(
+                focus::toolbar(project_view(app, search)),
+                move |event| key(event, true, app),
+            ))
             .height(Length::Fill)
             .into();
     }
@@ -202,7 +236,7 @@ pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
                     .size(15),
             );
             context_menu::on_focused_key(
-                crate::ui::focus::form(search_window(
+                focus::toolbar(search_window(
                     app,
                     false,
                     heading,
@@ -218,47 +252,83 @@ pub(crate) fn file_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
 }
 fn key(event: &iced::keyboard::Event, project: bool, app: &App) -> Option<Message> {
     use iced::keyboard::{Event as K, Key, key::Named};
-    match event {
-        K::KeyPressed {
-            key,
-            physical_key,
-            modifiers,
-            ..
-        } if crate::ui::shortcuts::matches(
-            &app.workspace
-                .preferences
-                .shortcuts
-                .binding(crate::domain::shortcuts::Command::CloseTab),
-            key,
-            *physical_key,
-            *modifiers,
-        ) =>
-        {
-            Some(Message::CloseActiveTab)
-        }
-        K::KeyPressed {
-            key: Key::Named(Named::Escape),
-            ..
-        } => Some(message(Event::Close(project))),
-        K::KeyPressed {
-            key: Key::Named(Named::Enter),
-            modifiers,
-            ..
-        } => Some(message(if project {
-            Event::Activate
-        } else {
-            Event::Move(false, !modifiers.shift())
-        })),
-        K::KeyPressed {
-            key: Key::Named(Named::ArrowDown),
-            ..
-        } if project => Some(message(Event::Move(true, true))),
-        K::KeyPressed {
-            key: Key::Named(Named::ArrowUp),
-            ..
-        } if project => Some(message(Event::Move(true, false))),
-        _ => None,
+    let K::KeyPressed {
+        key,
+        physical_key,
+        modifiers,
+        repeat: false,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if *key == Key::Named(Named::Escape) {
+        return Some(message(Event::Close(project)));
     }
+    let bindings = &app.workspace.preferences.shortcuts;
+    let matches = |command| {
+        !bindings.conflict(command)
+            && crate::ui::shortcuts::matches(
+                &bindings.binding(command),
+                key,
+                *physical_key,
+                *modifiers,
+            )
+    };
+    if matches(Command::CloseTab) {
+        return Some(Message::CloseActiveTab);
+    }
+    if matches(Command::NextMatch) {
+        return Some(message(Event::Move(project, true)));
+    }
+    if matches(Command::PreviousMatch) {
+        return Some(message(Event::Move(project, false)));
+    }
+    if !project && matches(Command::ReplaceInFile) {
+        return Some(message(Event::OpenReplace));
+    }
+    if matches(Command::Search) || (project && matches(Command::FindInFiles)) {
+        return Some(message(Event::Open(project)));
+    }
+    None
+}
+
+// Keep editing keys in the text field and button activation on the focused button.
+fn search_field<'a>(field: impl Into<Element<'a, Message>>, project: bool) -> Element<'a, Message> {
+    context_menu::on_focused_key(field, move |event| match_key(event, project, false))
+}
+
+fn match_key(event: &iced::keyboard::Event, project: bool, list: bool) -> Option<Message> {
+    use iced::keyboard::{Event as K, Key, Modifiers, key::Named};
+    let K::KeyPressed {
+        key: Key::Named(key),
+        modifiers,
+        repeat,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if list && *modifiers == Modifiers::SHIFT && matches!(key, Named::ArrowUp | Named::ArrowDown) {
+        return Some(message(Event::AdjustPanes(*key == Named::ArrowDown)));
+    }
+    if *key == Named::Enter && !project && *modifiers == Modifiers::SHIFT {
+        return Some(message(Event::Move(false, false)));
+    }
+    if !modifiers.is_empty() {
+        return None;
+    }
+    Some(message(match key {
+        Named::Enter if project && !repeat => Event::Activate,
+        Named::Enter if !project => Event::Move(false, true),
+        Named::ArrowUp if project => Event::Move(true, false),
+        Named::ArrowDown if project => Event::Move(true, true),
+        Named::PageUp if project => Event::ResultPage(false),
+        Named::PageDown if project => Event::ResultPage(true),
+        Named::Home if list => Event::Jump(0),
+        Named::End if list => Event::Jump(usize::MAX),
+        _ => return None,
+    }))
 }
 pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(search) = app
@@ -274,7 +344,7 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
 }
 fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
     let mut heading = modal::header(modal::title(app.i18n.text(Key::FindFiles)));
-    if !search.busy && search.error.is_none() && !search.results.hits.is_empty() {
+    if search.has_matches() {
         heading = heading.push(
             text(search.results.hits.len().to_string())
                 .size(12)
@@ -283,20 +353,26 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
     }
     let filters = row![
         theme::compact_button(app.i18n.text(Key::FindProjectScope))
-            .on_press(message(Event::Folder(String::new())))
-            .style(theme::action(search.folder.is_empty())),
-        theme::compact_field(&app.i18n.text(Key::FindFolder), &search.folder)
-            .style(theme::validated_input(
-                search.error == Some(Key::FindFolderInvalid),
-            ))
-            .on_input(|value| message(Event::Folder(value))),
-        theme::compact_field(&app.i18n.text(Key::FindMask), &search.mask)
-            .on_input(|value| message(Event::Mask(value)))
+            .style(theme::action(search.folder.is_empty()))
+            .keyboard_action("search-root", message(Event::Folder(String::new()))),
+        search_field(
+            theme::compact_field(&app.i18n.text(Key::FindFolder), &search.folder)
+                .style(theme::validated_input(
+                    search.error == Some(Key::FindFolderInvalid),
+                ))
+                .on_input(|value| message(Event::Folder(value))),
+            true
+        ),
+        search_field(
+            theme::compact_field(&app.i18n.text(Key::FindMask), &search.mask)
+                .on_input(|value| message(Event::Mask(value))),
+            true
+        )
     ]
     .spacing(8)
     .align_y(iced::Alignment::Center);
 
-    let has_results = !search.busy && search.error.is_none() && !search.results.hits.is_empty();
+    let has_results = search.has_matches();
     let mut body = column![controls(app, search, true), filters].spacing(8);
     if !search.busy && search.error.is_none() {
         if has_results {
@@ -304,7 +380,8 @@ fn project_view<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
             let mut actions = modal::actions();
             if !app.text_search.pinned {
                 actions = actions.push(
-                    theme::text_button(app.i18n.text(Key::FindPin)).on_press(message(Event::Pin)),
+                    theme::text_button(app.i18n.text(Key::FindPin))
+                        .keyboard_action("search-pin", message(Event::Pin)),
                 );
             }
             body = body.push(actions.push(refresh_button(app)));
@@ -353,7 +430,7 @@ fn search_window<'a>(
     body: Element<'a, Message>,
     fill_body: bool,
 ) -> Element<'a, Message> {
-    use floating::{Anchor, Bounds};
+    use floating::{Anchor, Bounds, Placement};
     let (placement, bounds, id) = if project {
         (
             app.text_search.project_window,
@@ -379,15 +456,26 @@ fn search_window<'a>(
             "file-search-window",
         )
     };
-    let heading = heading
-        .push(compact(
-            app,
-            "×",
-            Key::FindClose,
-            Event::Close(project),
-            false,
-        ))
-        .height(26.);
+    let title = focus::setting(
+        bounds.title_id(),
+        heading.width(Length::Fill),
+        message(Event::Place(project, Placement::default())),
+    );
+    let heading = row![crate::ui::tooltip::view(
+        title,
+        text(app.i18n.text(Key::FindWindowKeys)).size(12),
+        crate::ui::tooltip::Position::Bottom
+    )]
+    .align_y(iced::Alignment::Center)
+    .spacing(8)
+    .push(compact(
+        app,
+        "×",
+        Key::FindClose,
+        Event::Close(project),
+        false,
+    ))
+    .height(26.);
     let body: Element<'_, Message> = if fill_body {
         body
     } else {
@@ -408,8 +496,7 @@ fn search_window<'a>(
 
 fn refresh_button(app: &App) -> Element<'_, Message> {
     theme::text_button(app.i18n.text(Key::FindRefresh))
-        .on_press(message(Event::Refresh))
-        .into()
+        .keyboard_action("search-refresh", message(Event::Refresh))
 }
 
 fn search_panes<'a>(
@@ -483,15 +570,18 @@ fn results<'a>(app: &'a App, search: &'a Search) -> Element<'a, Message> {
             .style(theme::search_result(index == search.selected))
             .into()
         });
-    container(
+    let list = container(
         scrollable(column(rows))
             .id(RESULTS_ID)
             .height(Length::Fill)
             .style(theme::scroll),
     )
     .width(Length::Fill)
-    .style(theme::search_panel)
-    .into()
+    .style(theme::search_panel);
+    context_menu::on_focused_key(
+        focus::setting("search-results-list", list, message(Event::Activate)),
+        |event| match_key(event, true, true),
+    )
 }
 
 fn preview_view<'a>(
@@ -533,7 +623,7 @@ fn preview_view<'a>(
     .align_y(iced::Alignment::Center)
     .spacing(6);
 
-    container(column![
+    let pane = container(column![
         container(header).padding([6, 8]),
         iced::widget::rule::horizontal(1).style(|theme| iced::widget::rule::Style {
             color: theme::LINE.resolve(theme),
@@ -550,8 +640,37 @@ fn preview_view<'a>(
             .style(theme::scroll)
     ])
     .width(Length::Fill)
-    .style(theme::search_preview)
-    .into()
+    .style(theme::search_preview);
+    context_menu::on_focused_key(
+        focus::adjustable("search-preview-scroll", pane, |right| {
+            message(Event::ScrollPreview(if right { 48. } else { -48. }, 0.))
+        }),
+        |event| {
+            use iced::keyboard::{Event as K, Key, key::Named};
+            let K::KeyPressed {
+                key: Key::Named(key),
+                modifiers,
+                ..
+            } = event
+            else {
+                return None;
+            };
+            if !modifiers.is_empty() {
+                return None;
+            }
+            let lines = match key {
+                Named::ArrowUp => -1.,
+                Named::ArrowDown => 1.,
+                Named::PageUp => -6.,
+                Named::PageDown => 6.,
+                _ => return None,
+            };
+            Some(message(Event::ScrollPreview(
+                0.,
+                lines * PREVIEW_LINE_HEIGHT,
+            )))
+        },
+    )
 }
 
 pub(crate) fn reveal_preview_match(

@@ -942,9 +942,17 @@ fn shortcuts_are_visible_in_settings_in_every_language() {
         app.navigation = Navigation::Settings;
         app.settings_tab = SettingsTab::Shortcuts;
         let mut ui = iced_test::Simulator::with_size(ui_settings(), (1080., 720.), app.view());
+        let tabs_y = ui
+            .find(iced::widget::Id::new("settings-shortcuts-tabs"))
+            .unwrap()
+            .bounds()
+            .y;
         ui.point_at((900., 600.));
         ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
-            delta: mouse::ScrollDelta::Pixels { x: 0., y: -650. },
+            delta: mouse::ScrollDelta::Pixels {
+                x: 0.,
+                y: 220. - tabs_y,
+            },
         })]);
         for label in [
             app.i18n.text(Key::KeyboardShortcuts),

@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-search-controls",
+        "category": "added",
+        "text": {
+          "en": "Use keyboard shortcuts to replace text and move between matches. Navigate search filters, results and previews with the keyboard.",
+          "ru": "Используйте сочетания клавиш для замены текста и перехода между совпадениями. Управляйте фильтрами, результатами поиска и предпросмотром с клавиатуры.",
+          "es": "Usa atajos para reemplazar texto y pasar de una coincidencia a otra. Controla los filtros, los resultados y la vista previa con el teclado."
+        },
+        "sources": [
+          "src/app/text_search.rs",
+          "src/ui/screens/text_search.rs",
+          "src/domain/shortcuts/mod.rs"
+        ]
+      },
+      {
         "id": "keyboard-dialogs-and-servers",
         "category": "added",
         "text": {

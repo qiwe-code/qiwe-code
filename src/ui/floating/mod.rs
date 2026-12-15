@@ -69,6 +69,44 @@ struct Drag {
 }
 
 impl Bounds {
+    pub(crate) fn title_id(self) -> &'static str {
+        if self.right_anchored() {
+            "floating-right-title"
+        } else {
+            "floating-center-title"
+        }
+    }
+
+    fn keyboard_drag(self, event: &Event) -> Option<(Handle, Vector)> {
+        use iced::keyboard::{Event as KeyEvent, Key, Modifiers, key::Named};
+        let Event::Keyboard(KeyEvent::KeyPressed {
+            key: Key::Named(key),
+            modifiers,
+            ..
+        }) = event
+        else {
+            return None;
+        };
+        let handle = if modifiers.is_empty() {
+            Handle::Title
+        } else if *modifiers == Modifiers::SHIFT {
+            Handle::Corner
+        } else {
+            return None;
+        };
+        let mut delta = match key {
+            Named::ArrowUp => Vector::new(0., -16.),
+            Named::ArrowDown => Vector::new(0., 16.),
+            Named::ArrowLeft => Vector::new(-16., 0.),
+            Named::ArrowRight => Vector::new(16., 0.),
+            _ => return None,
+        };
+        if handle == Handle::Corner && self.right_anchored() {
+            delta.x = -delta.x;
+        }
+        Some((handle, delta))
+    }
+
     fn right_anchored(self) -> bool {
         matches!(self.anchor, Anchor::Right { .. })
     }
@@ -260,6 +298,39 @@ impl<Message> Widget<Message, Theme, Renderer> for Panel<'_, Message> {
     ) {
         let child = layout.children().next().unwrap();
         let panel = child.bounds();
+        let local = Rectangle::new(
+            Point::ORIGIN + (panel.position() - layout.position()),
+            panel.size(),
+        );
+        if let Some((handle, delta)) = self.bounds.keyboard_drag(event) {
+            use iced::advanced::widget::operation::{self, Outcome, focusable};
+            let mut focused = focusable::find_focused();
+            self.operate(
+                tree,
+                layout,
+                renderer,
+                &mut operation::black_box(&mut focused),
+            );
+            if matches!(focused.finish(),Outcome::Some(id) if id==iced::widget::Id::new(self.bounds.title_id()))
+            {
+                let change = Drag {
+                    handle,
+                    pointer: Point::ORIGIN,
+                    panel: local,
+                };
+                let placement = change.placement(
+                    Point::ORIGIN + delta,
+                    safe_area(layout.bounds().size()),
+                    self.bounds,
+                    self.placement,
+                );
+                if placement != self.placement {
+                    shell.publish((self.on_change)(placement));
+                }
+                shell.capture_event();
+                return;
+            }
+        }
         let drag = tree.state.downcast_mut::<Option<Drag>>();
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
@@ -269,10 +340,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Panel<'_, Message> {
                     *drag = Some(Drag {
                         handle,
                         pointer,
-                        panel: Rectangle::new(
-                            Point::ORIGIN + (panel.position() - layout.position()),
-                            panel.size(),
-                        ),
+                        panel: local,
                     });
                     shell.capture_event();
                     shell.request_redraw();

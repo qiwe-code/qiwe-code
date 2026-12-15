@@ -889,6 +889,9 @@ explain-job = Explain job #{ $id } ({ $name }) in pipeline #{ $pipeline }. Statu
 explain-directory = Working directory: { $path }
 explain-read-only = Explain only. Leave files and external systems unchanged.
 
+replace-in-file = Replace in File
+next-match = Next Match
+previous-match = Previous Match
 find-file = Find in File
 find-files = Find in Files
 find-invalid = Check the regular expression.
@@ -905,6 +908,7 @@ find-pin = Open results in a tab
 find-refresh = Refresh
 find-previous = Previous
 find-next = Next
+find-window-keys = Use arrows to move, Shift+arrows to resize and Enter to reset.
 find-close = Close search
 find-project-scope = In Project
 find-no-results = No matches

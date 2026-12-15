@@ -530,3 +530,328 @@ async fn opening_the_first_search_preview_keeps_the_result_list_scrolled() {
     ui.operate(&renderer, &mut scroll);
     assert_eq!(scroll.0, Some(100.));
 }
+
+fn with_hits(project: bool, language: Language) -> App {
+    let mut app = editor_app(language);
+    let _ = app.update_text_search(if project {
+        Event::Open(true)
+    } else {
+        Event::OpenReplace
+    });
+    let path = app.preview().path.clone().unwrap();
+    let pattern = text_search::compile("кот", &Options::default()).unwrap();
+    let search = app.search_mut(project).unwrap();
+    search.query = "кот".into();
+    let text = if project {
+        "кот\n".repeat(65)
+    } else {
+        "кот кот\n".into()
+    };
+    search.results.hits = text_search::matches(&text, &pattern, 100)
+        .into_iter()
+        .map(|found| crate::infrastructure::text_search::Hit {
+            path: path.clone(),
+            found,
+        })
+        .collect();
+    search.prepare_results();
+    app
+}
+
+fn reverse(key: iced::keyboard::key::Named) -> iced::Event {
+    let mut event = iced_test::simulator::press_key(iced::keyboard::Key::Named(key), None);
+    if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { modifiers, .. }) = &mut event {
+        *modifiers = iced::keyboard::Modifiers::SHIFT;
+    }
+    event
+}
+
+#[test]
+fn keyboard_file_search_activates_the_focused_button_and_preserves_text_input() {
+    use iced::keyboard::key::Named::*;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let app = with_hits(false, language);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+        ui.simulate([reverse(F6)]);
+        for key in [Tab, Tab, Tab, Enter] {
+            ui.tap_key(key);
+        }
+        ui.simulate([reverse(Enter)]);
+        for key in [
+            Tab, Enter, Tab, Space, Tab, Enter, Tab, Enter, Tab, Enter, Tab,
+        ] {
+            ui.tap_key(key);
+        }
+        ui.typewrite("x");
+        for key in [Tab, Enter, Tab, Space, Escape] {
+            ui.tap_key(key);
+        }
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(),[
+            Message::TextSearch(Event::Move(false,true)),
+            Message::TextSearch(Event::Move(false,false)),
+            Message::TextSearch(Event::Option(false,0)),
+            Message::TextSearch(Event::Option(false,1)),
+            Message::TextSearch(Event::Option(false,2)),
+            Message::TextSearch(Event::Move(false,false)),
+            Message::TextSearch(Event::Move(false,true)),
+            Message::TextSearch(Event::Replacement(value)),
+            Message::TextSearch(Event::Replace(false)),
+            Message::TextSearch(Event::Replace(true)),
+            Message::TextSearch(Event::Close(false))
+        ] if value=="x"),
+            "{messages:?}"
+        );
+    }
+}
+
+#[test]
+fn keyboard_project_search_separates_result_navigation_from_fields_and_actions() {
+    use iced::keyboard::key::Named::*;
+    let app = with_hits(true, Language::Russian);
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    for key in [
+        Tab, Tab, Tab, Home, End, ArrowDown, ArrowUp, Tab, Enter, Tab, Tab, Tab, Enter, Tab, Tab,
+        Tab, End, Home, PageDown, PageUp, Enter, Tab, Enter, Tab, Space, Escape,
+    ] {
+        ui.tap_key(key);
+    }
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(),[
+        Message::TextSearch(Event::Move(true,true)),
+        Message::TextSearch(Event::Move(true,false)),
+        Message::TextSearch(Event::Option(true,0)),
+        Message::TextSearch(Event::Folder(folder)),
+        Message::TextSearch(Event::Jump(usize::MAX)),
+        Message::TextSearch(Event::Jump(0)),
+        Message::TextSearch(Event::ResultPage(true)),
+        Message::TextSearch(Event::ResultPage(false)),
+        Message::TextSearch(Event::Activate),
+        Message::TextSearch(Event::Pin),
+        Message::TextSearch(Event::Refresh),
+        Message::TextSearch(Event::Close(true))
+    ] if folder.is_empty()),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn keyboard_project_pages_span_snippet_windows_and_ignore_obsolete_requests() {
+    let mut app = with_hits(true, Language::Spanish);
+    let serial = app.text_search.serial;
+    for (action, index) in [
+        (Event::Jump(usize::MAX), 64),
+        (Event::Step(true), 0),
+        (Event::Step(false), 64),
+        (Event::PageReady(serial, false, 12), 52),
+        (Event::PageReady(serial + 1, true, 10), 52),
+        (Event::Jump(0), 0),
+        (Event::PageReady(serial, false, 15), 0),
+    ] {
+        let _ = app.update_text_search(action);
+        let search = app.text_search.project.as_ref().unwrap();
+        assert_eq!(search.selected, index);
+        assert!(search.snippet_window.contains(&index));
+    }
+}
+
+#[test]
+fn keyboard_pinned_results_retain_controls_and_can_be_reopened_from_the_workspace() {
+    use iced::keyboard::key::Named::*;
+    let mut app = with_hits(true, Language::English);
+    let _ = app.update_text_search(Event::Pin);
+    app.workspace.preferences.show_spaces_sidebar = false;
+    app.file_panel_visible = false;
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    for key in [F6, F6, F6, Tab, ArrowDown, Enter, Escape] {
+        ui.tap_key(key);
+    }
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [
+                Message::TextSearch(Event::Move(true, true)),
+                Message::TextSearch(Event::Activate),
+                Message::TextSearch(Event::Close(true))
+            ]
+        ),
+        "{messages:?}"
+    );
+    let _ = app.update_text_search(Event::Close(true));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    ui.tap_key(F6);
+    ui.tap_key(F6);
+    ui.tap_key(Enter);
+    assert!(matches!(
+        ui.into_messages().next(),
+        Some(Message::TextSearch(Event::Restore))
+    ));
+    let serial = app.text_search.serial;
+    let _ = app.update_text_search(Event::Restore);
+    assert_ne!(serial, app.text_search.serial);
+    assert_eq!(
+        app.text_search.project.as_ref().unwrap().return_focus,
+        Some(iced::widget::Id::new("search-restore"))
+    );
+}
+
+#[tokio::test]
+async fn nested_search_and_replace_restore_the_original_focus_on_escape() {
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+        widget::Id,
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
+    let mut app = editor_app(Language::English);
+    let mut renderer =
+        iced_test::renderer::Renderer::new(crate::ui::theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let size = iced::Size::new(1080., 720.);
+    let original = Id::new("tab-actions-trigger");
+    let mut ui = UserInterface::build(
+        app.view(),
+        size,
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    ui.operate(
+        &renderer,
+        &mut operation::focusable::focus(original.clone()),
+    );
+    let mut cache = ui.into_cache();
+    for (event, expected) in [
+        (Event::Open(false), Id::new("file-search")),
+        (Event::OpenReplace, Id::new("file-replacement")),
+        (Event::Open(true), Id::new("project-search")),
+        (Event::Close(true), Id::new("file-replacement")),
+        (Event::Close(false), original),
+    ] {
+        let task = app.update_text_search(event);
+        let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+        let mut messages = Vec::new();
+        let mut stream = task::into_stream(task).unwrap();
+        while let Some(action) = stream.next().await {
+            match action {
+                Action::Widget(mut op) => {
+                    ui.operate(&renderer, op.as_mut());
+                    while let operation::Outcome::Chain(mut next) = op.finish() {
+                        ui.operate(&renderer, next.as_mut());
+                        op = next;
+                    }
+                }
+                Action::Output(message) => messages.push(message),
+                _ => {}
+            }
+        }
+        let mut focused = operation::focusable::find_focused();
+        ui.operate(&renderer, &mut operation::black_box(&mut focused));
+        assert!(
+            matches!(focused.finish(),operation::Outcome::Some(id) if id==expected),
+            "{expected:?}"
+        );
+        cache = ui.into_cache();
+        for message in messages {
+            let _ = app.update(message);
+        }
+    }
+}
+
+#[tokio::test]
+async fn project_search_cancellation_resumes_a_pending_file_query() {
+    use iced::futures::StreamExt;
+    use iced_test::runtime::{Action, task};
+    let mut app = editor_app(Language::English);
+    let _ = app.update_text_search(Event::OpenReplace);
+    let _ = app.update_text_search(Event::Query(false, "кот".into()));
+    let _ = app.update_text_search(Event::Replacement("пёс".into()));
+    let _ = app.update_text_search(Event::Open(true));
+    let mut stream = task::into_stream(app.update_text_search(Event::Close(true))).unwrap();
+    let mut restarted = false;
+    while let Some(action) = stream.next().await {
+        if let Action::Output(Message::TextSearch(Event::Run(false, serial))) = action {
+            assert_eq!(serial, app.text_search.serial);
+            restarted = true;
+        }
+    }
+    assert!(restarted);
+    let search = app.file_search().unwrap();
+    assert_eq!(search.query, "кот");
+    assert_eq!(search.replacement, "пёс");
+    assert!(search.replace);
+}
+
+#[test]
+fn keyboard_project_preview_scrolls_without_changing_the_selected_result() {
+    use iced::keyboard::key::Named::*;
+    let mut app = with_hits(true, Language::English);
+    let pattern = text_search::compile("кот", &Options::default()).unwrap();
+    let mut excerpt = Excerpt::new(1);
+    for _ in 0..36 {
+        excerpt.push("кот");
+    }
+    let path = app.preview().path.clone().unwrap();
+    app.text_search.project.as_mut().unwrap().preview =
+        Some(Arc::new(source::Preview::new(path, 12, excerpt, &pattern)));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    for _ in 0..4 {
+        ui.simulate([reverse(Tab)]);
+    }
+    ui.simulate([reverse(ArrowDown)]);
+    ui.tap_key(Tab);
+    for key in [ArrowRight, ArrowDown, PageUp, ArrowLeft] {
+        ui.tap_key(key);
+    }
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(),[
+        Message::TextSearch(Event::AdjustPanes(true)),
+        Message::TextSearch(Event::ScrollPreview(x,0.)),
+        Message::TextSearch(Event::ScrollPreview(0.,y)),
+        Message::TextSearch(Event::ScrollPreview(0.,page)),
+        Message::TextSearch(Event::ScrollPreview(left,0.))
+    ] if *x>0. && *y>0. && *page < -*y && *left<0.),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn keyboard_search_title_moves_resizes_and_restores_only_its_own_window() {
+    use iced::keyboard::key::Named::*;
+    for project in [false, true] {
+        let app = with_hits(project, Language::English);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+        if project {
+            ui.tap_key(Tab);
+        } else {
+            ui.simulate([reverse(F6)]);
+        }
+        ui.tap_key(ArrowLeft);
+        ui.simulate([reverse(ArrowRight)]);
+        ui.tap_key(Enter);
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(messages.as_slice(),[
+            Message::TextSearch(Event::Place(a,moved)),
+            Message::TextSearch(Event::Place(b,resized)),
+            Message::TextSearch(Event::Place(c,reset))
+        ] if *a==project && *b==project && *c==project && moved.origin.is_some() && moved.size.is_none()
+            && resized.size.is_some_and(|size|size.width==if project{936.}else{636.})
+            && *reset==Placement::default()),
+            "{messages:?}"
+        );
+    }
+}

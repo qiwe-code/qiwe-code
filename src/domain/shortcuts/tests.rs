@@ -171,3 +171,21 @@ fn restoring_defaults_never_displaces_a_user_assignment() {
     shortcuts.assign(Command::Terminal, default).unwrap();
     assert!(shortcuts.0.is_empty());
 }
+
+#[test]
+fn existing_bindings_override_new_search_defaults_across_reloads() {
+    for command in [
+        Command::NextMatch,
+        Command::PreviousMatch,
+        Command::ReplaceInFile,
+    ] {
+        let custom = command.default_binding();
+        assert!(custom.valid() && !custom.reserved());
+        let mut shortcuts = Shortcuts(BTreeMap::from([(Command::Search, custom.clone())]));
+        shortcuts.normalize();
+        let restored: Shortcuts =
+            serde_json::from_str(&serde_json::to_string(&shortcuts).unwrap()).unwrap();
+        assert_eq!(restored.binding(Command::Search), custom);
+        assert!(restored.conflict(command));
+    }
+}

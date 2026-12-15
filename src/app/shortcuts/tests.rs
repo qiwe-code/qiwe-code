@@ -509,3 +509,41 @@ fn backspace_restores_the_default_during_recording() {
         Command::Git.default_binding()
     );
 }
+
+#[test]
+fn keyboard_match_and_replace_defaults_follow_physical_keys_on_each_platform() {
+    use super::super::text_search::Event as Search;
+    let defaults = crate::domain::shortcuts::Shortcuts::default();
+    let (letter, code, mods) = if cfg!(target_os = "macos") {
+        ("а", key::Code::KeyF, Modifiers::COMMAND | Modifiers::ALT)
+    } else {
+        ("р", key::Code::KeyH, Modifiers::CTRL)
+    };
+    assert!(matches!(
+        key_message(
+            &KeyboardKey::Character(letter.into()),
+            key::Physical::Code(code),
+            mods,
+            &defaults
+        ),
+        Some(Message::TextSearch(Search::OpenReplace))
+    ));
+    let (key, code, mods) = if cfg!(target_os = "macos") {
+        (
+            KeyboardKey::Character("п".into()),
+            key::Code::KeyG,
+            Modifiers::COMMAND,
+        )
+    } else {
+        (
+            KeyboardKey::Named(key::Named::F3),
+            key::Code::F3,
+            Modifiers::empty(),
+        )
+    };
+    for (shift, forward) in [(Modifiers::empty(), true), (Modifiers::SHIFT, false)] {
+        assert!(
+            matches!(key_message(&key,key::Physical::Code(code),mods|shift,&defaults),Some(Message::TextSearch(Search::Step(direction))) if direction==forward)
+        );
+    }
+}

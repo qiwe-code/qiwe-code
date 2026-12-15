@@ -814,6 +814,9 @@ explain-job = Explica la tarea #{ $id } ({ $name }) de la ejecución #{ $pipelin
 explain-directory = Directorio de trabajo: { $path }
 explain-read-only = Limítate a explicar. Deja los archivos y los sistemas externos sin cambios.
 
+replace-in-file = Reemplazar en el archivo
+next-match = Siguiente coincidencia
+previous-match = Coincidencia anterior
 find-file = Buscar en archivo
 find-files = Buscar en archivos
 find-invalid = Comprueba la expresión regular.
@@ -830,6 +833,7 @@ find-pin = Abrir resultados en una pestaña
 find-refresh = Actualizar
 find-previous = Anterior
 find-next = Siguiente
+find-window-keys = Usa las flechas para mover, Mayús y las flechas para cambiar el tamaño y Enter para restablecer.
 find-close = Cerrar búsqueda
 find-project-scope = En el proyecto
 find-no-results = Sin coincidencias

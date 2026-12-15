@@ -894,6 +894,9 @@ explain-job = Объясни задание №{ $id } ({ $name }) в пайпл
 explain-directory = Рабочая папка: { $path }
 explain-read-only = Только объясни. Оставь файлы и внешние системы без изменений.
 
+replace-in-file = Заменить в файле
+next-match = Следующее совпадение
+previous-match = Предыдущее совпадение
 find-file = Найти в файле
 find-files = Найти в файлах
 find-invalid = Проверьте регулярное выражение.
@@ -910,6 +913,7 @@ find-pin = Открыть результаты во вкладке
 find-refresh = Обновить
 find-previous = Предыдущее
 find-next = Следующее
+find-window-keys = Стрелки перемещают окно, Shift со стрелками меняет размер, Enter восстанавливает исходное положение и размер.
 find-close = Закрыть поиск
 find-project-scope = В проекте
 find-no-results = Совпадений нет
