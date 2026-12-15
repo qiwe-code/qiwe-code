@@ -7,7 +7,13 @@ use crate::{
         updates::{Event, State},
     },
     i18n::{FluentArgs, Key},
-    ui::{icons::Icon, modal, presentation::icon_button, theme},
+    ui::{
+        focus::{self, KeyboardButton},
+        icons::Icon,
+        modal,
+        presentation::icon_button,
+        theme,
+    },
 };
 use iced::{
     Alignment, Element,
@@ -16,7 +22,8 @@ use iced::{
 
 pub(crate) fn header_button(app: &App) -> Option<Element<'_, Message>> {
     app.updates.version()?;
-    Some(
+    Some(focus::panel(focus::setting(
+        "header-update-control",
         container(icon_button(
             &app.i18n,
             Icon::Update,
@@ -24,9 +31,9 @@ pub(crate) fn header_button(app: &App) -> Option<Element<'_, Message>> {
             Message::Update(Event::OpenDialog),
             false,
         ))
-        .id("header-update")
-        .into(),
-    )
+        .id("header-update"),
+        Message::Update(Event::OpenDialog),
+    )))
 }
 
 pub(crate) fn settings(app: &App) -> Element<'_, Message> {
@@ -50,8 +57,8 @@ pub(crate) fn settings(app: &App) -> Element<'_, Message> {
             description,
             container(
                 theme::text_button(app.i18n.text(label))
-                    .on_press_maybe(action.map(Message::Update))
-                    .style(theme::primary),
+                    .style(theme::primary)
+                    .keyboard_action("check-update", action.map(Message::Update)),
             )
             .id("settings-update")
             .into(),
@@ -59,12 +66,17 @@ pub(crate) fn settings(app: &App) -> Element<'_, Message> {
         setting(
             app.i18n.text(Key::UpdateShowNotes),
             String::new(),
-            container(
-                theme::switch(app.workspace.preferences.show_update_notes)
-                    .on_toggle(|show| Message::Update(Event::ShowNotesAfterUpdate(show))),
-            )
-            .id("settings-show-update-notes")
-            .into(),
+            focus::setting(
+                "toggle-notes",
+                container(
+                    theme::switch(app.workspace.preferences.show_update_notes)
+                        .on_toggle(|show| Message::Update(Event::ShowNotesAfterUpdate(show))),
+                )
+                .id("settings-show-update-notes"),
+                Message::Update(Event::ShowNotesAfterUpdate(
+                    !app.workspace.preferences.show_update_notes
+                ))
+            ),
         ),
     ]
     .spacing(24)
@@ -107,24 +119,31 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             }
             crate::ui::modal::content(title.clone())
                 .push(
-                    container(scrollable(changes).style(theme::scroll))
-                        .max_height((available - 138.).max(0.)),
+                    container(focus::reading(
+                        "installed-notes",
+                        scrollable(changes).style(theme::scroll),
+                    ))
+                    .max_height((available - 138.).max(0.)),
                 )
-                .push(
+                .push(focus::setting(
+                    "hide-notes",
                     theme::checkbox(!app.workspace.preferences.show_update_notes)
                         .label(app.i18n.text(Key::UpdateHideNotes))
                         .on_toggle(|hide| Message::Update(Event::ShowNotesAfterUpdate(!hide))),
-                )
+                    Message::Update(Event::ShowNotesAfterUpdate(
+                        !app.workspace.preferences.show_update_notes,
+                    )),
+                ))
                 .push(
                     crate::ui::modal::actions()
                         .push(
                             theme::text_button(app.i18n.text(Key::UpdateReleasePage))
-                                .on_press(Message::OpenUrl(release.url())),
+                                .keyboard_action("release-page", Message::OpenUrl(release.url())),
                         )
                         .push(
                             theme::text_button(app.i18n.text(Key::UpdateContinue))
                                 .style(theme::primary)
-                                .on_press(Message::Update(Event::DismissNotes)),
+                                .keyboard_action("continue", Message::Update(Event::DismissNotes)),
                         ),
                 )
                 .into()
@@ -171,15 +190,22 @@ fn prompt<'a>(app: &'a App, base: Element<'a, Message>, version: &'a str) -> Ele
             let mut content = modal::content(app.i18n.text(Key::UpdatePrompt))
                 .push(versions)
                 .push(
-                    container(scrollable(notes).style(theme::scroll))
-                        .max_height((available - reserved).max(0.)),
+                    container(focus::reading(
+                        "update-notes",
+                        scrollable(notes).style(theme::scroll),
+                    ))
+                    .max_height((available - reserved).max(0.)),
                 );
             if show_checkbox {
-                content = content.push(
+                content = content.push(focus::setting(
+                    "install-after",
                     theme::checkbox(app.update_dialog.install_after_download)
                         .label(app.i18n.text(Key::UpdateInstallAfterDownload))
                         .on_toggle(|checked| Message::Update(Event::InstallAfterDownload(checked))),
-                );
+                    Message::Update(Event::InstallAfterDownload(
+                        !app.update_dialog.install_after_download,
+                    )),
+                ));
             }
             if let Some(key) = error {
                 content = content.push(text(app.i18n.text(key)).size(13));
@@ -189,14 +215,15 @@ fn prompt<'a>(app: &'a App, base: Element<'a, Message>, version: &'a str) -> Ele
                 .push(
                     modal::actions()
                         .push(
-                            theme::text_button(app.i18n.text(Key::UpdateLater)).on_press_maybe(
+                            theme::text_button(app.i18n.text(Key::UpdateLater)).keyboard_action(
+                                "update-later",
                                 (!installing).then_some(Message::Update(Event::DismissDialog)),
                             ),
                         )
                         .push(
                             theme::text_button(app.i18n.text(label))
                                 .style(theme::primary)
-                                .on_press_maybe(action.map(Message::Update)),
+                                .keyboard_action("update-action", action.map(Message::Update)),
                         ),
                 )
                 .into()

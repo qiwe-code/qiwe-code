@@ -9,17 +9,93 @@ use crate::{
     app::notifications::{Event, Kind, State},
     i18n::{I18n, Key},
     ui::{
-        ellipsis,
+        context_menu, ellipsis,
+        focus::{self, KeyboardButton},
         icons::{Icon, icon},
-        theme,
+        modal, theme,
     },
 };
 use iced::{
     Alignment, Element, Length,
-    widget::{column, container, keyed_column, mouse_area, opaque, progress_bar, row, stack, text},
+    widget::{
+        column, container, keyed_column, mouse_area, opaque, progress_bar, row, scrollable, stack,
+        text,
+    },
 };
 
 pub(crate) fn overlay<'a, Message: Clone + 'a>(
+    state: &'a State,
+    i18n: &'a I18n,
+    base: Element<'a, Message>,
+    on_event: fn(Event) -> Message,
+) -> Element<'a, Message> {
+    let base = cards(state, i18n, base, on_event);
+    if !state.open {
+        return context_menu::idle(base);
+    }
+    modal::bounded_overlay(
+        base,
+        move |available| {
+            let mut entries = Vec::new();
+            for entry in &state.history {
+                let (symbol, tone) = match entry.kind {
+                    Kind::Success => (Icon::Check, theme::GREEN),
+                    Kind::Error => (Icon::Warning, theme::RED),
+                };
+                let mut body = column![text(i18n.text(entry.message)).size(14)].spacing(4);
+                if let Some(context) = &entry.context {
+                    body = body.push(text(context).size(13).style(theme::MUTED.text()));
+                }
+                let dismiss = IconButton::Small.keyboard_view(
+                    format!("remove-notification-{}", entry.id),
+                    i18n,
+                    Icon::Close,
+                    Key::Dismiss,
+                    Some(on_event(Event::Remove(entry.id))),
+                );
+                entries.push((
+                    entry.id,
+                    container(
+                        row![icon(symbol, tone), body.width(Length::Fill), dismiss].spacing(10),
+                    )
+                    .padding(8)
+                    .id(format!("history-entry-{}", entry.id))
+                    .into(),
+                ));
+            }
+            let mut content = modal::content(i18n.text(Key::NotificationHistory));
+            let mut actions = modal::actions();
+            if entries.is_empty() {
+                content = content.push(text(i18n.text(Key::NoNotifications)).size(14));
+            } else {
+                content = content.push(
+                    container(focus::reading(
+                        "history-list",
+                        scrollable(keyed_column(entries)).style(theme::scroll),
+                    ))
+                    .max_height((available - 100.).max(0.)),
+                );
+                actions = actions.push(
+                    theme::text_button(i18n.text(Key::ClearNotifications))
+                        .keyboard_action("history-clear", on_event(Event::Clear)),
+                );
+            }
+            content
+                .push(
+                    actions.push(
+                        theme::text_button(i18n.text(Key::CloseNotifications))
+                            .style(theme::primary)
+                            .keyboard_action("history-close", on_event(Event::Close)),
+                    ),
+                )
+                .into()
+        },
+        580.,
+        on_event(Event::Close),
+    )
+}
+
+fn cards<'a, Message: Clone + 'a>(
     state: &'a State,
     i18n: &'a I18n,
     base: Element<'a, Message>,

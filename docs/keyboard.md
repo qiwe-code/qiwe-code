@@ -32,15 +32,15 @@ way to select content, activate controls and return to the previous task.
 
 ## Windows and dialogs
 
-| Surface                          | Current keyboard path                                 | Remaining checks and gaps                                      |
-| -------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------- |
-| Settings                         | Tab, arrows, Space, archive and package controls      | Language servers, nested forms and focus after list changes    |
-| Shortcut recording               | Enter, combination, Escape, Backspace, conflict owner | System-level shortcut interception on each platform            |
-| Context menus                    | Shift+F10, arrows, Enter, Space and Escape            | Check every trigger, nested menus and focus restoration        |
-| New space and project            | Tab traversal and form actions                        | File picker return and validation errors                       |
-| Authentication and confirmations | Tab, Shift+Tab, Enter, Space and Escape               | Browser return and focus after asynchronous changes            |
-| Application menus and toolbar    | Platform menu commands and panel shortcuts            | Windows menu bar, status controls, panel resizing and ordering |
-| Notifications and updates        | Existing dialog handlers                              | History, dismissal, download and installation controls         |
+| Surface                          | Current keyboard path                                                                                           | Remaining checks and gaps                                      |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Settings                         | Tab, arrows, Space, archive and package controls                                                                | Language servers, nested forms and focus after list changes    |
+| Shortcut recording               | Enter, combination, Escape, Backspace, conflict owner                                                           | System-level shortcut interception on each platform            |
+| Context menus                    | Shift+F10, arrows, Enter, Space and Escape                                                                      | Check every trigger, nested menus and focus restoration        |
+| New space and project            | Tab traversal and form actions                                                                                  | File picker return and validation errors                       |
+| Authentication and confirmations | Tab, Shift+Tab, Enter, Space and Escape                                                                         | Browser return and focus after asynchronous changes            |
+| Application menus and toolbar    | Platform menu commands and panel shortcuts                                                                      | Windows menu bar, status controls, panel resizing and ordering |
+| Notifications and updates        | Command/Ctrl+Shift+8 for history, F6 for updates, Tab, scrolling, dismissal, download and installation controls | Installation handoff requires a packaged build                 |
 
 The Docker registry controls remain hidden by the module visibility flag. Keyboard support in its
 forms does not enable the registry or establish an accessible path to it.

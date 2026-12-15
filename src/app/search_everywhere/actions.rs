@@ -7,8 +7,9 @@ impl App {
         use Command::*;
         match command {
             FindAction | Copy | SelectAll | DeploymentUpload | DeploymentCompare => false,
-            ProjectFiles | GoToFile | RecentFiles | RecentLocations | NavigationBar | Bookmarks
-            | Structure | Dependencies | FindInFiles | ProjectSymbols => true,
+            NotificationHistory | ProjectFiles | GoToFile | RecentFiles | RecentLocations
+            | NavigationBar | Bookmarks | Structure | Dependencies | FindInFiles
+            | ProjectSymbols => true,
             WorkingChanges | Git => self.panel_available(ModuleId::Git),
             Terminal => self.panel_available(ModuleId::Terminal),
             Docker => self.panel_available(ModuleId::Docker),

@@ -547,3 +547,40 @@ fn keyboard_match_and_replace_defaults_follow_physical_keys_on_each_platform() {
         );
     }
 }
+
+#[test]
+fn notification_history_honors_existing_digit_bindings_and_blocks_background_commands() {
+    let mut app = App::new(Rc::new(I18n::new(Language::Russian)));
+    let id = window::Id::unique();
+    app.window_id = Some(id);
+    app.loaded = true;
+    let _ = app.update_shortcuts(press(
+        id,
+        "*",
+        key::Code::Digit8,
+        Modifiers::COMMAND | Modifiers::SHIFT,
+    ));
+    assert!(app.notifications.open);
+    let _ = app.update_shortcuts(press(
+        id,
+        "з",
+        key::Code::KeyP,
+        Modifiers::COMMAND | Modifiers::SHIFT,
+    ));
+    assert!(app.search_everywhere.dialog.is_none());
+    assert!(app.notifications.open);
+    let saved = serde_json::from_value::<crate::domain::shortcuts::Shortcuts>(
+        serde_json::json!({"GoToFile":Command::NotificationHistory.default_binding()}),
+    )
+    .unwrap();
+    assert!(saved.conflict(Command::NotificationHistory));
+    assert!(matches!(
+        key_message(
+            &KeyboardKey::Character("*".into()),
+            key::Physical::Code(key::Code::Digit8),
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            &saved
+        ),
+        Some(Message::SearchEverywhere(_))
+    ));
+}

@@ -18,6 +18,11 @@ notes. The dialog shows the English notes published on GitHub. Choose **Later** 
 dialog for that version until the next launch. Select the update icon to the right of **Settings**
 to reopen it.
 
+Use F6 to reach the update button in the main window. Press Enter to reopen the dialog. Use Tab and
+Shift+Tab to move between release notes, checkboxes and available actions. Focus the notes and use
+Up, Down, Page Up, Page Down, Home or End to scroll. Enter or Space activates the focused control.
+Escape dismisses the dialog before installation starts.
+
 Choose **Download update** to download the package for the current operating system and processor.
 Select **Install and restart after download** to start installation when the download finishes.
 Choosing **Later** during download cancels automatic installation and lets the download finish.

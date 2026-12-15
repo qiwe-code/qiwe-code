@@ -53,6 +53,7 @@ pub(crate) enum Command {
     DeploymentCompare,
     DeploymentUpload,
     FindAction,
+    NotificationHistory,
     ProjectFiles,
     WorkingChanges,
     Git,
@@ -62,7 +63,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 54] = [
+    pub(crate) const ALL: [Self; 55] = [
         Self::DuplicateLine,
         Self::FormatCode,
         Self::QuickDocumentation,
@@ -111,6 +112,7 @@ impl Command {
         Self::DeploymentCompare,
         Self::DeploymentUpload,
         Self::FindAction,
+        Self::NotificationHistory,
         Self::ProjectFiles,
         Self::WorkingChanges,
         Self::Git,
@@ -123,6 +125,7 @@ impl Command {
         Binding {
             key: match self {
                 Self::FindAction => "P",
+                Self::NotificationHistory => "8",
                 Self::ProjectFiles => "1",
                 Self::WorkingChanges => "9",
                 Self::Git => "3",
@@ -215,6 +218,7 @@ impl Command {
                     | Self::MoveTabRight
                     | Self::PreviousTab
                     | Self::FindAction
+                    | Self::NotificationHistory
                     | Self::GoToTypeDefinition
                     | Self::RunTest
                     | Self::Problems
@@ -364,6 +368,7 @@ impl Shortcuts {
                 | Command::NextTab
                 | Command::PreviousTab
                 | Command::FindAction
+                | Command::NotificationHistory
                 | Command::ProjectFiles
                 | Command::WorkingChanges
                 | Command::Git

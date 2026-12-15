@@ -340,6 +340,21 @@ fn actions_rank_localized_labels_without_loading_files_and_use_the_regular_handl
 }
 
 #[test]
+fn history_opens_from_the_localized_action_without_retaining_search() {
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+        let _ = app.update_search_everywhere(Event::Changed(
+            app.i18n.text(crate::i18n::Key::NotificationHistory),
+        ));
+        let _ = app.update_search_everywhere(Event::Selected);
+        assert!(app.search_everywhere.dialog.is_none());
+        assert!(app.notifications.open);
+    }
+}
+
+#[test]
 fn action_opens_a_fresh_file_search_without_leaking_its_query() {
     let mut app = app();
     let _ = app.update_search_everywhere(Event::Open(Scope::Actions));

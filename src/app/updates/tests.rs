@@ -457,3 +457,136 @@ fn notes_include_shared_changes_and_only_matching_platforms() {
         );
     }
 }
+
+#[test]
+fn keyboard_update_actions_require_explicit_focus_and_keep_the_install_guard() {
+    use iced::keyboard::key::Named::*;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = App::new(Rc::new(I18n::new(language)));
+        app.loaded = true;
+        let _ = app.update_release(Event::Check);
+        let mut release = offer("2.0.0");
+        release.notes = (0..50).map(|i| format!("change {i}")).collect();
+        let _ = app.update_release(Event::Checked(Ok(Some(release))));
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (900., 480.), app.view());
+        for key in [Enter, Tab, End] {
+            ui.tap_key(key);
+        }
+        assert!(ui.find("change 49").unwrap().visible_bounds().is_some());
+        for key in [Home, Tab, Space, Tab, Tab, Enter, Escape] {
+            ui.tap_key(key);
+        }
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    Message::Update(Event::InstallAfterDownload(true)),
+                    Message::Update(Event::Download),
+                    Message::Update(Event::DismissDialog)
+                ]
+            ),
+            "{events:?}"
+        );
+        app.updates = State::Ready(Arc::new(Prepared::fixture()));
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (900., 480.), app.view());
+        for key in [Enter, Tab, Tab, Tab, Enter] {
+            ui.tap_key(key);
+        }
+        assert!(matches!(
+            ui.into_messages().collect::<Vec<_>>().as_slice(),
+            [Message::Update(Event::Install)]
+        ));
+        app.updates = State::Saving(Arc::new(Prepared::fixture()));
+        let _ = app.update_release(Event::DismissDialog);
+        assert!(app.update_dialog.open);
+    }
+}
+
+#[test]
+fn keyboard_controls_in_about_and_installed_notes_use_current_preferences() {
+    use iced::keyboard::key::Named::*;
+    let mut app = app();
+    app.loaded = true;
+    app.workspace.preferences.show_update_notes = true;
+    let mut ui = iced_test::Simulator::new(crate::ui::focus::settings(
+        crate::ui::updates::settings(&app),
+    ));
+    for key in [Tab, Enter, Tab, Space] {
+        ui.tap_key(key);
+    }
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                Message::Update(Event::Check),
+                Message::Update(Event::ShowNotesAfterUpdate(false))
+            ]
+        ),
+        "{events:?}"
+    );
+    app.whats_new = Some(WhatsNew::current());
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (900., 480.), app.view());
+    for key in [Tab, PageDown, Tab, Space, Tab, Enter, Tab, Enter] {
+        ui.tap_key(key);
+    }
+    let events = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                Message::Update(Event::ShowNotesAfterUpdate(false)),
+                Message::OpenUrl(_),
+                Message::Update(Event::DismissNotes)
+            ]
+        ),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn history_and_update_dialog_leave_header_focus_intact_when_closed() {
+    use crate::app::notifications;
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        widget::Id,
+    };
+    use iced_test::runtime::{UserInterface, user_interface};
+    let mut app = app();
+    app.loaded = true;
+    app.updates = State::Available(offer("2.0.0").release);
+    let mut renderer =
+        iced_test::renderer::Renderer::new(crate::ui::theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let size = iced::Size::new(1080., 720.);
+    let mut ui = UserInterface::build(
+        app.view(),
+        size,
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    let header = Id::new("header-update-control");
+    ui.operate(&renderer, &mut operation::focusable::focus(header.clone()));
+    let mut cache = ui.into_cache();
+    for message in [
+        Message::Notification(notifications::Event::Open),
+        Message::Notification(notifications::Event::Close),
+        Message::Update(Event::OpenDialog),
+        Message::Update(Event::DismissDialog),
+    ] {
+        let _ = app.update(message);
+        let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+        let mut focus = operation::focusable::find_focused();
+        ui.operate(&renderer, &mut operation::black_box(&mut focus));
+        assert!(matches!(focus.finish(),operation::Outcome::Some(id) if id==header));
+        cache = ui.into_cache();
+    }
+}

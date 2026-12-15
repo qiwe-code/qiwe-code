@@ -5,12 +5,20 @@ use iced::{Subscription, animation::Easing, time::Instant};
 use std::{collections::VecDeque, time::Duration};
 
 const MAX_VISIBLE: usize = 3;
+const MAX_HISTORY: usize = 30;
 const LIFETIME: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Success,
     Error,
+}
+
+pub(crate) struct Entry {
+    pub id: u64,
+    pub kind: Kind,
+    pub message: Key,
+    pub context: Option<String>,
 }
 
 pub(crate) struct Notification {
@@ -26,12 +34,18 @@ pub(crate) struct Notification {
 #[derive(Default)]
 pub(crate) struct State {
     pub items: VecDeque<Notification>,
+    pub history: VecDeque<Entry>,
+    pub open: bool,
     next_id: u64,
     now: Option<Instant>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Open,
+    Close,
+    Remove(u64),
+    Clear,
     Tick(Instant),
     Dismiss(u64),
     Hover(u64, bool),
@@ -54,6 +68,15 @@ impl State {
             self.items.pop_front();
         }
         self.next_id += 1;
+        self.history
+            .retain(|item| item.kind != kind || item.message != message || item.context != context);
+        self.history.push_front(Entry {
+            id: self.next_id,
+            kind,
+            message,
+            context: context.clone(),
+        });
+        self.history.truncate(MAX_HISTORY);
         self.items.push_back(Notification {
             id: self.next_id,
             kind,
@@ -120,6 +143,17 @@ impl State {
             _ => now,
         });
         match event {
+            Event::Open => self.open = true,
+            Event::Close => self.open = false,
+            Event::Clear if self.open => {
+                self.history.clear();
+                self.items.clear();
+            }
+            Event::Remove(id) if self.open => {
+                self.history.retain(|item| item.id != id);
+                self.items.retain(|item| item.id != id);
+            }
+            Event::Clear | Event::Remove(_) => {}
             Event::Tick(now) => {
                 for item in &mut self.items {
                     if item.paused.is_none() && now >= item.expires {

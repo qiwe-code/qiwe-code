@@ -105,7 +105,58 @@ pub(crate) fn adjustable<'a, M: Clone + 'a, A: Into<Option<M>>>(
     })
 }
 
+/// Give a read-only scrollable a tab stop without moving focus outside its dialog.
+pub(crate) fn reading<'a, M: Clone + 'a>(
+    id: impl Into<Id>,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    Element::new(Control {
+        id: id.into(),
+        content: content.into(),
+        action: None,
+        role: Role::Reading,
+        activate: |message, _| message,
+    })
+}
+
+struct ScrollText(keyboard::key::Named);
+
+impl Operation for ScrollText {
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        visit(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        _: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        offset: Vector,
+        state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        use keyboard::key::Named;
+        let max = (content.height - bounds.height).max(0.);
+        let page = (bounds.height - 24.).max(1.);
+        let target = match self.0 {
+            Named::ArrowUp => offset.y - 24.,
+            Named::ArrowDown => offset.y + 24.,
+            Named::PageUp => offset.y - page,
+            Named::PageDown => offset.y + page,
+            Named::Home => 0.,
+            Named::End => max,
+            _ => return,
+        };
+        state.scroll_to(
+            iced::advanced::widget::operation::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(target.clamp(0., max)),
+            },
+        );
+    }
+}
+
 enum Role<'a, M> {
+    Reading,
     Control(fn(Id) -> M),
     Setting,
     Anchor(Box<dyn Fn(iced::Point) -> M + 'a>),
@@ -204,7 +255,7 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             );
         }
         if self.action.is_some()
-            || matches!(self.role, Role::Adjust(_) | Role::Anchor(_))
+            || matches!(self.role, Role::Adjust(_) | Role::Anchor(_) | Role::Reading)
             || tree.state.downcast_ref::<Focus>().active
         {
             operation.focusable(
@@ -235,7 +286,8 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
         ) {
-            if (self.action.is_some() || matches!(self.role, Role::Adjust(_) | Role::Anchor(_)))
+            if (self.action.is_some()
+                || matches!(self.role, Role::Adjust(_) | Role::Anchor(_) | Role::Reading))
                 && bounds
                     .intersection(viewport)
                     .is_some_and(|visible| cursor.is_over(visible))
@@ -266,6 +318,27 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
                 ))
         {
             use keyboard::key::Named;
+            if matches!(self.role, Role::Reading)
+                && matches!(
+                    key,
+                    Named::ArrowUp
+                        | Named::ArrowDown
+                        | Named::PageUp
+                        | Named::PageDown
+                        | Named::Home
+                        | Named::End
+                )
+            {
+                self.content.as_widget_mut().operate(
+                    &mut tree.children[0],
+                    layout,
+                    renderer,
+                    &mut ScrollText(*key),
+                );
+                shell.request_redraw();
+                shell.capture_event();
+                return;
+            }
             let action = match (&self.role, key) {
                 (Role::Adjust(step), Named::ArrowRight | Named::ArrowLeft) => {
                     step(*key == Named::ArrowRight)

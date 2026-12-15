@@ -1,7 +1,7 @@
 //! Move focus between form fields or tree rows and keep the focused item visible.
 
 mod control;
-pub(crate) use control::{adjustable, control, menu_row, menu_trigger, setting, tree_row};
+pub(crate) use control::{adjustable, control, menu_row, menu_trigger, reading, setting, tree_row};
 
 use crate::ui::theme::iced;
 use iced::{

@@ -100,6 +100,7 @@ impl App {
             && self.update_dialog.open
             && self.updates.version().is_some()
             && self.whats_new.is_none()
+            && !self.notifications.open
             && self.editor.pending.is_none()
             && self.files.operations.draft.is_none()
             && self.auth_dialog.is_none()
@@ -125,7 +126,9 @@ impl App {
                     return iced::window::gain_focus(id);
                 }
             }
-            Event::DismissDialog => {
+            Event::DismissDialog
+                if !matches!(self.updates, State::Saving(_) | State::Installing(_)) =>
+            {
                 self.update_dialog.open = false;
                 self.update_dialog.install_after_download = false;
             }

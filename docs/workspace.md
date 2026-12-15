@@ -711,6 +711,13 @@ notification and its bar. Moving away resumes its remaining time. Other notifica
 counting down. Each notification also has a close button. Pipeline confirmations describe accepted
 requests, not completed jobs.
 
+Press Command+Shift+8 on macOS or Ctrl+Shift+8 on Windows and Linux to open **Notification
+history**. You can also find this command in action search. QIWE keeps the latest 30 distinct
+results across projects in memory. Closing a card leaves its message in history until you remove it
+or quit the application. Press Tab to focus the list. Use Up, Down, Page Up, Page Down, Home and End
+to read it. Tab reaches each dismissal button, **Clear history** and **Close**. Escape returns to
+the workspace.
+
 For one repository, opening or refreshing a project selects the checked-out branch and shows its
 history. Detached checkouts show history from HEAD.
 
@@ -986,6 +993,7 @@ quit shortcuts. The table lists the defaults.
 | Actions | Command + 4           | Ctrl + 4           | Toggle Terminal                  |
 | Actions | Command + 5           | Ctrl + 5           | Toggle Docker                    |
 | Actions | Command + 6           | Ctrl + 6           | Toggle Pipelines                 |
+| Actions | Command + Shift + 8   | Ctrl + Shift + 8   | Open notification history        |
 | Actions | Command + 9           | Ctrl + 9           | Toggle uncommitted files         |
 | Code    | Command + L           | Ctrl + G           | Go to a source line              |
 | Code    | Command + F           | Ctrl + F           | Find text in the current file    |
@@ -1025,10 +1033,11 @@ See [modules and terminal sessions](modules.md) for controls, session behavior, 
 ## Application updates
 
 QIWE Code checks for new releases at startup and hourly. Returning to the window can also trigger a
-check after a 15-minute cooldown. Failed checks retry after 15 minutes. A blue sidebar button offers
-available updates. Download the update, then choose **Install and restart**. Settings also offers a
-manual check under **About**. QIWE Code verifies signed packages before installation. See
-[application updates](updates.md) for supported installations and recovery behavior.
+check after a 15-minute cooldown. Failed checks retry after 15 minutes. The header shows an update
+button when a new version is available. Download the update, then choose **Install and restart**.
+Settings also offers a manual check under **About**. QIWE Code verifies signed packages before
+installation. See [application updates](updates.md) for supported installations and recovery
+behavior.
 
 ## Verification limits
 

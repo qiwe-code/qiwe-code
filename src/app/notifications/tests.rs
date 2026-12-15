@@ -301,3 +301,77 @@ fn closing_bottom_card_moves_upper_card_down_without_scaling() {
     assert_eq!(settled.height, upper.height);
     assert_eq!(app.notifications.items.len(), 1);
 }
+
+#[test]
+fn history_keeps_recent_distinct_results_after_expiry_and_ignores_stale_removals() {
+    let now = Instant::now();
+    let mut state = State::default();
+    for n in 0..35 {
+        state.push(Kind::Success, Key::GitUpdateDone, Some(n.to_string()), now);
+    }
+    state.push(Kind::Success, Key::GitUpdateDone, Some("32".into()), now);
+    assert_eq!(state.history.len(), 30);
+    assert_eq!(state.history[0].id, 36);
+    assert_eq!(state.history.back().unwrap().id, 6);
+    state.update(Event::Open);
+    state.update(Event::Remove(33));
+    assert_eq!(state.history.len(), 30);
+    state.update(Event::Remove(36));
+    assert_eq!(state.items.len(), 2);
+    assert_eq!(state.history.len(), 29);
+    state.update_at(Event::Tick(now + Duration::from_secs(6)), now);
+    assert!(state.items.is_empty());
+    assert_eq!(state.history.len(), 29);
+    state.update(Event::Clear);
+    assert!(state.history.is_empty());
+}
+
+#[test]
+fn history_supports_scrolling_dismissal_and_escape_without_activating_the_workspace() {
+    use crate::{
+        app::{App, Message},
+        i18n::{I18n, Language},
+    };
+    use iced::{keyboard::key::Named::*, widget::Id};
+    use std::rc::Rc;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = App::new(Rc::new(I18n::new(language)));
+        app.loaded = true;
+        for n in 0..30 {
+            app.notifications
+                .error(Key::StorageSaveFailed, Some(format!("project-{n}")));
+        }
+        app.notifications.update(Event::Open);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 540.), app.view());
+        ui.tap_key(Tab);
+        ui.tap_key(End);
+        assert!(
+            ui.find(Id::new("history-entry-1"))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        ui.tap_key(Home);
+        assert!(
+            ui.find(Id::new("history-entry-30"))
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        for key in [Tab, Tab, Space, Escape] {
+            ui.tap_key(key);
+        }
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                messages.as_slice(),
+                [
+                    Message::Notification(Event::Remove(29)),
+                    Message::Notification(Event::Close)
+                ]
+            ),
+            "{messages:?}"
+        );
+    }
+}

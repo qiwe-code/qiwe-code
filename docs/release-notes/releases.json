@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "notification-history-and-update-controls",
+        "category": "added",
+        "text": {
+          "en": "Review the latest 30 notifications with Command+Shift+8 on Mac or Ctrl+Shift+8 on Windows and Linux. Use the keyboard to read release notes and manage updates.",
+          "ru": "Откройте последние 30 уведомлений через Command+Shift+8 на Mac или Ctrl+Shift+8 на Windows и Linux. Читайте описания версий и управляйте обновлениями с клавиатуры.",
+          "es": "Consulta las últimas 30 notificaciones con Comando+Mayús+8 en Mac o Ctrl+Mayús+8 en Windows y Linux. Lee las notas de versión y gestiona las actualizaciones con el teclado."
+        },
+        "sources": [
+          "src/app/notifications.rs",
+          "src/ui/notifications.rs",
+          "src/ui/updates.rs"
+        ]
+      },
+      {
         "id": "terminal-keyboard-navigation",
         "category": "added",
         "text": {

@@ -611,6 +611,7 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                 "settings-shortcuts-actions",
                 vec![
                     shortcut_setting(app, Command::FindAction, None),
+                    shortcut_setting(app, Command::NotificationHistory, None),
                     shortcut_setting(app, Command::NextTab, None),
                     shortcut_setting(app, Command::PreviousTab, None),
                     shortcut_setting(app, Command::ProjectFiles, None),

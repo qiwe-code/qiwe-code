@@ -78,6 +78,7 @@ pub(crate) fn title(command: Command) -> Key {
         Command::DeploymentCompare => Key::DeploymentCompare,
         Command::DeploymentUpload => Key::DeploymentUpload,
         Command::FindAction => Key::FindAction,
+        Command::NotificationHistory => Key::NotificationHistory,
         Command::ProjectFiles => Key::ProjectFiles,
         Command::WorkingChanges => Key::WorkingChanges,
         Command::Git => Key::Git,
@@ -89,6 +90,9 @@ pub(crate) fn title(command: Command) -> Key {
 
 pub(crate) fn command_message(command: Command) -> Option<Message> {
     match command {
+        Command::NotificationHistory => {
+            Some(Message::Notification(super::notifications::Event::Open))
+        }
         Command::FindAction => Some(Message::SearchEverywhere(search_everywhere::Event::Open(
             search_everywhere::Scope::Actions,
         ))),
@@ -369,6 +373,8 @@ impl App {
                 if self.window_id == Some(id)
                     && (self.modules.docker.has_dialog()
                         || self.update_prompt_visible()
+                        || self.whats_new.is_some()
+                        || self.notifications.open
                         || self
                             .editor
                             .rename
