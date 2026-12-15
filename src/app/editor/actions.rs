@@ -35,7 +35,7 @@ pub(crate) enum Event {
     AtCaret,
     ForProblem(u64, Arc<String>, Diagnostic),
     Listed(u64, Result<Vec<Choice>, Key>),
-    Step(bool),
+    Select(usize),
     Choose(u64, usize),
     Prepared(u64, Result<Resolution, Key>),
     ServerEdit(u64, Arc<String>, text_editor::Cursor, Arc<Plan>, Reply),
@@ -365,17 +365,11 @@ impl App {
                     }
                 }
             }
-            Event::Step(forward) => {
-                if let Some(b) =
-                    self.editor.actions.as_mut().filter(|b| {
-                        !b.choices.is_empty() && b.status.is_none() && b.preview.is_none()
-                    })
-                {
-                    b.selected = if forward {
-                        (b.selected + 1) % b.choices.len()
-                    } else {
-                        (b.selected + b.choices.len() - 1) % b.choices.len()
-                    };
+            Event::Select(index) => {
+                if let Some(b) = self.editor.actions.as_mut().filter(|b| {
+                    index < b.choices.len() && b.status.is_none() && b.preview.is_none()
+                }) {
+                    b.selected = index;
                     return iced::widget::operation::snap_to(
                         "code-action-choices",
                         iced::widget::operation::RelativeOffset {
@@ -480,6 +474,7 @@ impl App {
                             tab: b.tab,
                             command,
                         });
+                        return iced::widget::operation::focus("edit-review-file-0");
                     }
                     Err(key) => b.status = Some(key),
                 }
@@ -531,6 +526,7 @@ impl App {
                     preview: Some(plan),
                     followup: Some(After::Reply(reply)),
                 });
+                return iced::widget::operation::focus("edit-review-file-0");
             }
             Event::Apply(id) => {
                 if self.editor.renames.active.is_some() {
@@ -555,7 +551,7 @@ impl App {
                     if self.editor.renames.active.is_some() {
                         self.editor.action_followup = followup.map(|command| (id, command));
                     }
-                    return commit;
+                    return Task::batch([commit, self.focus_source()]);
                 }
             }
         }

@@ -35,6 +35,37 @@ fn press(id: window::Id, name: &str, code: key::Code, modifiers: Modifiers) -> E
 }
 
 #[test]
+fn recording_skips_the_button_key_and_accepts_modified_space() {
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    let id = window::Id::unique();
+    app.windows.settings = Some(id);
+    app.settings_tab = SettingsTab::Shortcuts;
+    for (name, code) in [
+        (key::Named::Enter, key::Code::Enter),
+        (key::Named::Space, key::Code::Space),
+    ] {
+        let _ = app.update_shortcuts(Event::Record(Command::CompleteSymbol));
+        let _ = app.update_shortcuts(Event::Key(
+            id,
+            keyboard::Event::KeyPressed {
+                key: KeyboardKey::Named(name),
+                modified_key: KeyboardKey::Named(name),
+                physical_key: key::Physical::Code(code),
+                location: keyboard::Location::Standard,
+                modifiers: Modifiers::NONE,
+                repeat: false,
+                text: None,
+            },
+            Status::Captured,
+        ));
+        assert_eq!(app.shortcuts.recording, Some(Command::CompleteSymbol));
+        assert!(app.shortcuts.error.is_none());
+        let _ = app.update_shortcuts(press(id, " ", key::Code::Space, Modifiers::CTRL));
+        assert!(app.shortcuts.recording.is_none());
+    }
+}
+
+#[test]
 fn recording_rejects_conflicts_then_applies_new_binding_without_executing_it() {
     let mut app = App::new(Rc::new(I18n::new(Language::English)));
     let id = window::Id::unique();
@@ -556,6 +587,142 @@ fn problem_shortcuts_preserve_saved_function_keys() {
             press(&saved, mods),
             Some(Message::Editor(crate::app::editor::Event::Save))
         ));
+    }
+}
+
+#[test]
+fn editor_shortcuts_stay_local_and_preserve_existing_assignments() {
+    use crate::domain::shortcuts::Shortcuts;
+    for (command, named, code, modifiers) in [
+        (
+            Command::CompleteSymbol,
+            key::Named::Space,
+            key::Code::Space,
+            Modifiers::CTRL,
+        ),
+        (
+            Command::RenameSymbol,
+            key::Named::F2,
+            key::Code::F2,
+            Modifiers::COMMAND,
+        ),
+        (
+            Command::FindUsages,
+            key::Named::F7,
+            key::Code::F7,
+            Modifiers::ALT,
+        ),
+    ] {
+        let key = KeyboardKey::Named(named);
+        let physical = key::Physical::Code(code);
+        let binding = shortcuts::binding(&key, physical, modifiers).unwrap();
+        assert_eq!(command.default_binding(), binding);
+        assert!(key_message(&key, physical, modifiers, &Shortcuts::default()).is_none());
+        let mut saved: Shortcuts =
+            serde_json::from_value(serde_json::json!({"SaveFile": binding})).unwrap();
+        saved.normalize();
+        assert!(saved.conflict(command));
+        assert_eq!(saved.owner(command, &binding), Some(Command::SaveFile));
+        assert!(matches!(
+            key_message(&key, physical, modifiers, &saved),
+            Some(Message::Editor(crate::app::editor::Event::Save))
+        ));
+        assert_eq!(
+            saved.assign(command, binding.clone()),
+            Err(Rejection::Conflict)
+        );
+        saved
+            .assign(Command::SaveFile, Command::SaveFile.default_binding())
+            .unwrap();
+        assert!(!saved.conflict(command));
+        assert_eq!(saved.binding(command), binding);
+    }
+}
+
+#[test]
+fn recording_completion_rejects_plain_space_and_preserves_problem_shortcuts() {
+    let mut app = workspace_app();
+    let id = window::Id::unique();
+    app.windows.settings = Some(id);
+    app.settings_tab = SettingsTab::Shortcuts;
+    let _ = app.update_shortcuts(Event::Record(Command::CompleteSymbol));
+    for modifiers in [Modifiers::NONE, Modifiers::SHIFT, Modifiers::ALT] {
+        let _ = app.update_shortcuts(press(id, " ", key::Code::Space, modifiers));
+        assert_eq!(app.shortcuts.error, Some(Key::ShortcutInvalid));
+        assert_eq!(app.shortcuts.recording, Some(Command::CompleteSymbol));
+    }
+    let _ = app.update_shortcuts(press(id, "F2", key::Code::F2, Modifiers::NONE));
+    assert_eq!(app.shortcuts.error, Some(Key::ShortcutConflict));
+    assert_eq!(app.shortcuts.owner, Some(Command::NextProblem));
+    let _ = app.update_shortcuts(press(id, "F2", key::Code::F2, Modifiers::COMMAND));
+    assert_eq!(app.shortcuts.owner, Some(Command::RenameSymbol));
+    let _ = app.update_shortcuts(press(
+        id,
+        " ",
+        key::Code::Space,
+        Modifiers::CTRL | Modifiers::SHIFT,
+    ));
+    assert!(app.shortcuts.recording.is_none());
+    let binding = app
+        .workspace
+        .preferences
+        .shortcuts
+        .binding(Command::CompleteSymbol);
+    assert!(binding.control && binding.shift && binding.key == "Space");
+}
+
+#[test]
+fn editor_actions_use_localized_settings_titles_and_require_a_supported_buffer() {
+    use crate::{
+        app::search_everywhere::{Event as Search, Row, Scope},
+        ui::code::Document,
+    };
+    let commands = [
+        Command::CompleteSymbol,
+        Command::RenameSymbol,
+        Command::FindUsages,
+    ];
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = workspace_app();
+        app.loaded = true;
+        app.i18n = Rc::new(I18n::new(language));
+        let settings = window::Id::unique();
+        app.windows.settings = Some(settings);
+        app.settings_tab = SettingsTab::Shortcuts;
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (1080., 900.),
+            app.view_window(settings),
+        );
+        for command in commands {
+            ui.find(iced::widget::Id::from(format!("shortcut-{command:?}")))
+                .unwrap();
+            ui.find(app.i18n.text(title(command))).unwrap();
+        }
+        drop(ui);
+        for (name, text, expected) in [
+            ("sample.txt", "sample", [false, false, false]),
+            ("empty.rs", "", [true, false, false]),
+            ("sample.rs", "sample", [true, true, true]),
+        ] {
+            let _ = app.open_file(app.workspace.directory().unwrap().join(name));
+            let _ = app.finish_preview(
+                app.preview().id,
+                Ok(Document::new(text.into(), name.rsplit_once('.').unwrap().1)),
+            );
+            let _ = app.update_search_everywhere(Search::Open(Scope::Actions));
+            for (command, available) in commands.into_iter().zip(expected) {
+                let _ =
+                    app.update_search_everywhere(Search::Changed(app.i18n.text(title(command))));
+                let dialog = app.search_everywhere.dialog.as_ref().unwrap();
+                assert_eq!(
+                    dialog.rows.contains(&Row::Command(command)),
+                    available,
+                    "{command:?} in {name}"
+                );
+            }
+            let _ = app.update_search_everywhere(Search::Cancel);
+        }
     }
 }
 

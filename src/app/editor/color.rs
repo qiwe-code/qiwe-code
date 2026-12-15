@@ -360,20 +360,24 @@ impl App {
                         .chain(operation::select_all("editor-color-4"));
                 }
             }
-            Event::Close => self.editor.color = None,
+            Event::Close => {
+                if self.editor.color.take().is_some() {
+                    return self.focus_source();
+                }
+            }
             Event::Apply if self.color_picker().is_some() && self.editor.pending.is_none() => {
                 let Some(picker) = self.editor.color.take() else {
                     return Task::none();
                 };
                 if picker.invalid.is_some() || picker.rgba == picker.original {
-                    return Task::none();
+                    return self.focus_source();
                 }
                 let mut text = picker.snapshot.as_ref().clone();
                 let replacement = picker.rgba.css(&text[picker.range.clone()]);
                 text.replace_range(picker.range, &replacement);
                 if text.len() > crate::domain::editor::LIMIT {
                     self.notifications.error(Key::EditorTooLarge, None);
-                    return Task::none();
+                    return self.focus_source();
                 }
                 let task = self.update_editor(super::Event::Replace(picker.tab, text));
                 if let Some(buffer) = self
@@ -388,7 +392,7 @@ impl App {
                         selection: None,
                     });
                 }
-                return task;
+                return Task::batch([task, self.focus_source()]);
             }
             event => {
                 if let Some(picker) = &mut self.editor.color {

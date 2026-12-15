@@ -13,6 +13,7 @@ use std::path::PathBuf;
 mod tests;
 
 mod actions;
+pub(crate) use actions::WorkspaceAction;
 mod recent;
 pub(crate) use recent::Visit;
 
@@ -61,6 +62,7 @@ pub(crate) enum Row {
     Visit(Visit),
     Space(usize),
     Command(Command),
+    Workspace(WorkspaceAction),
     ExpandMacro,
     CommitEditor,
 
@@ -270,6 +272,7 @@ impl App {
             return Task::none();
         };
         match dialog.rows.into_iter().nth(dialog.selection) {
+            Some(Row::Workspace(action)) => self.run_workspace_action(action),
             Some(Row::Command(command)) => {
                 if let Some(message) = super::shortcuts::command_message(command) {
                     self.update(message)

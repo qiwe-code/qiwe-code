@@ -1,9 +1,85 @@
 //! Rank localized commands without scanning the project tree.
 use super::{App, Command, Row, Scope, search};
-use crate::{domain::debugger::ProjectAction, i18n::Key, modules::ModuleId};
+use crate::{
+    app::editor::{Target, menu::Action},
+    domain::debugger::ProjectAction,
+    i18n::Key,
+    modules::ModuleId,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WorkspaceAction {
+    Spaces,
+    Settings,
+    CopyPath,
+    Refresh,
+    GitActivity,
+}
+
+impl WorkspaceAction {
+    pub(crate) fn title(self, app: &App) -> Key {
+        match self {
+            Self::Spaces if app.workspace.preferences.show_spaces_sidebar => Key::HideSpacesSidebar,
+            Self::Spaces => Key::ShowSpacesSidebar,
+            Self::Settings => Key::Settings,
+            Self::CopyPath => Key::CopyPath,
+            Self::Refresh => Key::RefreshGitRepositories,
+            Self::GitActivity if !app.changes.status.conflicts.is_empty() => Key::GitConflicts,
+            Self::GitActivity => Key::GitActivity,
+        }
+    }
+
+    fn available(self, app: &App) -> bool {
+        match self {
+            Self::Spaces => app.loaded,
+            Self::Settings => true,
+            Self::CopyPath => app.footer_path().is_some(),
+            Self::Refresh => app.module_enabled(ModuleId::Git),
+            Self::GitActivity => {
+                app.module_enabled(ModuleId::Git) && app.changes.status.has_activity()
+            }
+        }
+    }
+}
 
 impl App {
-    fn action_available(&self, command: Command) -> bool {
+    pub(super) fn run_workspace_action(
+        &mut self,
+        action: WorkspaceAction,
+    ) -> iced::Task<super::Message> {
+        use super::{Message, Navigation};
+        let previous = self.search_everywhere.return_focus.take();
+        if action.available(self) {
+            let message = match action {
+                WorkspaceAction::Settings => {
+                    return self.update(Message::Navigate(Navigation::Settings));
+                }
+                WorkspaceAction::GitActivity => {
+                    return self.update(Message::Worktree(crate::app::changes::Event::Operations(
+                        true,
+                    )));
+                }
+                WorkspaceAction::Spaces => Message::ToggleSpacesSidebar,
+                WorkspaceAction::Refresh => Message::RefreshGitRepositories,
+                WorkspaceAction::CopyPath => Message::CopyPath,
+            };
+            let task = self.update(message);
+            let focus = if action == WorkspaceAction::Spaces
+                && !self.workspace.preferences.show_spaces_sidebar
+            {
+                self.focus_active_editor()
+            } else {
+                previous.map_or_else(
+                    || self.focus_active_editor(),
+                    iced::widget::operation::focus,
+                )
+            };
+            return iced::Task::batch([task, focus]);
+        }
+        self.focus_active_editor()
+    }
+
+    fn action_available(&self, command: Command, caret_actions: &[Action]) -> bool {
         use Command::*;
         match command {
             CommitGroup | CommitSettings | CommitHistory | CommitAmend | CommitRollback => {
@@ -23,6 +99,14 @@ impl App {
                 .current_debugger()
                 .is_some_and(|s| matches!(s.phase, crate::app::editor::debugger::Phase::Paused(_))),
             RunTest => self.can_run_test_at_caret(),
+            CompleteSymbol => {
+                self.workspace.directory().is_some()
+                    && self.editor_buffer().is_some_and(|buffer| {
+                        matches!(&buffer.target, Target::Local(path) if self.handles_language_file(path))
+                    })
+            }
+            RenameSymbol => caret_actions.contains(&Action::Rename),
+            FindUsages => caret_actions.contains(&Action::Usages),
             CodeActions => self.can_request_code_actions(),
             Problems => self.can_view_file_problems(),
             NextProblem | PreviousProblem => self.has_file_problems(),
@@ -67,6 +151,11 @@ impl App {
             };
             rows.push((std::cmp::Reverse(score), label, row));
         };
+        let caret_actions = if scope == Scope::Actions {
+            self.caret_actions()
+        } else {
+            Vec::new()
+        };
         for command in Command::ALL {
             if (scope == Scope::Actions
                 || matches!(
@@ -83,9 +172,22 @@ impl App {
                         | Command::PreviousProblem
                         | Command::CallHierarchy
                 ))
-                && self.action_available(command)
+                && self.action_available(command, &caret_actions)
             {
                 add(crate::app::shortcuts::title(command), Row::Command(command));
+            }
+        }
+        if scope == Scope::Actions {
+            for action in [
+                WorkspaceAction::Spaces,
+                WorkspaceAction::Settings,
+                WorkspaceAction::CopyPath,
+                WorkspaceAction::Refresh,
+                WorkspaceAction::GitActivity,
+            ] {
+                if action.available(self) {
+                    add(action.title(self), Row::Workspace(action));
+                }
             }
         }
         if scope == Scope::Actions

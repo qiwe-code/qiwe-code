@@ -10,6 +10,8 @@ use iced::{
     widget::{button, column, container, opaque, responsive, row, scrollable, space, stack, text},
 };
 
+pub(super) const VISIBLE_ROWS: usize = 9;
+
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(suggestions) = app
         .editor
@@ -77,7 +79,8 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
             1.
         };
         let ease = 1. - (1. - progress).powi(3);
-        let height = (suggestions.items.len().min(9) as f32 * theme::COMPLETION_ROW_HEIGHT)
+        let height = (suggestions.items.len().min(VISIBLE_ROWS) as f32
+            * theme::COMPLETION_ROW_HEIGHT)
             .min(available.height - 12.)
             .max(0.)
             * (0.9 + 0.1 * ease);

@@ -162,6 +162,7 @@ editor-undo = Отменить
 editor-redo = Повторить
 editor-navigate = Навигация
 editor-refactor = Действия с кодом
+complete-symbol = Показать варианты автодополнения
 editor-usages = Найти использования
 editor-usage-locations = { $count ->
     [one] { $count } использование
@@ -749,7 +750,7 @@ clone-failed = Не удалось клонировать репозиторий
 
 shortcut-recording = Нажмите сочетание…
 shortcut-instructions = Нажмите функциональную клавишу или сочетание клавиш. Нажмите Escape для отмены. Нажмите Backspace, чтобы вернуть исходное сочетание.
-shortcut-invalid = Нажмите F1–F12 или сочетайте Ctrl, Command, Super или Alt с буквой, цифрой или функциональной клавишей.
+shortcut-invalid = Нажмите F1–F12 или сочетайте Ctrl, Command, Super или Alt с буквой, цифрой или функциональной клавишей. Для пробела используйте Ctrl, Command или Super.
 shortcut-conflict = Это сочетание уже используется. Выберите другое сочетание.
 
 # Source editing

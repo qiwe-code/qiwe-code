@@ -697,6 +697,176 @@ fn git_activity_opens_once_per_conflict_and_tracks_the_selected_file() {
     }
 }
 
+fn conflicted_app(language: Language) -> App {
+    use crate::domain::{
+        changes::{FileChange, FileStatus, InProgress, OperationKind},
+        repository::Repository,
+    };
+    let (mut app, roots) = folder_test_app(false);
+    app.loaded = true;
+    app.i18n = Rc::new(I18n::new(language));
+    app.file_panel_visible = false;
+    app.workspace.preferences.show_spaces_sidebar = false;
+    let root = &roots[0];
+    app.repository = Some(
+        Repository {
+            root: root.clone(),
+            branches: Vec::new(),
+            commits: Vec::new(),
+            next_history: None,
+            remote: None,
+            remotes: Vec::new(),
+            head: "main".into(),
+        }
+        .into(),
+    );
+    let mut status = Worktree::new(
+        root,
+        (0..40)
+            .map(|i| {
+                (
+                    root.join(format!("clash-{i:02}.rs")),
+                    FileChange {
+                        status: FileStatus::Conflict,
+                        original: None,
+                    },
+                )
+            })
+            .collect(),
+    );
+    status.operations.insert(
+        root.clone(),
+        InProgress {
+            kind: OperationKind::Rebase,
+            step: Some((2, 3)),
+            head: "a".repeat(40),
+            blocked: true,
+        },
+    );
+    app.changes.status = Arc::new(status);
+    app
+}
+
+#[test]
+fn git_activity_keyboard_reaches_conflicts_actions_and_footer_in_small_windows() {
+    use iced::keyboard::{Key, Modifiers, key::Named::*};
+    for language in [Language::English, Language::Spanish, Language::Russian] {
+        let mut app = conflicted_app(language);
+        let size = (1000., 430.);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        let mut reverse = iced_test::simulator::press_key(Key::Named(F6), None);
+        if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { modifiers, .. }) =
+            &mut reverse
+        {
+            *modifiers = Modifiers::SHIFT;
+        }
+        ui.simulate([reverse.clone(), reverse.clone(), reverse]);
+        ui.tap_key(Enter);
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Message::Worktree(Event::Operations(true))]
+            ),
+            "{events:?}"
+        );
+
+        app.changes.operations_open = true;
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        for key in [
+            F6, ArrowRight, Enter, F6, PageDown, Space, End, Enter, ArrowUp, Space,
+        ] {
+            ui.tap_key(key);
+        }
+        assert!(ui.find("clash-39.rs").unwrap().visible_bounds().is_some());
+        for key in [F6, Enter, ArrowRight, Space, Escape] {
+            ui.tap_key(key);
+        }
+        let events = ui.into_messages().collect::<Vec<_>>();
+        let root = app.workspace.directory().unwrap();
+        assert!(
+            matches!(events.as_slice(), [
+            Message::Worktree(Event::Resume(repo, true)),
+            Message::Worktree(Event::Review(page)),
+            Message::Worktree(Event::Review(last)),
+            Message::Worktree(Event::Review(previous)),
+            Message::Worktree(Event::RefreshManually),
+            Message::DismissDialog,
+            Message::DismissDialog,
+        ] if repo == root && page > &root.join("clash-01.rs") && page < previous
+            && last == &root.join("clash-39.rs") && previous == &root.join("clash-38.rs")),
+            "{events:?}"
+        );
+
+        let status = Arc::make_mut(&mut app.changes.status);
+        status.operations.get_mut(root).unwrap().blocked = false;
+        status.conflicts.clear();
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        for key in [Tab, Enter, ArrowRight, Space] {
+            ui.tap_key(key);
+        }
+        let events = ui.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(events.as_slice(), [
+            Message::Worktree(Event::Resume(repo, false)),
+            Message::Worktree(Event::Resume(other, true))
+        ] if repo == root && other == root),
+            "{events:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn git_activity_starts_on_a_safe_control_and_returns_to_the_indicator() {
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+        widget::Id,
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
+    let mut app = conflicted_app(Language::English);
+    app.changes.pending = true;
+    let first = Id::from(conflict_id(app.changes.status.conflicts.first().unwrap()));
+    let mut renderer =
+        iced_test::renderer::Renderer::new(crate::ui::theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut cache = user_interface::Cache::default();
+    let size = iced::Size::new(1000., 430.);
+    for (message, expected) in [
+        (Message::Worktree(Event::Operations(true)), first),
+        (Message::DismissDialog, Id::new("git-activity-trigger")),
+        (
+            Message::Worktree(Event::Operations(true)),
+            Id::new("git-activity-close"),
+        ),
+    ] {
+        let task = app.update(message);
+        let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+        let mut stream = task::into_stream(task).unwrap();
+        while let Some(action) = stream.next().await {
+            if let Action::Widget(mut op) = action {
+                ui.operate(&renderer, op.as_mut());
+                while let operation::Outcome::Chain(mut next) = op.finish() {
+                    ui.operate(&renderer, next.as_mut());
+                    op = next;
+                }
+            }
+        }
+        let mut focused = operation::focusable::find_focused();
+        ui.operate(&renderer, &mut operation::black_box(&mut focused));
+        assert!(
+            matches!(focused.finish(), operation::Outcome::Some(id) if id==expected),
+            "{expected:?}"
+        );
+        cache = ui.into_cache();
+        Arc::make_mut(&mut app.changes.status).conflicts.clear();
+    }
+}
+
 #[test]
 fn changes_toolbar_tree_and_commit_form_share_the_panel_cycle() {
     use crate::app::commit::{Event as C, Panel};

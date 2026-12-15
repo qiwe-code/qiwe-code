@@ -8,7 +8,10 @@ use crate::{
     },
     i18n::Key,
     infrastructure::editor::workspace_edits::{FileEdit, Plan},
-    ui::{modal, theme},
+    ui::{
+        focus::{self, KeyboardButton},
+        modal, theme,
+    },
 };
 use iced::{
     Alignment, Element, Length,
@@ -142,18 +145,27 @@ pub(super) fn overlay<'a>(
                 |file, change, page| message(Event::Review(plan.clone(), file, change, page));
             let mut paths = column![].spacing(2);
             for (i, file) in plan.files.iter().enumerate() {
-                paths = paths.push(
+                let choose = select(i, 0, 0);
+                paths = paths.push(focus::tree_row(
+                    format!("edit-review-file-{i}"),
                     button(text(file_label(app, plan, file)).size(13))
                         .width(Length::Fill)
                         .style(theme::action(i == review.file))
-                        .on_press(select(i, 0, 0)),
-                );
+                        .on_press(choose.clone()),
+                    choose.clone(),
+                    0,
+                    None,
+                    Some(choose),
+                ));
             }
             let limit = (height - 100.).clamp(48., 380.);
             let mut body = row![
-                container(scrollable(paths).style(theme::scroll))
-                    .max_height(limit)
-                    .width(Length::FillPortion(2))
+                container(focus::file_list(
+                    scrollable(paths).style(theme::scroll).into(),
+                    false
+                ))
+                .max_height(limit)
+                .width(Length::FillPortion(2))
             ]
             .spacing(12);
             if let Some(file) = plan.files.get(review.file)
@@ -186,15 +198,31 @@ pub(super) fn overlay<'a>(
                             select(review.file, n, 0)
                         }
                     };
-                    row![
-                        theme::compact_button(app.i18n.text(prev))
-                            .on_press_maybe(index.checked_sub(1).map(jump)),
+                    let previous = index.checked_sub(1).map(jump);
+                    let following = (index + 1 < count).then(|| jump(index + 1));
+                    let buttons = row![
+                        theme::compact_button(app.i18n.text(prev)).on_press_maybe(previous.clone()),
                         text(format!("{} / {count}", index + 1)).size(12),
                         theme::compact_button(app.i18n.text(next))
-                            .on_press_maybe((index + 1 < count).then(|| jump(index + 1)))
+                            .on_press_maybe(following.clone()),
                     ]
                     .spacing(6)
-                    .align_y(Alignment::Center)
+                    .align_y(Alignment::Center);
+                    focus::adjustable(
+                        if paging {
+                            "edit-review-page"
+                        } else {
+                            "edit-review-change"
+                        },
+                        buttons,
+                        move |forward| {
+                            if forward {
+                                following.clone()
+                            } else {
+                                previous.clone()
+                            }
+                        },
+                    )
                 };
                 let mut details = column![].spacing(6);
                 if file.changes.len() > 1 {
@@ -224,25 +252,32 @@ pub(super) fn overlay<'a>(
                     ));
                 }
                 body = body.push(
-                    container(scrollable(details).style(theme::scroll))
-                        .max_height(limit)
-                        .width(Length::FillPortion(3)),
+                    container(focus::panel(focus::reading(
+                        "edit-review-details",
+                        scrollable(details).style(theme::scroll),
+                    )))
+                    .max_height(limit)
+                    .width(Length::FillPortion(3)),
                 );
             }
-            modal::content(heading.clone())
-                .push(body)
-                .push(
-                    modal::actions()
-                        .push(
-                            theme::text_button(app.i18n.text(Key::Cancel)).on_press(cancel.clone()),
-                        )
-                        .push(
-                            theme::text_button(app.i18n.text(label))
-                                .on_press(apply.clone())
-                                .style(theme::primary),
-                        ),
-                )
-                .into()
+            focus::panels(
+                modal::content(heading.clone())
+                    .push(body)
+                    .push(focus::panel(
+                        modal::actions()
+                            .push(
+                                theme::text_button(app.i18n.text(Key::Cancel))
+                                    .keyboard_action("edit-review-cancel", cancel.clone()),
+                            )
+                            .push(
+                                theme::text_button(app.i18n.text(label))
+                                    .style(theme::primary)
+                                    .keyboard_action("edit-review-apply", apply.clone()),
+                            ),
+                    ))
+                    .into(),
+                &app.workspace.preferences.shortcuts,
+            )
         },
         760.,
         dismiss,

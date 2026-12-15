@@ -373,6 +373,10 @@ Use **Edit SVG** to change its source. After saving, **Show image** displays the
 SVG previews render text, shapes, and embedded raster images. External image references remain
 unloaded.
 
+Press F6 to focus an image. Use + or = to zoom in and − to zoom out. Use the arrow keys and Page Up
+or Page Down to scroll. Press 0 or Backspace to restore the initial size. Each tab keeps its own
+zoom. Command or Ctrl with a zoom key still changes the application scale.
+
 Hovering over a file tab highlights the full tab, including the close button area. The status bar
 spans the full window below the spaces sidebar. The project tree and search skip macOS Finder
 metadata files named `.DS_Store`.
@@ -524,8 +528,9 @@ when you open the project. Change this behavior in **Settings** → **Code** →
 The setting starts enabled. Turning it off clears remembered tabs. Read-only scroll positions,
 closed-tab history, Git revision tabs, and server tabs last for the current session.
 
-The bottom bar shows the active file's full path. Clicking the path copies it to the clipboard. When
-no file is open, the bar shows the project path. Revision identifiers remain in commit tabs.
+The bottom bar shows the active file's full path. Press F6 to reach it and Enter to copy it.
+Clicking the path also copies it. When no file is open, the bar shows the project path. Revision
+identifiers remain in commit tabs.
 
 Syntax highlighting uses Syntect, bundled `two-face` grammars, and the Gerry Darcula colors from the
 reference editor. Keywords appear purple, functions gold, strings green, and comments gray. Syntax
@@ -1049,12 +1054,12 @@ shows instructions and errors. Escape or **Cancel** keeps the previous shortcut.
 during recording to restore the default. If another action owns the combination, the dialog
 identifies that action. Reassign it before restoring the default. Use a function key or combine
 Ctrl, Command, Super, or Alt with a letter, digit, or function key. Shift can supplement these
-modifiers. QIWE Code rejects combinations assigned to another listed action or reserved application
-commands. A rejected combination keeps recording open and preserves the previous shortcut. Valid
-changes apply immediately and persist with workspace preferences. Shortcuts follow physical key
-positions across keyboard layouts. Text fields and the terminal retain their own keyboard controls.
-The settings-opening shortcut remains fixed. macOS also reserves its hide and quit shortcuts. The
-table lists the defaults.
+modifiers. Combine Space with Ctrl, Command, or Super. QIWE Code rejects combinations assigned to
+another listed action or reserved application commands. A rejected combination keeps recording open
+and preserves the previous shortcut. Valid changes apply immediately and persist with workspace
+preferences. Shortcuts follow physical key positions across keyboard layouts. Text fields and the
+terminal retain their own keyboard controls. The settings-opening shortcut remains fixed. macOS also
+reserves its hide and quit shortcuts. The table lists the defaults.
 
 | Group   | macOS                 | Windows and Linux  | Action                           |
 | ------- | --------------------- | ------------------ | -------------------------------- |
@@ -1078,6 +1083,9 @@ table lists the defaults.
 | Code    | Command + Shift + G   | Shift + F3         | Select the previous match        |
 | Code    | Command + Shift + F   | Ctrl + Shift + F   | Find text in project files       |
 | Code    | Shift + Command + O   | Ctrl + Shift + N   | Open search with files only      |
+| Code    | Ctrl + Space          | Ctrl + Space       | Show code completion             |
+| Code    | Command + F2          | Ctrl + F2          | Rename symbol                    |
+| Code    | Option + F7           | Alt + F7           | Find usages                      |
 | Code    | F2                    | F2                 | Next problem                     |
 | Code    | Shift + F2            | Shift + F2         | Previous problem                 |
 | Debug   | Command + F5          | Ctrl + F5          | Debug to cursor                  |
@@ -1102,11 +1110,13 @@ Command+K or Ctrl+K takes precedence over this shortcut. The five commit tools a
 search when the Uncommitted Files panel is visible. Rollback requires a selection. Configure these
 five shortcuts under **Keyboard shortcuts**.
 
-Find action opens the Actions tab in the current project. Type part of a translated action name. Tab
-and Shift+Tab switch search tabs and keep the query. Use Up and Down to select a result. Press Enter
-to run it. Escape cancels search and returns focus to the previous control when available. The
-result shows the active shortcut. A saved assignment takes priority over a new default. If you
-assign F6 or Shift+F6, that assignment takes priority over workspace list navigation.
+Find action opens the Actions tab in the current project. Search for Settings, the Spaces sidebar,
+Copy path or Refresh Git repositories. During a Git operation you can also reopen its status dialog.
+Type part of a translated action name. Tab and Shift+Tab switch search tabs and keep the query. Use
+Up and Down to select a result. Press Enter to run it. Escape cancels search and returns focus to
+the previous control when available. The result shows the active shortcut. A saved assignment takes
+priority over a new default. If you assign F6 or Shift+F6, that assignment takes priority over
+workspace list navigation.
 
 Pressing Shift twice within 300 milliseconds also opens search everywhere. This double-press opening
 stays fixed and does not appear in settings.
@@ -1202,11 +1212,13 @@ a button to see its name.
 The formatted document fills its pane in both views, leaving 24 pixels on each side. Text wraps as
 the pane narrows. Headings, quotes, and code use distinct styles from the current theme. Long code
 lines scroll horizontally inside their blocks. Drag across the formatted text to select it. Use the
-Copy shortcut to copy the selection. Use Select All to select the formatted document after clicking
-its text. Web links open in the browser. Relative file links in local documents open their targets
-in QIWE. Switching views keeps each tab's draft, cursor, selection, and undo history. The source
-view stays read-only for revisions and large files. Large files display one page at a time.
-Comparison tabs keep their comparison controls.
+Copy shortcut to copy the selection. Press F6 to focus the formatted document. Scroll with the
+arrows, Home, End and the page keys. Tab and Shift+Tab select links. Enter opens the selected link.
+Use Select All to select the formatted document. Escape clears the selection. Web links open in the
+browser. Relative file links in local documents open their targets in QIWE. Switching views keeps
+each tab's draft, cursor, selection, and undo history. The source view stays read-only for revisions
+and large files. Large files display one page at a time. Comparison tabs keep their comparison
+controls.
 
 ### File tab limits and saving
 

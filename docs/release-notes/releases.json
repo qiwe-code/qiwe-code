@@ -5952,6 +5952,73 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-git-operations",
+        "category": "added",
+        "text": {
+          "en": "Review conflicted files with the arrow keys. Use F6 to reach Git operations and dialog buttons.",
+          "ru": "Выбирайте конфликтующие файлы стрелками. Нажимайте F6 для перехода к операциям Git и кнопкам окна.",
+          "es": "Revisa los archivos en conflicto con las flechas. Usa F6 para acceder a las operaciones de Git y los botones del diálogo."
+        },
+        "sources": [
+          "src/ui/screens/header_repositories/operations.rs",
+          "src/app/changes.rs"
+        ]
+      },
+      {
+        "id": "keyboard-previews",
+        "category": "added",
+        "text": {
+          "en": "Follow Markdown links with Tab and Enter. Zoom images with + and −. Adjust colors with the arrow keys.",
+          "ru": "Выбирайте ссылки Markdown клавишей Tab и открывайте их клавишей Enter. Меняйте масштаб изображений клавишами + и −. Настраивайте цвета стрелками.",
+          "es": "Sigue enlaces de Markdown con Tab e Intro. Cambia el tamaño de las imágenes con + y −. Ajusta colores con las flechas."
+        },
+        "sources": [
+          "src/ui/markdown/selection.rs",
+          "src/ui/screens/workspace/image_preview.rs",
+          "src/ui/editor/color.rs"
+        ]
+      },
+      {
+        "id": "keyboard-workspace-actions",
+        "category": "added",
+        "text": {
+          "en": "Search for workspace controls in Actions. Use F6 and Enter to copy the path from the bottom bar.",
+          "ru": "Находите команды рабочего пространства в поиске действий. Нажмите F6 для перехода к пути внизу окна и Enter для копирования.",
+          "es": "Busca controles del espacio de trabajo en Acciones. Usa F6 e Intro para copiar la ruta de la barra inferior."
+        },
+        "sources": [
+          "src/app/search_everywhere/actions.rs",
+          "src/ui/screens/workspace.rs"
+        ]
+      },
+      {
+        "id": "keyboard-panel-focus",
+        "category": "fixed",
+        "text": {
+          "en": "Hidden file panels no longer capture keystrokes. Shift+F10 keeps the cursor on the selected symbol.",
+          "ru": "Скрытые панели файлов больше не перехватывают нажатия клавиш. Shift+F10 сохраняет положение курсора на выбранном символе.",
+          "es": "Los paneles de archivos ocultos ya no capturan pulsaciones. Mayús+F10 mantiene el cursor en el símbolo seleccionado."
+        },
+        "sources": [
+          "src/ui/panel_slide.rs",
+          "src/ui/context_menu/mod.rs"
+        ]
+      },
+      {
+        "id": "keyboard-editor-review",
+        "category": "added",
+        "text": {
+          "en": "Customize shortcuts for completion, renaming and finding usages. Use F6 to review files and changes before applying edits.",
+          "ru": "Настраивайте сочетания для автодополнения, переименования и поиска использований. Нажимайте F6 для перехода между файлами и изменениями перед подтверждением.",
+          "es": "Personaliza los atajos para completar código, cambiar nombres y buscar usos. Pulsa F6 para revisar archivos y cambios antes de aplicarlos."
+        },
+        "sources": [
+          "src/ui/editor/mod.rs",
+          "src/ui/editor/edit_preview/mod.rs",
+          "src/domain/shortcuts/mod.rs"
+        ]
+      },
+      {
         "id": "keyboard-module-panels",
         "category": "added",
         "text": {

@@ -539,6 +539,7 @@ pub(crate) enum Message {
     ToggleSvgSource(u64),
     SetMarkdownViewMode(u64, MarkdownViewMode),
     ImageLoaded(u64, u64, Result<iced::widget::image::Handle, Failure>),
+    ZoomImage(u64, tabs::ImageZoom),
     EditorSyntax(u64, crate::ui::editor::syntax::Update),
     EditorFileRead(u64, u64, Document, Box<editor::Buffer>),
     FilePrepared(u64, u64, tabs::Preparation, Result<Document, Failure>),
@@ -1711,8 +1712,7 @@ impl App {
             Message::ProjectAdd(message) => return self.update_project_add(message),
             Message::DismissDialog => {
                 if self.operations_visible() {
-                    self.changes.operations_open = false;
-                    return Task::none();
+                    return self.update_changes(changes::Event::Operations(false));
                 }
                 if self.logs.revert.take().is_some() {
                     return Task::none();
@@ -2133,10 +2133,12 @@ impl App {
             Message::OpenWorkingSource => return self.open_working_source(),
             Message::WorkingPosition(position) => return self.apply_working_position(position),
             Message::ToggleSvgSource(id) => return self.toggle_svg_source(id),
+            Message::ZoomImage(id, zoom) => return self.zoom_image(id, zoom),
             Message::SetMarkdownViewMode(id, mode) => return self.set_markdown_view_mode(id, mode),
             Message::ImageLoaded(generation, request, result) if generation == self.generation => {
                 if let Some(preview) = self.preview_for_request(request) {
                     preview.loading = false;
+                    preview.image_zoom = 0;
                     match result {
                         Ok(handle) => {
                             preview.image = Some(handle);

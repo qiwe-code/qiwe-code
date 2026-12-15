@@ -307,6 +307,36 @@ fn navigation_visits_spaces_before_switching_projects() {
 }
 
 #[test]
+fn workspace_actions_follow_the_sidebar_and_hide_inactive_git_operations() {
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app();
+        app.i18n = Rc::new(I18n::new(language));
+        app.loaded = true;
+        for visible in [true, false] {
+            app.workspace.preferences.show_spaces_sidebar = visible;
+            let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
+            let rows = &app.search_everywhere.dialog.as_ref().unwrap().rows;
+            assert!(rows.contains(&Row::Workspace(WorkspaceAction::CopyPath)));
+            assert!(rows.contains(&Row::Workspace(WorkspaceAction::Settings)));
+            assert!(!rows.contains(&Row::Workspace(WorkspaceAction::GitActivity)));
+            let title = app.i18n.text(if visible {
+                crate::i18n::Key::HideSpacesSidebar
+            } else {
+                crate::i18n::Key::ShowSpacesSidebar
+            });
+            let _ = app.update_search_everywhere(Event::Changed(title));
+            assert_eq!(
+                app.search_everywhere.dialog.as_ref().unwrap().rows.first(),
+                Some(&Row::Workspace(WorkspaceAction::Spaces))
+            );
+            let _ = app.update_search_everywhere(Event::Selected);
+            assert_eq!(app.workspace.preferences.show_spaces_sidebar, !visible);
+            assert!(app.search_everywhere.dialog.is_none());
+        }
+    }
+}
+
+#[test]
 fn actions_rank_localized_labels_without_loading_files_and_use_the_regular_handler() {
     for (language, query) in [
         (Language::English, "project files"),

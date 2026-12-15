@@ -143,7 +143,7 @@ pub(crate) fn reading<'a, M: Clone + 'a>(
     })
 }
 
-struct ScrollText(keyboard::key::Named);
+pub(crate) struct ScrollText(pub(crate) keyboard::key::Named);
 
 impl Operation for ScrollText {
     fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
@@ -478,23 +478,8 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             cursor,
             viewport,
         );
-        if tree.state.downcast_ref::<Focus>().active
-            && let Some(clip) = layout.bounds().intersection(viewport)
-        {
-            renderer.with_layer(clip, |renderer| {
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds: layout.bounds(),
-                        border: iced::Border {
-                            color: crate::ui::theme::BLUE.resolve(theme),
-                            width: 1.,
-                            radius: 3.0.into(),
-                        },
-                        ..renderer::Quad::default()
-                    },
-                    iced::Color::TRANSPARENT,
-                )
-            });
+        if tree.state.downcast_ref::<Focus>().active {
+            draw_focus_ring(renderer, theme, layout.bounds(), viewport);
         }
     }
     fn overlay<'b>(
@@ -512,5 +497,29 @@ impl<M: Clone, F: Fn(M, Rectangle) -> M> Widget<M, Theme, Renderer> for Control<
             viewport,
             translation,
         )
+    }
+}
+
+pub(crate) fn draw_focus_ring(
+    renderer: &mut Renderer,
+    theme: &Theme,
+    bounds: Rectangle,
+    viewport: &Rectangle,
+) {
+    if let Some(clip) = bounds.intersection(viewport) {
+        renderer.with_layer(clip, |renderer| {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border: iced::Border {
+                        color: crate::ui::theme::BLUE.resolve(theme),
+                        width: 1.,
+                        radius: 3.0.into(),
+                    },
+                    ..renderer::Quad::default()
+                },
+                iced::Color::TRANSPARENT,
+            )
+        });
     }
 }

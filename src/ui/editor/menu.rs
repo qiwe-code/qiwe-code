@@ -7,7 +7,7 @@ use crate::{
         editor::menu::{Action, Event, SCROLL_ID, message},
     },
     i18n::Key,
-    ui::{context_menu, modal, theme},
+    ui::{context_menu, focus::KeyboardButton, modal, theme},
 };
 use iced::{
     Element, Length,
@@ -17,7 +17,13 @@ use iced::{
 
 fn section(action: Action) -> Option<Key> {
     match action {
-        Action::Line | Action::Definition | Action::Usages => Some(Key::EditorNavigate),
+        Action::Line
+        | Action::Definition
+        | Action::SymbolPackage
+        | Action::TypeDefinition
+        | Action::Implementation
+        | Action::CallHierarchy
+        | Action::Usages => Some(Key::EditorNavigate),
         Action::Rename | Action::Format | Action::FixFile => Some(Key::EditorRefactor),
         _ => None,
     }
@@ -50,12 +56,15 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 modal::actions()
                     .push(
                         theme::text_button(app.i18n.text(Key::Cancel))
-                            .on_press(message(Event::RenameCancel)),
+                            .keyboard_action("rename-cancel", message(Event::RenameCancel)),
                     )
                     .push(
                         theme::text_button(app.i18n.text(Key::FileRename))
-                            .on_press_maybe(valid.then(|| message(Event::RenameSubmit)))
-                            .style(theme::primary),
+                            .style(theme::primary)
+                            .keyboard_action(
+                                "rename-submit",
+                                valid.then(|| message(Event::RenameSubmit)),
+                            ),
                     ),
             );
         return context_menu::on_key(
@@ -68,6 +77,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     };
     let items = app.editor_menu_items(menu);
     let selected = items.get(menu.selected).copied();
+    let count = items.len();
     const ROW_HEIGHT: f32 = 28.;
     const HEADING_HEIGHT: f32 = 24.;
     let headings = items
@@ -128,15 +138,21 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         message(Event::Close),
     );
     context_menu::on_key(overlay, move |event| {
-        let keyboard::Event::KeyPressed { key, .. } = event else {
+        let keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key),
+            modifiers,
+            ..
+        } = event
+        else {
             return None;
         };
+        if !modifiers.is_empty() {
+            return None;
+        }
         let choice = match key {
-            keyboard::Key::Named(Named::Escape) => Event::Close,
-            keyboard::Key::Named(Named::ArrowDown) => Event::Step(true),
-            keyboard::Key::Named(Named::ArrowUp) => Event::Step(false),
-            keyboard::Key::Named(Named::Enter | Named::Space) => Event::Choose(selected?),
-            _ => return None,
+            Named::Escape => Event::Close,
+            Named::Enter | Named::Space => Event::Choose(selected?),
+            _ => Event::Select(super::popup_index(*key, menu.selected, count, 8, true)?),
         };
         Some(message(choice))
     })

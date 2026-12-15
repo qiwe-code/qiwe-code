@@ -254,6 +254,17 @@ pub(crate) enum PageDirection {
     Refresh,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImageZoom {
+    In,
+    Out,
+    Reset,
+}
+
+pub(crate) fn image_scroll_id(id: u64) -> String {
+    format!("image-scroll-{id}")
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Preview {
     pub last_edit_line: Option<usize>,
@@ -266,6 +277,7 @@ pub(crate) struct Preview {
     pub stage_pending: bool,
     f4_position: Option<position::Anchor>,
     pub image: Option<iced::widget::image::Handle>,
+    pub image_zoom: i8,
     pub editor: Option<super::editor::Buffer>,
     editor_position: Option<EditorPosition>,
     pub remote: bool,
@@ -1085,6 +1097,29 @@ impl App {
         preview.loading = true;
         preview.preparation = Preparation::Text;
         self.read_preview(self.file_request, source)
+    }
+
+    pub(super) fn zoom_image(&mut self, id: u64, zoom: ImageZoom) -> Task<Message> {
+        let preview = self.preview_mut();
+        if preview.id != id || preview.image.is_none() {
+            return Task::none();
+        }
+        let next = match zoom {
+            ImageZoom::In => (preview.image_zoom + 1).min(12),
+            ImageZoom::Out => (preview.image_zoom - 1).max(-6),
+            ImageZoom::Reset => 0,
+        };
+        if next == preview.image_zoom {
+            return Task::none();
+        }
+        preview.image_zoom = next;
+        operation::snap_to(
+            image_scroll_id(id),
+            operation::RelativeOffset {
+                x: Some(0.5),
+                y: Some(0.5),
+            },
+        )
     }
 
     fn read_preview(&self, id: u64, source: Source) -> Task<Message> {

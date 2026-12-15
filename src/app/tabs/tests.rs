@@ -1788,6 +1788,14 @@ async fn footer_copies_the_complete_active_file_path_and_falls_back_to_project()
         ui.into_messages().collect::<Vec<_>>().as_slice(),
         [Message::CopyPath]
     ));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    ui.click(iced::widget::Id::new("footer-path")).unwrap();
+    ui.tap_key(iced::keyboard::key::Named::Enter);
+    assert!(matches!(
+        ui.into_messages().collect::<Vec<_>>().as_slice(),
+        [Message::CopyPath, Message::CopyPath]
+    ));
     let mut previous = None;
     for expected in [path, PathBuf::from("project")] {
         let mut stream = task::into_stream(app.update(Message::CopyPath)).unwrap();
@@ -3746,11 +3754,42 @@ fn markdown_modes_support_plain_revisions_and_pages_and_exclude_comparisons() {
 }
 
 #[test]
+fn image_zoom_is_bounded_and_applies_only_to_the_active_loaded_tab() {
+    let mut app = app();
+    let window_zoom = app.workspace.preferences.window_zoom;
+    let handle = || iced::widget::image::Handle::from_rgba(1, 1, vec![255; 4]);
+    let first = open(&mut app, "first.png");
+    let _ = app.update(Message::ZoomImage(first, ImageZoom::In));
+    assert_eq!(app.preview().image_zoom, 0);
+    let _ = app.update(Message::ImageLoaded(app.generation, first, Ok(handle())));
+    for _ in 0..50 {
+        let _ = app.update(Message::ZoomImage(first, ImageZoom::In));
+    }
+    assert_eq!(app.preview().image_zoom, 12);
+    let second = open(&mut app, "second.jpg");
+    let _ = app.update(Message::ImageLoaded(app.generation, second, Ok(handle())));
+    let _ = app.update(Message::ZoomImage(first, ImageZoom::Reset));
+    let _ = app.update(Message::ZoomImage(first, ImageZoom::In));
+    assert_eq!(app.preview().image_zoom, 0);
+    for _ in 0..50 {
+        let _ = app.update(Message::ZoomImage(second, ImageZoom::Out));
+    }
+    assert_eq!(app.preview().image_zoom, -6);
+    let _ = app.select_tab(first);
+    assert_eq!(app.preview().image_zoom, 12);
+    let _ = app.update(Message::ZoomImage(first, ImageZoom::Reset));
+    assert_eq!(app.preview().image_zoom, 0);
+    assert_eq!(app.workspace.preferences.window_zoom, window_zoom);
+}
+
+#[test]
 fn svg_modes_preserve_edits_and_reject_old_image_results() {
     let mut app = app();
     let image_id = open(&mut app, "drawing.SVG");
     let handle = || iced::widget::image::Handle::from_rgba(1, 1, vec![0u8; 4]);
     let _ = app.update(Message::ImageLoaded(app.generation, image_id, Ok(handle())));
+    let _ = app.update(Message::ZoomImage(image_id, ImageZoom::In));
+    assert_eq!(app.preview().image_zoom, 1);
     let _ = app.update(Message::ToggleSvgSource(image_id));
     let source_id = app.preview().id;
     assert_ne!(image_id, source_id);
@@ -3779,6 +3818,7 @@ fn svg_modes_preserve_edits_and_reject_old_image_results() {
     let _ = app.update(Message::ToggleSvgSource(source_id));
     let new_id = app.preview().id;
     let _ = app.update(Message::ImageLoaded(app.generation, new_id, Ok(handle())));
+    assert_eq!(app.preview().image_zoom, 0);
     assert!(app.editor_buffer().is_none());
     assert!(app.preview().image.is_some());
     let _ = app.update(Message::ToggleSvgSource(new_id));
@@ -4065,6 +4105,65 @@ fn bulk_close_preserves_drafts_and_restores_active_tab_first() {
     assert_eq!(app.preview().title, "second.rs");
     let _ = app.update(Message::ReopenClosedTab);
     assert_eq!(app.preview().title, "first.rs");
+}
+
+#[test]
+fn conflict_toolbar_keys_request_a_merge_and_stage_only_a_saved_file() {
+    use crate::domain::changes::{FileChange, FileStatus};
+    use comparison::Event;
+    use iced::keyboard::{Key, Modifiers, key::Named::*};
+    for mode in [DiffView::SideBySide, DiffView::Unified] {
+        let mut app = comparison_fixture(true);
+        app.file_panel_visible = false;
+        app.workspace.preferences.show_spaces_sidebar = false;
+        app.workspace.preferences.diff_view = mode;
+        let path = app.preview().path.clone().unwrap();
+        let id = app.preview().id;
+        Arc::make_mut(&mut app.changes.status).files.insert(
+            path,
+            FileChange {
+                status: FileStatus::Conflict,
+                original: None,
+            },
+        );
+        let keyboard = |app: &App| {
+            let mut ui =
+                iced_test::Simulator::with_size(diff_settings(), (1080., 720.), app.view());
+            for key in [F6, F6, Tab, Tab, Tab, Tab, Tab, Tab, Enter] {
+                ui.tap_key(key);
+            }
+            let mut back = iced_test::simulator::press_key(Key::Named(Tab), None);
+            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { modifiers, .. }) =
+                &mut back
+            {
+                *modifiers = Modifiers::SHIFT;
+            }
+            ui.simulate(std::iter::repeat_n(back, 7));
+            ui.tap_key(Space);
+            ui.into_messages().collect::<Vec<_>>()
+        };
+        let messages = keyboard(&app);
+        assert!(
+            matches!(messages.as_slice(), [
+            Message::Comparison(Event::Resolve(tab)),
+            Message::Comparison(Event::MarkResolved(target))
+        ] if *tab == id && *target == id),
+            "{messages:?}"
+        );
+        app.preview_mut()
+            .editor
+            .as_mut()
+            .unwrap()
+            .document
+            .edit("changed".into());
+        let messages = keyboard(&app);
+        assert!(
+            messages
+                .iter()
+                .all(|msg| !matches!(msg, Message::Comparison(Event::MarkResolved(_)))),
+            "{messages:?}"
+        );
+    }
 }
 
 #[tokio::test]

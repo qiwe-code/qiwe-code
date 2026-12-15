@@ -32,6 +32,9 @@ pub(crate) enum Event {
 pub(crate) fn title(command: Command) -> Key {
     match command {
         Command::GoToLine => Key::GoToLine,
+        Command::CompleteSymbol => Key::CompleteSymbol,
+        Command::RenameSymbol => Key::EditorRenameLocal,
+        Command::FindUsages => Key::EditorUsages,
         Command::GoToDefinition => Key::GoToDefinition,
         Command::FormatCode => Key::FormatCode,
         Command::DuplicateLine => Key::DuplicateLine,
@@ -179,6 +182,17 @@ pub(crate) fn command_message(command: Command) -> Option<Message> {
         )),
         Command::ParameterInfo => Some(super::editor::documentation::Event::Signature.message()),
         Command::QuickDocumentation => Some(super::editor::documentation::Event::AtCaret.message()),
+        Command::CompleteSymbol => Some(Message::Editor(super::editor::Event::CompleteAtCaret)),
+        Command::RenameSymbol | Command::FindUsages => {
+            use super::editor::menu::{self, Action};
+            Some(menu::message(menu::Event::AtCaret(
+                if command == Command::RenameSymbol {
+                    Action::Rename
+                } else {
+                    Action::Usages
+                },
+            )))
+        }
         Command::GoToDefinition => Some(Message::Editor(super::editor::Event::Definition)),
         Command::FormatCode => Some(Message::Editor(super::editor::Event::Format)),
         Command::DuplicateLine => Some(Message::Editor(super::editor::Event::DuplicateLine)),
@@ -261,6 +275,13 @@ pub(super) fn key_message(
         .find(|command| {
             !bindings.conflict(*command)
                 && shortcuts::matches(&bindings.binding(*command), key, physical_key, modifiers)
+        })
+        // Editor widgets route these commands locally. Other fields keep their input.
+        .filter(|command| {
+            !matches!(
+                command,
+                Command::CompleteSymbol | Command::RenameSymbol | Command::FindUsages
+            )
         })
         .and_then(command_message)
 }
@@ -414,6 +435,18 @@ impl App {
                 {
                     if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
                         return self.finish_shortcut_recording();
+                    }
+                    // The subscription also receives the keystroke that opened the recorder.
+                    if status == Status::Captured
+                        && modifiers.is_empty()
+                        && matches!(
+                            key,
+                            keyboard::Key::Named(
+                                keyboard::key::Named::Enter | keyboard::key::Named::Space
+                            )
+                        )
+                    {
+                        return Task::none();
                     }
                     if shortcuts::modifier(&key) {
                         return Task::none();

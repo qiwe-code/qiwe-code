@@ -13,11 +13,13 @@ pub(crate) fn binding(key: &Key, physical: key::Physical, modifiers: Modifiers) 
                 .to_owned()
         }
         _ => match key {
+            Key::Character(value) if value == " " => "Space".to_owned(),
             Key::Character(value) if value.is_ascii() && value.len() == 1 => {
                 value.to_ascii_uppercase()
             }
             Key::Named(
                 named @ (key::Named::Tab
+                | key::Named::Space
                 | key::Named::ArrowUp
                 | key::Named::F1
                 | key::Named::F2

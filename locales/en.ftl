@@ -162,6 +162,7 @@ editor-undo = Undo
 editor-redo = Redo
 editor-navigate = Navigate
 editor-refactor = Code actions
+complete-symbol = Show code completion
 editor-usages = Find usages
 editor-usage-locations = { $count ->
     [one] { $count } usage
@@ -747,7 +748,7 @@ clone-failed = Could not clone the repository. Check Git access and choose a new
 
 shortcut-recording = Press a shortcut…
 shortcut-instructions = Press a function key or a key combination. Press Escape to cancel. Press Backspace to restore the default shortcut.
-shortcut-invalid = Press F1–F12, or combine Ctrl, Command, Super, or Alt with a letter, digit, or function key.
+shortcut-invalid = Press F1–F12, or combine Ctrl, Command, Super, or Alt with a letter, digit, or function key. Combine Space with Ctrl, Command, or Super.
 shortcut-conflict = This shortcut is already in use. Choose another shortcut.
 
 # Source editing

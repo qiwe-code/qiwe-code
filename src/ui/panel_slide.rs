@@ -47,15 +47,29 @@ pub(crate) fn viewport<'a, Message: 'a>(
     .wheel_scroll_scale(0.)
 }
 
+/// Retain the file panel and its scroll position without exposing hidden controls to input.
+pub(crate) fn file_panel<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    active: bool,
+) -> Element<'a, Message> {
+    Element::new(Pane {
+        content: content.into(),
+        progress: 1.,
+        height: Length::Fill,
+        active,
+    })
+}
+
 // PaneGrid assigns the viewport height. Lay out its child at the expanded height.
 pub(crate) fn bottom_pane<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     progress: f32,
 ) -> Element<'a, Message> {
-    Element::new(VerticalPane {
+    Element::new(Pane {
         content: content.into(),
         progress,
         height: Length::Fill,
+        active: true,
     })
 }
 
@@ -63,10 +77,11 @@ pub(crate) fn reveal<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     progress: f32,
 ) -> Element<'a, Message> {
-    Element::new(VerticalPane {
+    Element::new(Pane {
         content: content.into(),
         progress,
         height: Length::Shrink,
+        active: true,
     })
 }
 
@@ -79,13 +94,14 @@ use iced::{
     },
 };
 
-struct VerticalPane<'a, Message> {
+struct Pane<'a, Message> {
     content: Element<'a, Message>,
     progress: f32,
     height: Length,
+    active: bool,
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for VerticalPane<'_, Message> {
+impl<Message> Widget<Message, Theme, Renderer> for Pane<'_, Message> {
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
     }
@@ -123,6 +139,14 @@ impl<Message> Widget<Message, Theme, Renderer> for VerticalPane<'_, Message> {
             renderer,
             &layout::Limits::new(full, full),
         );
+        if !self.active {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                Layout::new(&child),
+                renderer,
+                &mut iced::advanced::widget::operation::focusable::unfocus(),
+            );
+        }
         layout::Node::with_children(size, vec![child])
     }
 
@@ -133,7 +157,7 @@ impl<Message> Widget<Message, Theme, Renderer> for VerticalPane<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        if self.height == Length::Shrink && self.progress < 1. {
+        if !self.active || (self.height == Length::Shrink && self.progress < 1.) {
             return;
         }
         self.content.as_widget_mut().operate(
@@ -155,7 +179,7 @@ impl<Message> Widget<Message, Theme, Renderer> for VerticalPane<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if self.progress == 1. {
+        if self.active && self.progress == 1. {
             self.content.as_widget_mut().update(
                 &mut tree.children[0],
                 event,
@@ -203,7 +227,7 @@ impl<Message> Widget<Message, Theme, Renderer> for VerticalPane<'_, Message> {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if self.progress < 1. {
+        if !self.active || self.progress < 1. {
             return mouse::Interaction::None;
         }
         self.content.as_widget().mouse_interaction(
@@ -223,7 +247,7 @@ impl<Message> Widget<Message, Theme, Renderer> for VerticalPane<'_, Message> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        if self.progress < 1. {
+        if !self.active || self.progress < 1. {
             return None;
         }
         self.content.as_widget_mut().overlay(

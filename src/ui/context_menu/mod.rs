@@ -93,7 +93,7 @@ pub(crate) fn window_anchor<'a, Message: 'a>(
 /// Include the content-relative position for widgets that perform hit testing.
 pub(crate) fn positioned<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
-    on_open: impl Fn(Point, Point) -> Message + 'a,
+    on_open: impl Fn(Point, Option<Point>) -> Message + 'a,
 ) -> Element<'a, Message> {
     Element::new(Trigger {
         content: content.into(),
@@ -199,9 +199,12 @@ struct SubmenuExit<'a, Message> {
     dismiss: Box<dyn Fn() -> Message + 'a>,
 }
 
+/// Keyboard triggers have an anchor but no pointer hit in the underlying content.
+type OpenHandler<'a, M> = Box<dyn Fn(Point, Option<Point>) -> M + 'a>;
+
 struct Trigger<'a, Message> {
     content: Element<'a, Message>,
-    on_open: Option<Box<dyn Fn(Point, Point) -> Message + 'a>>,
+    on_open: Option<OpenHandler<'a, Message>>,
     on_key: Option<(bool, KeyHandler<'a, Message>)>,
     window_anchor: Option<fn(Message, Point) -> Message>,
     popup_position: Option<Placement>,
@@ -361,10 +364,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Trigger<'_, Message> {
             {
                 let bounds = layout.bounds();
                 let point = bounds.intersection(viewport).unwrap_or(bounds).center();
-                shell.publish(open(
-                    point,
-                    Point::new(point.x - bounds.x, point.y - bounds.y),
-                ));
+                shell.publish(open(point, None));
                 shell.capture_event();
                 return;
             }
@@ -456,10 +456,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Trigger<'_, Message> {
             };
             shell.publish(on_open(
                 position,
-                Point::new(
+                Some(Point::new(
                     position.x - layout.bounds().x,
                     position.y - layout.bounds().y,
-                ),
+                )),
             ));
             shell.capture_event();
             return;

@@ -26,6 +26,24 @@ fn physical_keys_preserve_shortcuts_across_layouts_and_modifier_changes() {
 }
 
 #[test]
+fn completion_matches_space_with_or_without_a_physical_key() {
+    let completion = Command::CompleteSymbol.default_binding();
+    let unknown = key::Physical::Unidentified(key::NativeCode::Unidentified);
+    for logical in [Key::Named(key::Named::Space), Key::Character(" ".into())] {
+        for physical in [key::Physical::Code(key::Code::Space), unknown] {
+            assert!(matches(&completion, &logical, physical, Modifiers::CTRL));
+            assert!(!matches(&completion, &logical, physical, Modifiers::NONE));
+            assert!(!matches(
+                &completion,
+                &logical,
+                physical,
+                Modifiers::CTRL | Modifiers::SHIFT
+            ));
+        }
+    }
+}
+
+#[test]
 fn window_zoom_supports_shifted_plus_and_layout_independent_keys() {
     use iced::keyboard::{
         Key, Modifiers,

@@ -11,7 +11,11 @@ use crate::{
     },
     domain::editor::colors::{self, Rgba},
     i18n::Key,
-    ui::{context_menu, modal, theme},
+    ui::{
+        context_menu,
+        focus::{self, KeyboardButton},
+        modal, theme,
+    },
 };
 use iced::{
     Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse,
@@ -496,6 +500,45 @@ impl canvas::Program<Message, Theme> for Track<'_> {
     }
 }
 
+fn track_key(picker: &Picker, control: Control, event: &iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event as Input, Key, Modifiers, key::Named};
+    let Input::KeyPressed {
+        key: Key::Named(key),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let step = if modifiers.is_empty() {
+        0.01
+    } else if *modifiers == Modifiers::SHIFT {
+        0.1
+    } else {
+        return None;
+    };
+    let [h, s, v] = picker.hsv;
+    let (mut x, mut y) = match control {
+        Control::SaturationValue => (s, 1. - v),
+        Control::Hue => (h, 0.),
+        Control::Opacity => (f32::from(picker.rgba.0[3]) / 255., 0.),
+    };
+    match key {
+        Named::ArrowLeft => x -= step,
+        Named::ArrowRight => x += step,
+        Named::ArrowUp if matches!(control, Control::SaturationValue) => y -= step,
+        Named::ArrowDown if matches!(control, Control::SaturationValue) => y += step,
+        Named::Home => x = 0.,
+        Named::End => x = 1.,
+        _ => return None,
+    }
+    Some(message(Event::Pick(
+        control,
+        x.clamp(0., 1.),
+        y.clamp(0., 1.),
+    )))
+}
+
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(picker) = app.color_picker() else {
         return crate::ui::context_menu::idle(base);
@@ -504,7 +547,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         base,
         picker.point,
         Size::new(350., 380.),
-        || {
+        move || {
             let valid = picker.invalid.is_none();
             let field = |index: usize, key| {
                 theme::labeled_field(
@@ -522,19 +565,33 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 )
             };
             let track = |control, height| {
-                canvas(Track { control, picker })
-                    .width(Length::Fill)
-                    .height(height)
+                let id = match control {
+                    Control::SaturationValue => "editor-color-saturation",
+                    Control::Hue => "editor-color-hue",
+                    Control::Opacity => "editor-color-opacity",
+                };
+                context_menu::on_focused_key(
+                    focus::reading(
+                        id,
+                        canvas(Track { control, picker })
+                            .width(Length::Fill)
+                            .height(height),
+                    ),
+                    move |event| track_key(picker, control, event),
+                )
             };
             let mut palette = row![].spacing(4);
-            for &color in &picker.swatches {
+            for (i, &color) in picker.swatches.iter().enumerate() {
                 let label = color.css("");
                 palette = palette.push(
                     tooltip(
                         button(canvas(Sample(color)).width(19).height(19))
                             .padding(2)
                             .style(theme::secondary)
-                            .on_press(message(Event::Swatch(color))),
+                            .keyboard_action(
+                                format!("editor-swatch-{i}"),
+                                message(Event::Swatch(color)),
+                            ),
                         text(label).size(12),
                         tooltip::Position::Bottom,
                     )
@@ -568,12 +625,15 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                         modal::actions()
                             .push(
                                 theme::text_button(app.i18n.text(Key::Cancel))
-                                    .on_press(message(Event::Close)),
+                                    .keyboard_action("editor-color-cancel", message(Event::Close)),
                             )
                             .push(
                                 theme::text_button(app.i18n.text(Key::EditorColorApply))
                                     .style(theme::primary)
-                                    .on_press_maybe(valid.then(|| message(Event::Apply))),
+                                    .keyboard_action(
+                                        "editor-color-apply",
+                                        valid.then(|| message(Event::Apply)),
+                                    ),
                             ),
                     )
                     .into(),

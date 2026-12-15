@@ -1662,12 +1662,46 @@ fn language_overlays_preserve_editor_widget_state() {
     }
 }
 
+fn key_press(
+    named: iced::keyboard::key::Named,
+    code: iced::keyboard::key::Code,
+    modifiers: iced::keyboard::Modifiers,
+) -> iced::Event {
+    use iced::keyboard::{self, Key, key};
+    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        key: Key::Named(named),
+        modified_key: Key::Named(named),
+        physical_key: key::Physical::Code(code),
+        location: keyboard::Location::Standard,
+        modifiers,
+        repeat: false,
+        text: None,
+    })
+}
+
+fn editor_key(
+    app: &App,
+    named: iced::keyboard::key::Named,
+    code: iced::keyboard::key::Code,
+    modifiers: iced::keyboard::Modifiers,
+) -> Vec<Message> {
+    let id = app.preview().id;
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
+    let bounds = ui
+        .find(iced::widget::Id::from(format!("text-editor-{id}")))
+        .unwrap()
+        .bounds();
+    // Focus the first line above the completion popup.
+    ui.point_at(iced::Point::new(bounds.x + 14., bounds.y + 16.));
+    ui.simulate(iced_test::simulator::click());
+    ui.simulate([key_press(named, code, modifiers)]);
+    ui.into_messages().collect()
+}
+
 #[test]
 fn enter_and_tab_accept_the_selected_completion_without_editing_the_buffer() {
-    use iced::{
-        Event as Input,
-        keyboard::{self, Key as KeyboardKey, Modifiers, key},
-    };
+    use iced::keyboard::{Modifiers, key};
     let mut app = app();
     let id = app.preview().id;
     app.editor.suggestions = Some(completion::Suggestions {
@@ -1687,20 +1721,7 @@ fn enter_and_tab_accept_the_selected_completion_without_editing_the_buffer() {
         (key::Named::Tab, key::Code::Tab),
         (key::Named::Enter, key::Code::Enter),
     ] {
-        let mut ui =
-            iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
-        ui.click(iced::widget::Id::from(format!("text-editor-{id}")))
-            .unwrap();
-        ui.simulate([Input::Keyboard(keyboard::Event::KeyPressed {
-            key: KeyboardKey::Named(named),
-            modified_key: KeyboardKey::Named(named),
-            physical_key: key::Physical::Code(code),
-            location: keyboard::Location::Standard,
-            modifiers: Modifiers::empty(),
-            repeat: false,
-            text: None,
-        })]);
-        let messages: Vec<_> = ui.into_messages().collect();
+        let messages = editor_key(&app, named, code, Modifiers::empty());
         assert!(
             messages
                 .iter()
@@ -1710,6 +1731,280 @@ fn enter_and_tab_accept_the_selected_completion_without_editing_the_buffer() {
         |message| matches!(message, Message::Editor(Event::Action(_, action)) if action.is_edit())
     ));
     }
+}
+
+#[test]
+fn keyboard_completion_pages_wrap_at_arrows_and_leave_the_caret_in_place() {
+    use iced::keyboard::{
+        Modifiers,
+        key::{Code, Named},
+    };
+    let mut app = app();
+    let tab = app.preview().id;
+    let source = app.editor_buffer().unwrap();
+    let cursor = source.content.cursor().position;
+    app.editor.suggestions = Some(completion::Suggestions {
+        resolver: None,
+        opened: std::time::Instant::now(),
+        revision: 0,
+        tab,
+        snapshot: source.document.text.clone(),
+        cursor,
+        items: (0..23)
+            .map(|i| serde_json::json!({"label": format!("value{i}")}))
+            .collect(),
+        selected: 0,
+    });
+    for (named, code, expected) in [
+        (Named::PageDown, Code::PageDown, 9),
+        (Named::End, Code::End, 22),
+        (Named::PageDown, Code::PageDown, 22),
+        (Named::PageUp, Code::PageUp, 13),
+        (Named::Home, Code::Home, 0),
+        (Named::ArrowUp, Code::ArrowUp, 22),
+        (Named::ArrowDown, Code::ArrowDown, 0),
+    ] {
+        let messages = editor_key(&app, named, code, Modifiers::empty());
+        assert!(!messages.iter().any(|msg| matches!(
+            msg,
+            Message::Editor(Event::Action(
+                _,
+                text_editor::Action::Move(_) | text_editor::Action::Edit(_)
+            ))
+        )));
+        let mut selections = messages
+            .into_iter()
+            .filter(|msg| matches!(msg, Message::Editor(Event::SelectCompletion(_))));
+        let _ = app.update(selections.next().expect("completion selection"));
+        assert!(selections.next().is_none());
+        assert_eq!(app.editor.suggestions.as_ref().unwrap().selected, expected);
+    }
+    assert_eq!(
+        app.editor_buffer().unwrap().content.cursor().position,
+        cursor
+    );
+    let messages = editor_key(&app, Named::End, Code::End, Modifiers::SHIFT);
+    assert!(messages.iter().any(|msg| matches!(
+        msg,
+        Message::Editor(Event::Action(
+            _,
+            text_editor::Action::Select(text_editor::Motion::End)
+        ))
+    )));
+    assert!(
+        !messages
+            .iter()
+            .any(|msg| matches!(msg, Message::Editor(Event::SelectCompletion(_))))
+    );
+}
+
+#[test]
+fn keyboard_symbol_commands_use_the_caret_and_rename_requires_a_new_name() {
+    use iced::keyboard::{
+        Modifiers,
+        key::{Code, Named},
+    };
+    let mut app = app();
+    let _ = app.open_file("project/source.rs".into());
+    let id = app.preview().id;
+    let _ = app.finish_preview(id, Ok(Document::new("let sample = 1;".into(), "rs")));
+    let position = text_editor::Position { line: 0, column: 5 };
+    app.preview_mut()
+        .editor
+        .as_mut()
+        .unwrap()
+        .content
+        .move_to(text_editor::Cursor {
+            position,
+            selection: None,
+        });
+    let menu_open = editor_key(&app, Named::F10, Code::F10, Modifiers::SHIFT)
+        .into_iter()
+        .find(|m| matches!(m, Message::Editor(Event::Menu(menu::Event::Open(..)))))
+        .unwrap();
+    let _ = app.update(menu_open);
+    assert_eq!(
+        app.editor_buffer().unwrap().content.cursor().position,
+        position
+    );
+    assert!(
+        app.editor_menu_items(app.editor.menu.as_ref().unwrap())
+            .contains(&menu::Action::Rename)
+    );
+    let _ = app.update_editor(Event::Menu(menu::Event::Close));
+    let messages = editor_key(&app, Named::Space, Code::Space, Modifiers::CTRL);
+    assert!(
+        messages
+            .iter()
+            .any(|msg| matches!(msg, Message::Editor(Event::CompleteAtCaret)))
+    );
+    assert!(!messages.iter().any(|msg| matches!(
+        msg,
+        Message::Editor(Event::Action(_, text_editor::Action::Edit(_)))
+    )));
+    for (named, code, modifiers, action) in [
+        (Named::F7, Code::F7, Modifiers::ALT, menu::Action::Usages),
+        (
+            Named::F2,
+            Code::F2,
+            Modifiers::COMMAND,
+            menu::Action::Rename,
+        ),
+    ] {
+        let command = editor_key(&app, named, code, modifiers)
+            .into_iter()
+            .find(|msg| {
+                matches!(msg,
+                    Message::Editor(Event::Menu(menu::Event::AtCaret(choice))) if *choice == action
+                )
+            })
+            .expect("shortcut dispatches the editor action at the caret");
+        let _ = app.update(command);
+        assert!(app.editor.menu.is_none());
+        if action == menu::Action::Usages {
+            assert!(app.editor.location_search.is_some());
+            let _ = app.update_editor(Event::DismissDefinitions);
+        }
+    }
+    let rename = app.editor.rename.as_ref().unwrap();
+    assert_eq!(rename.symbol, "sample");
+    assert_eq!(
+        app.editor_buffer().unwrap().content.cursor().position,
+        position
+    );
+    for (name, can_submit) in [("sample", false), ("  ", false), ("value", true)] {
+        let _ = app.update_editor(Event::Menu(menu::Event::RenameInput(name.into())));
+        let mut ui = screen(&app);
+        ui.click(iced::widget::Id::new("editor-rename")).unwrap();
+        ui.tap_key(Named::Enter);
+        assert_eq!(
+            ui.into_messages()
+                .any(|msg| matches!(msg, Message::Editor(Event::Menu(menu::Event::RenameSubmit)))),
+            can_submit
+        );
+    }
+    let mut ui = screen(&app);
+    for key in [Named::Tab, Named::Tab, Named::Enter] {
+        ui.tap_key(key);
+    }
+    for msg in ui.into_messages() {
+        let _ = app.update(msg);
+    }
+    assert!(app.editor.rename.is_none());
+    assert_eq!(
+        app.editor_buffer().unwrap().document.text.as_str(),
+        "let sample = 1;"
+    );
+}
+
+#[test]
+fn keyboard_call_hierarchy_opens_the_selected_site_and_resets_it_on_a_new_row() {
+    use crate::{
+        domain::language::{Position, Range},
+        infrastructure::language_server::service::hierarchy::Item,
+    };
+    use iced::keyboard::{
+        Modifiers,
+        key::{Code, Named},
+    };
+    let mut app = app();
+    let _ = app.open_file("project/source.rs".into());
+    let id = app.preview().id;
+    let _ = app.finish_preview(id, Ok(Document::new("foo();\n".repeat(20), "rs")));
+    let path = app.preview().path.clone().unwrap();
+    let _ = app.update_editor(Event::Hierarchy(hierarchy::Event::Start));
+    let range = |line| Range {
+        start: Position { line, character: 0 },
+        end: Position { line, character: 3 },
+    };
+    let callers = (0..12)
+        .map(|line| {
+            Item::test_caller(
+                path.clone(),
+                range(line),
+                (line + 1..=line + 5).map(range).collect(),
+            )
+        })
+        .collect();
+    let _ = app.update_editor(Event::Hierarchy(hierarchy::Event::Loaded(
+        app.editor.hierarchy_revision,
+        Ok(callers),
+    )));
+    for (named, code, modifiers, row, site) in [
+        (Named::PageDown, Code::PageDown, Modifiers::empty(), 8, 0),
+        (Named::End, Code::End, Modifiers::ALT, 8, 4),
+        (Named::ArrowUp, Code::ArrowUp, Modifiers::ALT, 8, 3),
+        (Named::End, Code::End, Modifiers::empty(), 11, 0),
+        (Named::PageDown, Code::PageDown, Modifiers::ALT, 11, 3),
+    ] {
+        let mut ui = screen(&app);
+        ui.simulate([key_press(named, code, modifiers)]);
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        let browser = app.editor.hierarchy.as_ref().unwrap();
+        assert_eq!((browser.selected, browser.site), (row, site));
+        assert_eq!(
+            app.editor_buffer().unwrap().content.cursor().position.line,
+            0
+        );
+    }
+    let mut ui = screen(&app);
+    ui.simulate([key_press(Named::Enter, Code::Enter, Modifiers::ALT)]);
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.editor.hierarchy.is_none());
+    assert_eq!(
+        app.editor_buffer().unwrap().content.cursor().position.line,
+        15
+    );
+}
+
+#[test]
+fn keyboard_definition_pages_stop_at_the_edges_and_enter_opens_the_selected_location() {
+    use crate::domain::language::{Position, Range};
+    use iced::keyboard::key::Named;
+    let mut app = app();
+    let tab = app.preview().id;
+    let _ = app.update_editor(Event::Replace(tab, "foo();\n".repeat(12)));
+    let path = app.preview().path.clone().unwrap();
+    app.editor.definitions = (0..12)
+        .map(|line| definition::Definition {
+            path: path.clone(),
+            range: Range {
+                start: Position { line, character: 0 },
+                end: Position { line, character: 3 },
+            },
+            context: None,
+            excerpt: None,
+        })
+        .collect();
+    for (key, expected) in [
+        (Named::End, 11),
+        (Named::PageUp, 5),
+        (Named::PageUp, 0),
+        (Named::ArrowUp, 11),
+        (Named::Home, 0),
+        (Named::PageDown, 6),
+    ] {
+        let mut ui = screen(&app);
+        ui.tap_key(key);
+        for message in ui.into_messages() {
+            let _ = app.update(message);
+        }
+        assert_eq!(app.editor.definition_selected, expected);
+    }
+    let mut ui = screen(&app);
+    ui.tap_key(Named::Enter);
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.editor.definitions.is_empty());
+    assert_eq!(
+        app.editor_buffer().unwrap().content.cursor().position.line,
+        6
+    );
 }
 
 #[test]
@@ -3385,6 +3680,24 @@ fn grouped_editor_actions_share_one_menu_and_keyboard_skips_headings() {
         }
         ui.click(app.i18n.text(Key::EditorRefactor)).unwrap();
         assert!(ui.into_messages().next().is_none());
+        let last = app
+            .editor_menu_items(app.editor.menu.as_ref().unwrap())
+            .len()
+            - 1;
+        for (key, selected) in [
+            (Named::End, last),
+            (Named::PageUp, last - 8),
+            (Named::Home, 0),
+            (Named::PageDown, 8),
+            (Named::Home, 0),
+        ] {
+            let mut ui = view(&app);
+            ui.tap_key(key);
+            for message in ui.into_messages() {
+                let _ = app.update(message);
+            }
+            assert_eq!(app.editor.menu.as_ref().unwrap().selected, selected);
+        }
         for key in [Named::ArrowUp, Named::ArrowUp, Named::Enter] {
             let mut ui = view(&app);
             ui.tap_key(key);
@@ -3439,6 +3752,55 @@ fn clicking_git_gutter_shows_original_and_current_lines() {
         iced_test::Simulator::with_size(iced::Settings::default(), (1080., 720.), app.view());
     assert!(ui.find("− previous").unwrap().visible_bounds().is_some());
     assert!(ui.find("+ original").unwrap().visible_bounds().is_some());
+}
+
+#[test]
+fn color_picker_keys_adjust_channels_and_reach_swatches_and_actions() {
+    use color::{Control, Event as ColorEvent};
+    use iced::keyboard::key::Named::*;
+    let mut app = app();
+    edit(&mut app, "#417690 #ffffff");
+    let _ = app.update_editor(Event::Color(ColorEvent::Open(
+        app.preview().id,
+        iced::Point::new(40., 40.),
+        text_editor::Position { line: 0, column: 0 },
+    )));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1140., 720.), app.view());
+    for key in [
+        Tab, ArrowRight, ArrowDown, Tab, End, Tab, Home, Tab, Tab, Tab, Tab, Tab, Tab, Enter, Tab,
+        Space, Tab, Enter, Tab, Enter,
+    ] {
+        ui.tap_key(key);
+    }
+    let events = ui
+        .into_messages()
+        .filter_map(|m| match m {
+            Message::Editor(Event::Color(e)) => Some(e),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                ColorEvent::Pick(Control::SaturationValue, _, _),
+                ColorEvent::Pick(Control::SaturationValue, _, _),
+                ColorEvent::Pick(Control::Hue, 1., _),
+                ColorEvent::Pick(Control::Opacity, 0., _),
+                ColorEvent::Swatch(_),
+                ColorEvent::Swatch(_),
+                ColorEvent::Close,
+                ColorEvent::Apply
+            ]
+        ),
+        "{events:?}"
+    );
+    let _ = app.update_editor(Event::Color(ColorEvent::Close));
+    assert_eq!(
+        *app.editor_buffer().unwrap().document.text,
+        "#417690 #ffffff"
+    );
 }
 
 #[test]

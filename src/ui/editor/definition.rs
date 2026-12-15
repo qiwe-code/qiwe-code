@@ -78,17 +78,27 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         use iced::keyboard::{Event as KeyEvent, Key, key::Named};
         let KeyEvent::KeyPressed {
             key: Key::Named(key),
+            modifiers,
             ..
         } = event
         else {
             return None;
         };
+        if !modifiers.is_empty() {
+            return None;
+        }
         Some(Message::Editor(match key {
             Named::ArrowDown => Event::StepDefinition(true),
             Named::ArrowUp => Event::StepDefinition(false),
             Named::Enter => Event::OpenDefinition(app.editor.definition_selected),
             Named::Escape => Event::DismissDefinitions,
-            _ => return None,
+            _ => Event::SelectDefinition(super::popup_index(
+                *key,
+                app.editor.definition_selected,
+                app.editor.definitions.len(),
+                6,
+                true,
+            )?),
         }))
     })
 }

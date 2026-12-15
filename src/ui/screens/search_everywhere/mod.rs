@@ -124,8 +124,13 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                         ));
                     }
                 }
-                Row::Command(_) | Row::ProjectCommand(_) | Row::ExpandMacro | Row::CommitEditor => {
+                Row::Command(_)
+                | Row::Workspace(_)
+                | Row::ProjectCommand(_)
+                | Row::ExpandMacro
+                | Row::CommitEditor => {
                     let (key, hint) = match entry {
+                        Row::Workspace(action) => (action.title(app), String::new()),
                         Row::CommitEditor => (
                             Key::CommitEditor,
                             app.workspace

@@ -547,7 +547,15 @@ impl App {
             return Task::none();
         }
         let step = if next { 1 } else { count - 1 };
-        self.editor.definition_selected = (self.editor.definition_selected + step) % count;
+        self.select_definition((self.editor.definition_selected + step) % count)
+    }
+
+    pub(super) fn select_definition(&mut self, index: usize) -> Task<Message> {
+        let count = self.editor.definitions.len();
+        if index >= count {
+            return Task::none();
+        }
+        self.editor.definition_selected = index;
         iced::widget::operation::snap_to(
             "definition-locations",
             iced::widget::operation::RelativeOffset {

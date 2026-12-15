@@ -1,5 +1,17 @@
 use super::*;
 
+impl Item {
+    pub(crate) fn test_caller(path: PathBuf, selection: Range, sites: Vec<Range>) -> Self {
+        Self {
+            name: format!("caller_{}", selection.start.line),
+            path,
+            selection,
+            sites,
+            raw: Value::Null,
+        }
+    }
+}
+
 #[test]
 fn projected_locations_keep_the_server_uri_and_opaque_data_for_later_requests() {
     let root = tempfile::tempdir().unwrap();

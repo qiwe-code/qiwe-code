@@ -37,6 +37,62 @@ async fn finish(app: &mut App, message: Message) {
 }
 
 #[test]
+fn keyboard_home_and_end_scroll_documentation_but_move_the_caret_with_signature_help() {
+    use super::super::Event as Editor;
+    use key::Named;
+    use text_editor::{Action, Motion};
+    let (_dir, mut app) = project();
+    let tab = app.preview().id;
+    let position = text_editor::Position {
+        line: 0,
+        column: 29,
+    };
+    app.preview_mut()
+        .editor
+        .as_mut()
+        .unwrap()
+        .content
+        .move_to(text_editor::Cursor {
+            position,
+            selection: None,
+        });
+    for (event, signature) in [(Event::AtCaret, false), (Event::Signature, true)] {
+        let _ = app.update(event.message());
+        let revision = app.editor.documentation.as_ref().unwrap().revision;
+        let content = Content {
+            title: "box-sizing".into(),
+            note: None,
+            blocks: vec![Block::Plain("Long description\n".repeat(50))],
+            color: None,
+        };
+        let _ = app.update(Event::Received(revision, Ok(content)).message());
+        for (key, motion) in [(Named::End, Motion::End), (Named::Home, Motion::Home)] {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (1200., 720.),
+                app.view(),
+            );
+            let bounds = ui
+                .find(Id::from(format!("text-editor-{tab}")))
+                .unwrap()
+                .bounds();
+            ui.point_at(iced::Point::new(bounds.x + 14., bounds.y + 16.));
+            ui.simulate(iced_test::simulator::click());
+            ui.tap_key(key);
+            let messages: Vec<_> = ui.into_messages().collect();
+            let moves = messages.iter().any(|msg| {
+                matches!(msg, Message::Editor(Editor::Action(_, Action::Move(m))) if *m == motion)
+            });
+            let scrolls = messages.iter().any(|msg| {
+                matches!(msg, Message::Editor(Editor::Documentation(Event::Boundary(end)))
+                    if *end == (key == Named::End))
+            });
+            assert_eq!((moves, scrolls), (signature, !signature));
+        }
+    }
+}
+
+#[test]
 fn rejects_responses_after_the_pointer_left_the_document() {
     let (_dir, mut app) = project();
     let tab = app.preview().id;

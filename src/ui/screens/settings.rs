@@ -553,6 +553,9 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
                         Command::GoToImplementation,
                         Some(Key::GoToImplementationDescription)
                     ),
+                    shortcut_setting(app, Command::CompleteSymbol, None),
+                    shortcut_setting(app, Command::RenameSymbol, None),
+                    shortcut_setting(app, Command::FindUsages, None),
                     shortcut_setting(app, Command::CodeActions, Some(Key::CodeActionsShortcut)),
                     shortcut_setting(app, Command::Problems, Some(Key::ProblemsShortcut)),
                     shortcut_setting(app, Command::NextProblem, None),

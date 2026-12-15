@@ -1,3 +1,4 @@
+mod image_preview;
 mod outline;
 mod toolbar;
 
@@ -461,6 +462,7 @@ fn header_controls(app: &App, panel_span: f32) -> Element<'_, Message> {
 }
 
 fn footer(app: &App) -> Element<'_, Message> {
+    use crate::ui::focus::{self, KeyboardButton};
     let path = app.footer_path().map(|path| path.to_string_lossy());
     let label = path
         .as_deref()
@@ -473,9 +475,9 @@ fn footer(app: &App) -> Element<'_, Message> {
                 .style(theme::FAINT.text())
                 .wrapping(text::Wrapping::None),
         )
-        .on_press_maybe(path.as_ref().map(|_| Message::CopyPath))
         .padding([4, 8])
-        .style(theme::action(false)),
+        .style(theme::action(false))
+        .keyboard_action("footer-copy-path", path.as_ref().map(|_| Message::CopyPath)),
     )
     .id("footer-path")
     .clip(true);
@@ -491,7 +493,7 @@ fn footer(app: &App) -> Element<'_, Message> {
         .into(),
         None => control.into(),
     };
-    let mut content = row![container(path).width(Length::Fill)].spacing(16);
+    let mut content = row![container(focus::panel(path)).width(Length::Fill)].spacing(16);
     if let Some(activity) = git::activity(app) {
         content = content.push(activity);
     }
@@ -1113,6 +1115,10 @@ fn project_content(app: &App, width: f32) -> Element<'_, Message> {
         .width(Length::Fill)
         .height(Length::Fill)
         .style(theme::surface);
+    let files = panel_slide::file_panel(
+        files,
+        app.file_panel_visible && file_panel == app.file_panel,
+    );
     // Keep the preview in the same child slot when the file panel is hidden.
     let file_divider = container(container(vertical_divider()).width(progress)).width(1.);
     resize::horizontal(
@@ -2355,15 +2361,7 @@ fn source_pane(app: &App) -> Element<'_, Message> {
     } else if let Some(error) = app.preview().error {
         center_message(&app.i18n, error_key(error))
     } else if let Some(image) = &app.preview().image {
-        container(
-            widget::image(image.clone())
-                .content_fit(iced::ContentFit::ScaleDown)
-                .width(Length::Fill)
-                .height(Length::Fill),
-        )
-        .padding(16)
-        .center(Length::Fill)
-        .into()
+        image_preview::view(app.preview().id, image, app.preview().image_zoom)
     } else if let Some(document) = &app.preview().document {
         if let Some(comparison) = document
             .comparison

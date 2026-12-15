@@ -16,6 +16,9 @@ const DOCUMENT_PADDING: Padding = Padding {
     left: 24.,
 };
 
+pub(crate) const PREVIEW_FOCUS: &str = "markdown-reading";
+const SCROLLER: &str = "markdown-scroll";
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum Action {
     Link(String),
@@ -59,6 +62,7 @@ pub(crate) fn view<'a>(
                 .padding(DOCUMENT_PADDING)
                 .width(Length::Fill),
         )
+        .id(SCROLLER)
         .width(Length::Fill)
         .height(Length::Fill)
         .style(theme::scroll),
@@ -71,7 +75,12 @@ pub(crate) fn view<'a>(
         text_color: Some(theme::MARKDOWN_TEXT.resolve(appearance)),
         ..theme::surface(appearance)
     });
-    selection::document(pane.into(), viewer.0, identity, shortcuts.clone())
+    crate::ui::focus::panel(selection::document(
+        pane.into(),
+        viewer.0,
+        identity,
+        shortcuts.clone(),
+    ))
 }
 
 struct Viewer(selection::Shared);

@@ -2,7 +2,8 @@
 
 mod control;
 pub(crate) use control::{
-    adjustable, control, menu_row, menu_trigger, reading, setting, tree_link, tree_row,
+    ScrollText, adjustable, control, draw_focus_ring, menu_row, menu_trigger, reading, setting,
+    tree_link, tree_row,
 };
 
 use crate::ui::theme::iced;

@@ -38,6 +38,30 @@ use iced::{
     widget::{column, container, row, space, text, text_editor},
 };
 
+/// Navigation for transient lists that keep keyboard focus in the source editor.
+fn popup_index(
+    key: iced::keyboard::key::Named,
+    selected: usize,
+    count: usize,
+    page: usize,
+    wrap: bool,
+) -> Option<usize> {
+    use iced::keyboard::key::Named;
+    let last = count.checked_sub(1)?;
+    let current = selected.min(last);
+    Some(match key {
+        Named::Home => 0,
+        Named::End => last,
+        Named::PageDown => current.saturating_add(page).min(last),
+        Named::PageUp => current.saturating_sub(page),
+        Named::ArrowDown if wrap && current == last => 0,
+        Named::ArrowUp if wrap && current == 0 => last,
+        Named::ArrowDown => (current + 1).min(last),
+        Named::ArrowUp => current.saturating_sub(1),
+        _ => return None,
+    })
+}
+
 pub(super) const TEXT_PADDING: f32 = 12.;
 
 fn text_viewport(bounds: iced::Size) -> iced::Rectangle {
@@ -71,7 +95,8 @@ fn source_view<'a>(
     let line_height = f32::from(app.workspace.preferences.code_line_height) / 100.;
     let font = theme::selected_code_font(app.workspace.preferences.code_font);
     let bindings = &app.workspace.preferences.shortcuts;
-    let blocked = app.editor.actions.is_some()
+    let blocked = app.editor.renames.preview.is_some()
+        || app.editor.actions.is_some()
         || app.editor.hierarchy.is_some()
         || app.modules.docker.has_dialog()
         || app.editor.menu.as_ref().is_some_and(|menu| menu.tab == id)
@@ -187,6 +212,13 @@ fn source_view<'a>(
                 use iced::keyboard::{Key, key::Named};
                 let action = match key.key {
                     Key::Named(Named::Escape) => Some(Doc::Close),
+                    Key::Named(Named::Home | Named::End)
+                        if request.keyboard
+                            && !request.follows_caret(id)
+                            && request.card.is_some() =>
+                    {
+                        Some(Doc::Boundary(key.key == Key::Named(Named::End)))
+                    }
                     Key::Named(Named::PageDown) if request.keyboard && request.card.is_some() => {
                         Some(Doc::Scroll(true))
                     }
@@ -207,12 +239,18 @@ fn source_view<'a>(
             {
                 use iced::keyboard::{Key, key::Named};
                 let event = match key.key {
-                    Key::Named(Named::ArrowDown) => Some(Event::SelectCompletion(true)),
-                    Key::Named(Named::ArrowUp) => Some(Event::SelectCompletion(false)),
                     Key::Named(Named::Enter | Named::Tab) => {
                         Some(Event::AcceptCompletion(suggestions.selected))
                     }
                     Key::Named(Named::Escape) => Some(Event::DismissCompletion),
+                    Key::Named(named) => popup_index(
+                        named,
+                        suggestions.selected,
+                        suggestions.items.len(),
+                        completion::VISIBLE_ROWS,
+                        true,
+                    )
+                    .map(Event::SelectCompletion),
                     _ => None,
                 };
                 if let Some(event) = event {
@@ -283,11 +321,6 @@ fn source_view<'a>(
                         Binding::Move(motion)
                     });
                 }
-            }
-            if key.modifiers.control()
-                && key.key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Space)
-            {
-                return Some(Binding::Custom(Message::Editor(Event::Complete(id))));
             }
             if key.modifiers.command()
                 && !key.modifiers.alt()
@@ -471,6 +504,9 @@ fn source_view<'a>(
         crate::ui::focus::panel(editor),
         move |point, local| {
             use crate::app::editor::menu::{Event, Hit, message};
+            let Some(local) = local else {
+                return message(Event::Open(id, point, None));
+            };
             let (local, hint) = projection.hit(local);
             let hit = if let Some(kind) = hint {
                 Some(Hit::Hint(kind))

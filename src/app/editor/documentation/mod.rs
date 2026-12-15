@@ -24,6 +24,7 @@ pub(crate) enum Event {
     Point(u64, Option<Symbol>),
     Received(u64, Result<Content, Key>),
     Scroll(bool),
+    Boundary(bool),
     Close,
     Link(String),
 }
@@ -266,6 +267,13 @@ impl App {
                 }
                 Task::none()
             }
+            Event::Boundary(end) => iced::widget::operation::snap_to(
+                "documentation-scroll",
+                iced::widget::operation::RelativeOffset {
+                    x: None,
+                    y: Some(if end { 1. } else { 0. }),
+                },
+            ),
             Event::Scroll(down) => iced::widget::operation::scroll_by(
                 "documentation-scroll",
                 iced::widget::operation::AbsoluteOffset {

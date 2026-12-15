@@ -297,7 +297,7 @@ impl App {
                         self.files.operations.draft = None;
                         self.editor.renames.review = Default::default();
                         self.editor.renames.preview = Some(plan);
-                        Task::none()
+                        operation::focus("edit-review-file-0")
                     }
                     Err(key) => {
                         if let Some(draft) = &mut self.files.operations.draft {

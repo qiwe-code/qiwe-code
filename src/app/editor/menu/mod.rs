@@ -110,6 +110,8 @@ impl Action {
             Self::SymbolPackage => Command::SymbolPackage,
             Self::DebugAtCaret => Command::DebugAtCaret,
             Self::RunTest => Command::RunTest,
+            Self::Rename => Command::RenameSymbol,
+            Self::Usages => Command::FindUsages,
             Self::Definition => Command::GoToDefinition,
             Self::Format => Command::FormatCode,
             Self::Undo | Self::Redo | Self::Cut | Self::Paste => {
@@ -166,7 +168,8 @@ pub(crate) enum Event {
     Open(u64, Point, Option<Hit>),
     OpenViewer(u64, Point),
     Close,
-    Step(bool),
+    Select(usize),
+    AtCaret(Action),
     Choose(Action),
     Paste(u64, Arc<String>, text_editor::Cursor, Option<String>),
     RenameInput(String),
@@ -198,7 +201,38 @@ fn symbol_at(line: &str, column: usize, stylesheet: bool) -> Option<&str> {
     (end > start).then(|| &line[start..end])
 }
 
+fn caret_symbol(buffer: &super::Buffer) -> Option<String> {
+    let pos = buffer.content.cursor().position;
+    let stylesheet = buffer.target.path().extension().is_some_and(|ext| {
+        [
+            "css", "scss", "less", "sass", "styl", "stylus", "pcss", "postcss",
+        ]
+        .iter()
+        .any(|name| ext.eq_ignore_ascii_case(name))
+    });
+    buffer
+        .content
+        .line(pos.line)
+        .and_then(|line| symbol_at(&line.text, pos.column, stylesheet).map(str::to_owned))
+}
+
 impl App {
+    fn caret_menu(&self) -> Option<Menu> {
+        Some(Menu {
+            tab: self.preview().id,
+            point: Point::ORIGIN,
+            selected: 0,
+            symbol: Some(caret_symbol(self.editor_buffer()?)?),
+            hint: None,
+        })
+    }
+
+    pub(in crate::app) fn caret_actions(&self) -> Vec<Action> {
+        self.caret_menu()
+            .map(|menu| self.editor_menu_items(&menu))
+            .unwrap_or_default()
+    }
+
     pub(crate) fn editor_menu_items(&self, menu: &Menu) -> Vec<Action> {
         use Action::*;
         if let Some(kind) = menu.hint {
@@ -396,17 +430,7 @@ impl App {
                         });
                     }
                 }
-                let pos = buffer.content.cursor().position;
-                let stylesheet = buffer.target.path().extension().is_some_and(|ext| {
-                    [
-                        "css", "scss", "less", "sass", "styl", "stylus", "pcss", "postcss",
-                    ]
-                    .iter()
-                    .any(|name| ext.eq_ignore_ascii_case(name))
-                });
-                let symbol = buffer.content.line(pos.line).and_then(|line| {
-                    symbol_at(&line.text, pos.column, stylesheet).map(str::to_owned)
-                });
+                let symbol = caret_symbol(buffer);
                 buffer.marks.open = None;
                 self.editor.suggestions = None;
                 self.editor.definitions.clear();
@@ -423,27 +447,33 @@ impl App {
                 return iced::widget::operation::focus(format!("text-editor-{id}"));
             }
             Event::Close => self.editor.menu = None,
-            Event::Step(next) => {
+            Event::Select(selected) => {
                 if let Some(menu) = &self.editor.menu {
                     let len = self.editor_menu_items(menu).len();
-                    if len > 0 {
-                        let selected = if next {
-                            (menu.selected + 1) % len
-                        } else {
-                            (menu.selected + len - 1) % len
-                        };
-                        if let Some(menu) = &mut self.editor.menu {
-                            menu.selected = selected;
-                            return iced::widget::operation::snap_to(
-                                SCROLL_ID,
-                                iced::widget::operation::RelativeOffset {
-                                    x: None,
-                                    y: Some(selected as f32 / len.saturating_sub(1).max(1) as f32),
-                                },
-                            );
-                        }
+                    if selected < len
+                        && let Some(menu) = &mut self.editor.menu
+                    {
+                        menu.selected = selected;
+                        return iced::widget::operation::snap_to(
+                            SCROLL_ID,
+                            iced::widget::operation::RelativeOffset {
+                                x: None,
+                                y: Some(selected as f32 / len.saturating_sub(1).max(1) as f32),
+                            },
+                        );
                     }
                 }
+            }
+            Event::AtCaret(action)
+                if self.editor.pending.is_none() && matches!(action, Rename | Usages) =>
+            {
+                let Some(menu) = self.caret_menu() else {
+                    return Task::none();
+                };
+                self.editor.menu = Some(menu);
+                self.editor.suggestions = None;
+                self.editor.definitions.clear();
+                return self.update_editor_menu(Event::Choose(action));
             }
             Event::Choose(action) => {
                 let Some(menu) = self.editor.menu.take().filter(|menu| menu.tab == id) else {
@@ -596,7 +626,8 @@ impl App {
                             snapshot: buffer.document.text.clone(),
                             position: buffer.content.cursor().position,
                         });
-                        return iced::widget::operation::focus("editor-rename");
+                        return iced::widget::operation::focus("editor-rename")
+                            .chain(iced::widget::operation::select_all("editor-rename"));
                     }
                 }
             }
@@ -618,8 +649,16 @@ impl App {
             }
             Event::RenameCancel => {
                 self.editor.rename = None;
-                self.editor.renames.preview = None;
                 self.editor.renames.request += 1;
+                if let Some(plan) = self.editor.renames.preview.take()
+                    && let Some(move_file) = &plan.relocation
+                {
+                    return crate::ui::focus::focus_and_reveal(format!(
+                        "project:{}",
+                        move_file.from.display()
+                    ));
+                }
+                return self.focus_source();
             }
             Event::Review(plan, file, change, page) => {
                 let active = self.editor.renames.preview.as_ref().or_else(|| {
@@ -645,10 +684,15 @@ impl App {
             Event::ApplyRename => {
                 if let Some(plan) = self.editor.renames.preview.take() {
                     self.editor.next_token += 1;
-                    return self.commit_rename(self.editor.next_token, plan, Direction::Apply);
+                    return Task::batch([
+                        self.commit_rename(self.editor.next_token, plan, Direction::Apply),
+                        self.focus_source(),
+                    ]);
                 }
             }
-            Event::RenameSubmit => return self.request_rename(),
+            Event::RenameSubmit => {
+                return Task::batch([self.request_rename(), self.focus_source()]);
+            }
             Event::Renamed(generation, request, tab, snapshot, result)
                 if generation == self.generation
                     && request == self.editor.renames.request
@@ -669,6 +713,7 @@ impl App {
                     Ok(plan) => {
                         self.editor.renames.review = Default::default();
                         self.editor.renames.preview = Some(plan);
+                        return iced::widget::operation::focus("edit-review-file-0");
                     }
                     Err(key) => self.notifications.error(key, None),
                 }

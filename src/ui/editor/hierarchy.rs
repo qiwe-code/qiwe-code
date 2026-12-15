@@ -122,12 +122,13 @@ pub(super) fn overlay<'a>(
                         range.start.line + 1,
                         range.start.character + 1
                     ))
+                    .style(theme::action(browser.site == i))
                     .on_press(message(Event::Site(i))),
                 );
             }
             content = content
                 .push(rule::horizontal(1))
-                .push(container(scrollable(sites)).max_height(84));
+                .push(container(scrollable(sites).id("hierarchy-sites")).max_height(84));
         }
     }
     let view = modal::top_overlay(
@@ -146,12 +147,19 @@ pub(super) fn overlay<'a>(
         else {
             return None;
         };
-        if modifiers.alt() {
+        if *modifiers == keyboard::Modifiers::ALT {
             return match key {
                 Named::ArrowLeft => Some(message(Event::Direction(Direction::Incoming))),
                 Named::ArrowRight => Some(message(Event::Direction(Direction::Outgoing))),
-                Named::Enter => Some(message(Event::Site(0))),
-                _ => None,
+                Named::Enter => Some(message(Event::Site(browser.site))),
+                _ => super::popup_index(
+                    *key,
+                    browser.site,
+                    browser.rows.get(browser.selected)?.sites.len(),
+                    3,
+                    false,
+                )
+                .map(|index| message(Event::SelectSite(index))),
             };
         }
         if !modifiers.is_empty() {
@@ -159,14 +167,12 @@ pub(super) fn overlay<'a>(
         }
         let i = browser.selected;
         Some(message(match key {
-            Named::ArrowUp => Event::Step(false),
-            Named::ArrowDown => Event::Step(true),
             Named::ArrowLeft => Event::Back,
             Named::ArrowRight => Event::Explore(i),
             Named::Enter if browser.status == Some(Key::EditorAnalysisPending) => Event::Start,
             Named::Enter => Event::Open(i),
             Named::Escape => Event::Close,
-            _ => return None,
+            _ => Event::Select(super::popup_index(*key, i, browser.rows.len(), 8, false)?),
         }))
     })
 }

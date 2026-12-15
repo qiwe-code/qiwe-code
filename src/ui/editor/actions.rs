@@ -92,10 +92,15 @@ pub(super) fn overlay<'a>(
         }
         Some(message(match key {
             Named::Escape => Event::Close,
-            Named::ArrowDown => Event::Step(true),
-            Named::ArrowUp => Event::Step(false),
+
             Named::Enter if browser.status.is_none() => Event::Choose(id, browser.selected),
-            _ => return None,
+            _ => Event::Select(super::popup_index(
+                *key,
+                browser.selected,
+                browser.choices.len(),
+                8,
+                true,
+            )?),
         }))
     })
 }

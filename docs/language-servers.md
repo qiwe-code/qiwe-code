@@ -23,8 +23,9 @@ supported hints.
 Open **Call hierarchy** on a function or method. Use Control+Option+H on macOS or Ctrl+Alt+H on
 Windows and Linux. The editor menu and command search also open the hierarchy. Select **Callers** or
 **Callees** to choose the direction. The arrow keys move through results. Right explores a function
-and Left returns to the previous level. Enter opens the selected declaration. Choose a call site to
-open that occurrence. Alt+Enter opens the first call site. Escape closes the list.
+and Left returns to the previous level. Enter opens the selected declaration. Use Alt+Up or Alt+Down
+to select a call site. Alt+Enter opens that occurrence. Alt+Left selects callers and Alt+Right
+selects callees. Use Option for Alt on macOS. Escape closes the list.
 
 TypeScript, JavaScript, Rust, and Go use their regular language servers. For PHP, install the
 PHPantom package and select its executable in Settings when it is outside PATH. Open the Composer
@@ -260,20 +261,25 @@ active language project. Both searches open the selected declaration and record 
 Use the editor menu or Search Everywhere. Change the shortcuts under Settings.
 
 Type an identifier or member access to request suggestions. Press Control+Space to request
-suggestions explicitly. Use the arrow keys to select a suggestion. Press Enter or Tab to insert it.
-Matching preserves the typed letter case: `per` ranks `person` above `Person`, while `Per` reverses
-that order. Equally matching candidates retain server priorities and preferred selections. Press
-Escape to dismiss suggestions. Insertion and additional import edits form one undo operation. The
-application rejects responses for changed document text or cursor positions.
+suggestions explicitly. If the system reserves this shortcut, use **Show code completion** in
+Actions or change the shortcut in Settings. Use the arrow keys to select a suggestion. Press Enter
+or Tab to insert it. Home and End select the first and last suggestions. Page Up and Page Down move
+through longer lists. These navigation keys also work in the editor menu, code actions, definition
+results and call hierarchy. Matching preserves the typed letter case: `per` ranks `person` above
+`Person`, while `Per` reverses that order. Equally matching candidates retain server priorities and
+preferred selections. Press Escape to dismiss suggestions. Insertion and additional import edits
+form one undo operation. The application rejects responses for changed document text or cursor
+positions.
 
 Point at a symbol or press Control+Q to open quick documentation. Configure this command under
 Settings, Shortcuts. The editor requests documentation from the active language server. CSS values
 can include a separate explanation from the server's matching completion item. The card names the
 property when the server supplies only declaration-level help. Custom properties show available
 source chains and a color when the definition is unambiguous. Press Escape to close the card. Page
-Up and Page Down scroll a card opened from the keyboard. Move the pointer into a card to scroll its
-contents with a wheel or trackpad. Scrolling past the first or last line keeps the card open. Code
-examples and signatures use the editor's syntax colors and selected code font.
+Up and Page Down scroll a card opened from the keyboard. Home and End jump to the top and bottom of
+quick documentation. These keys still move the cursor during signature help. Move the pointer into a
+card to scroll its contents with a wheel or trackpad. Scrolling past the first or last line keeps
+the card open. Code examples and signatures use the editor's syntax colors and selected code font.
 
 Use Command+B on macOS to open a definition. Use Control+B on Windows and Linux. Change this
 shortcut in Settings, Shortcuts. You can also hold Command on macOS or Control on Windows and Linux
@@ -379,11 +385,17 @@ line navigation.
 Editable tabs add clipboard commands, undo, redo, and line duplication. **Navigate** offers line
 navigation, definitions, and language-server references for supported symbols. **Code actions**
 provides formatting and semantic renaming. The editor asks the selected language service for all
-affected ranges. Select a file in the project rename preview to see its original and proposed code.
-Underlines mark the changes. Use **Next** to inspect another replacement in that file. Long
-replacements have separate pages. The same preview handles file moves and project code actions.
-Confirm the preview to update open drafts and closed files. Undo or Redo in a participant applies
-the command across the group. Resolve conflicting local edits before retrying the command.
+affected ranges. On macOS, use Command+F2 to rename the symbol at the cursor and Option+F7 to find
+usages. On Windows and Linux, use Ctrl+F2 and Alt+F7. Both commands also appear in Actions for
+supported symbols. Type the new name and press Enter. Escape cancels renaming.
+
+In a project edit preview, press F6 or Shift+F6 to switch between files, details and confirmation.
+Select a file with the arrows and press Enter to compare the original and proposed code. Use Tab to
+reach the change and page controls. Left and Right move through changes or pages. Underlines mark
+the changes. Use **Next** to inspect another replacement in that file. Long replacements have
+separate pages. The same preview handles file moves and project code actions. Confirm the preview to
+update open drafts and closed files. Undo or Redo in a participant applies the command across the
+group. Resolve conflicting local edits before retrying the command.
 
 Use **Rename** or **Move** in the project tree to change a source file's path. When the language
 server supplies import changes, review the paths and confirm. In TypeScript and JavaScript, the
@@ -426,6 +438,12 @@ A color marker beside a variable opens its declaration. Use the literal color pi
 the shared value. To change one use, open its context menu and choose **Replace this variable use
 with its color**. Choose **Edit color** on the resulting literal, select the new color, and choose
 **Apply**. Other uses still reference the shared declaration.
+
+Press Shift+F10 on a color and choose **Edit color**. Tab moves between the sliders, input fields,
+swatches and buttons. Left and Right change saturation, hue or opacity. Up and Down change
+brightness in the saturation area. Hold Shift for larger steps. Home and End select the horizontal
+limits. Press Enter on a swatch to preview its value. Escape cancels the change and returns to the
+editor.
 
 Variable documentation shows known source values and intermediate names. QIWE resolves named colors,
 HEX, RGB and HSL, including eligible fallback values. It considers declaration order and priority

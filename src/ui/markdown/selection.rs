@@ -19,7 +19,11 @@ use iced::{
     widget::text::{self, Rich},
     window,
 };
-use std::{any::Any, cell::Cell, rc::Rc};
+use std::{
+    any::Any,
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 type RichText<'a> = Rich<'a, String, Action, Theme>;
 type Range = (Position, Position);
@@ -31,10 +35,17 @@ struct Position {
     byte: usize,
 }
 
+struct Link {
+    block: usize,
+    spans: std::ops::Range<usize>,
+    url: String,
+}
+
 #[derive(Default)]
 pub(super) struct Shared {
     next: Cell<usize>,
     range: Rc<Cell<Option<Range>>>,
+    links: RefCell<Vec<Link>>,
 }
 
 impl Shared {
@@ -45,6 +56,25 @@ impl Shared {
     ) -> Element<'a, Action> {
         let index = self.next.get();
         self.next.set(index + 1);
+        let mut links = self.links.borrow_mut();
+        for (i, span) in spans.as_ref().iter().enumerate() {
+            if let Some(url) = &span.link {
+                // Formatting can split one link across multiple text spans.
+                if let Some(link) = links.last_mut()
+                    && link.block == index
+                    && link.spans.end == i
+                    && &link.url == url
+                {
+                    link.spans.end += 1;
+                } else {
+                    links.push(Link {
+                        block: index,
+                        spans: i..i + 1,
+                        url: url.clone(),
+                    });
+                }
+            }
+        }
         Element::new(Block {
             index,
             range: self.range.clone(),
@@ -259,6 +289,59 @@ impl Operation for Geometry {
 }
 
 impl Geometry {
+    fn next_link(
+        &self,
+        links: &[Link],
+        current: Option<usize>,
+        reverse: bool,
+    ) -> Option<(usize, Range, f32)> {
+        let count = links.len();
+        (1..=count).find_map(|step| {
+            let index = if reverse {
+                (current.unwrap_or(0) + count - step) % count
+            } else {
+                (current.unwrap_or(count - 1) + step) % count
+            };
+            let (range, delta) = self.link(&links[index])?;
+            Some((index, range, delta))
+        })
+    }
+
+    fn link(&self, link: &Link) -> Option<(Range, f32)> {
+        let area = self.clip?;
+        let block = self.blocks.iter().find(|block| block.index == link.block)?;
+        let mut range: Option<Range> = None;
+        let mut delta = 0.;
+        for run in block.paragraph.buffer().layout_runs() {
+            for glyph in run
+                .glyphs
+                .iter()
+                .filter(|g| link.spans.contains(&g.metadata))
+            {
+                let start = Position {
+                    block: block.index,
+                    line: run.line_i,
+                    byte: glyph.start,
+                };
+                let end = Position {
+                    byte: glyph.end,
+                    ..start
+                };
+                if let Some((first, last)) = &mut range {
+                    *first = (*first).min(start);
+                    *last = (*last).max(end);
+                } else {
+                    let top = block.bounds.y + run.line_top;
+                    if top < area.y || top + run.line_height > area.y + area.height {
+                        delta = top + run.line_height / 2. - area.center_y();
+                    }
+                    range = Some((start, end));
+                }
+            }
+        }
+        Some((range?, delta))
+    }
+
     fn hit(&self, pointer: Point, nearest: bool) -> Option<Position> {
         let block = self
             .blocks
@@ -381,7 +464,8 @@ pub(super) fn document<'a>(
 ) -> Element<'a, Action> {
     Element::new(Document {
         content,
-        selection,
+        range: selection.range,
+        links: selection.links.into_inner(),
         identity,
         shortcuts,
     })
@@ -389,7 +473,8 @@ pub(super) fn document<'a>(
 
 struct Document<'a> {
     content: Element<'a, Action>,
-    selection: Shared,
+    range: Rc<Cell<Option<Range>>>,
+    links: Vec<Link>,
     identity: (u64, u64),
     shortcuts: Shortcuts,
 }
@@ -400,6 +485,20 @@ struct State {
     focused: bool,
     press: Option<(Point, Position)>,
     selection: Option<Range>,
+    link: Option<usize>,
+}
+
+impl operation::Focusable for State {
+    fn is_focused(&self) -> bool {
+        self.focused
+    }
+    fn focus(&mut self) {
+        self.focused = true;
+    }
+    fn unfocus(&mut self) {
+        self.focused = false;
+        self.press = None;
+    }
 }
 
 impl Widget<Action, Theme, Renderer> for Document<'_> {
@@ -423,6 +522,7 @@ impl Widget<Action, Theme, Renderer> for Document<'_> {
         if state.identity != self.identity {
             *state = State {
                 identity: self.identity,
+                focused: state.focused && state.identity.0 == self.identity.0,
                 ..State::default()
             };
         }
@@ -451,6 +551,11 @@ impl Widget<Action, Theme, Renderer> for Document<'_> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        operation.focusable(
+            Some(&iced::widget::Id::new(super::PREVIEW_FOCUS)),
+            layout.bounds(),
+            tree.state.downcast_mut::<State>(),
+        );
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
@@ -466,9 +571,8 @@ impl Widget<Action, Theme, Renderer> for Document<'_> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.selection
-            .range
-            .set(tree.state.downcast_ref::<State>().selection);
+        let state = tree.state.downcast_ref::<State>();
+        self.range.set(state.selection);
         self.content.as_widget().draw(
             &tree.children[0],
             renderer,
@@ -478,6 +582,9 @@ impl Widget<Action, Theme, Renderer> for Document<'_> {
             cursor,
             viewport,
         );
+        if state.focused {
+            crate::ui::focus::draw_focus_ring(renderer, theme, layout.bounds(), viewport);
+        }
     }
 
     fn mouse_interaction(
@@ -525,8 +632,13 @@ impl Widget<Action, Theme, Renderer> for Document<'_> {
                 state.press = cursor
                     .position_over(layout.bounds())
                     .and_then(|pointer| geometry().hit(pointer, false).map(|hit| (pointer, hit)));
-                state.focused = state.press.is_some();
-                if state.selection.take().is_some() {
+                let focused = layout
+                    .bounds()
+                    .intersection(viewport)
+                    .is_some_and(|bounds| cursor.is_over(bounds));
+                state.link = None;
+                if state.selection.take().is_some() || state.focused != focused {
+                    state.focused = focused;
                     shell.request_redraw();
                 }
             }
@@ -556,8 +668,10 @@ impl Widget<Action, Theme, Renderer> for Document<'_> {
                 key,
                 physical_key,
                 modifiers,
+                repeat,
                 ..
             }) if state.focused => {
+                use keyboard::{Key, Modifiers, key::Named};
                 let matches = |command| {
                     shortcuts::matches(
                         &self.shortcuts.binding(command),
@@ -575,12 +689,65 @@ impl Widget<Action, Theme, Renderer> for Document<'_> {
                         }
                     }
                 } else if matches(Command::SelectAll) {
+                    state.link = None;
                     state.selection = geometry().all();
                     shell.capture_event();
                     shell.request_redraw();
-                } else if *key == keyboard::Key::Named(keyboard::key::Named::Escape)
-                    && state.selection.take().is_some()
+                } else if *key == Key::Named(Named::Tab)
+                    && (modifiers.is_empty() || *modifiers == Modifiers::SHIFT)
+                    && !self.links.is_empty()
+                    && let Some((index, range, delta)) =
+                        geometry().next_link(&self.links, state.link, modifiers.shift())
                 {
+                    state.link = Some(index);
+                    state.selection = Some(range);
+                    if delta != 0. {
+                        use operation::scrollable::{AbsoluteOffset, scroll_by};
+                        self.content.as_widget_mut().operate(
+                            child,
+                            layout,
+                            renderer,
+                            &mut scroll_by(
+                                super::SCROLLER.into(),
+                                AbsoluteOffset { x: 0., y: delta },
+                            ),
+                        );
+                    }
+                    shell.capture_event();
+                    shell.request_redraw();
+                    return;
+                } else if *key == Key::Named(Named::Enter)
+                    && modifiers.is_empty()
+                    && let Some(index) = state.link
+                    && let Some(link) = self.links.get(index)
+                {
+                    if !repeat {
+                        shell.publish(Action::Link(link.url.clone()));
+                    }
+                    shell.capture_event();
+                } else if let Key::Named(
+                    named @ (Named::ArrowUp
+                    | Named::ArrowDown
+                    | Named::ArrowLeft
+                    | Named::ArrowRight
+                    | Named::PageUp
+                    | Named::PageDown
+                    | Named::Home
+                    | Named::End),
+                ) = key
+                    && modifiers.is_empty()
+                {
+                    self.content.as_widget_mut().operate(
+                        child,
+                        layout,
+                        renderer,
+                        &mut crate::ui::focus::ScrollText(*named),
+                    );
+                    shell.capture_event();
+                    shell.request_redraw();
+                    return;
+                } else if *key == Key::Named(Named::Escape) && state.selection.take().is_some() {
+                    state.link = None;
                     state.press = None;
                     shell.capture_event();
                     shell.request_redraw();

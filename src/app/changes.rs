@@ -34,6 +34,10 @@ pub(crate) enum Event {
     PreviewLoaded(u64, u64, Result<Option<Box<Document>>, Failure>),
 }
 
+pub(crate) fn conflict_id(path: &std::path::Path) -> String {
+    format!("git-conflict-{path:?}")
+}
+
 fn idle_status(
     (generation, request, root): (u64, u64, PathBuf),
     interval: Duration,
@@ -51,6 +55,30 @@ fn idle_status(
 }
 
 impl App {
+    fn focus_operations(&self) -> Task<Message> {
+        use iced::advanced::widget::{
+            operate,
+            operation::{self, focusable},
+        };
+        if !self.operations_visible() {
+            return Task::none();
+        }
+        let first = self
+            .changes
+            .status
+            .conflicts
+            .first()
+            .map_or_else(|| "git-activity-close".to_owned(), |path| conflict_id(path));
+        let controls = operation::scope("git-activity-dialog".into(), focusable::count());
+        operate(controls).then(move |count| {
+            if count.total > 0 && count.focused.is_none() {
+                crate::ui::focus::focus_and_reveal(first.clone())
+            } else {
+                Task::none()
+            }
+        })
+    }
+
     pub(crate) fn operations_visible(&self) -> bool {
         self.changes.operations_open
             && self.module_enabled(crate::modules::ModuleId::Git)
@@ -182,7 +210,10 @@ impl App {
                 self.changes.operations_open = open && self.changes.status.has_activity();
                 self.repository_menu = None;
                 if open {
-                    return self.refresh_changes();
+                    return Task::batch([self.focus_operations(), self.refresh_changes()]);
+                }
+                if self.changes.status.has_activity() {
+                    return crate::ui::focus::focus_and_reveal("git-activity-trigger");
                 }
             }
             Event::Review(path)
@@ -229,6 +260,7 @@ impl App {
                 self.changes.pending = false;
                 self.changes.loaded = true;
                 self.changes.error = result.as_ref().err().copied();
+                let was_visible = self.operations_visible();
                 match result {
                     Ok(status) => {
                         if let Some(root) = self.workspace.directory().cloned() {
@@ -250,6 +282,13 @@ impl App {
                         {
                             self.changes.operations_open = true;
                         }
+                        let focus = if !current.has_activity() && was_visible {
+                            self.focus_active_editor()
+                        } else if changed || previous.conflicts != current.conflicts {
+                            self.focus_operations()
+                        } else {
+                            Task::none()
+                        };
                         let history = if changed && !self.loading {
                             self.load_repository_with_scroll_reset(false)
                         } else {
@@ -282,6 +321,7 @@ impl App {
                         let refresh =
                             Task::batch(folders.into_iter().map(|path| self.refresh_folder(path)));
                         return Task::batch([
+                            focus,
                             history,
                             refresh,
                             self.refresh_preview(),
@@ -297,6 +337,9 @@ impl App {
                         self.changes.operations_open = false;
                         self.changes.status = Arc::default();
                         self.changes.disabled = true;
+                        if was_visible {
+                            return self.focus_active_editor();
+                        }
                     }
                     Err(_) => {}
                 }

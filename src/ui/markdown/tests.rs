@@ -82,6 +82,132 @@ fn shortcut(key: &str) -> iced::Event {
     event
 }
 
+fn shift(key: iced::keyboard::key::Named) -> iced::Event {
+    let mut event = iced_test::simulator::press_key(key, None);
+    if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { modifiers, .. }) = &mut event {
+        *modifiers = iced::keyboard::Modifiers::SHIFT;
+    }
+    event
+}
+
+#[test]
+fn keyboard_navigation_reveals_links_and_preserves_their_destinations() {
+    use crate::ui::focus;
+    use iced::keyboard::key::Named::*;
+    let source = format!(
+        "Start [Читать **дальше**](guide.md)\n\n{}[Último](https://example.com)",
+        "paragraph\n\n".repeat(35)
+    );
+    let items: Vec<_> = markdown::parse(&source).collect();
+    for appearance in [Theme::Dark, Theme::Light] {
+        let bindings = Shortcuts::default();
+        let preview = view(
+            &items,
+            &appearance,
+            theme::code_font(),
+            14,
+            (1, 0),
+            &bindings,
+        );
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (420., 210.),
+            focus::panels(preview, &bindings),
+        );
+        assert!(ui.find("Último").unwrap().visible_bounds().is_none());
+        ui.tap_key(F6);
+        ui.tap_key(Tab);
+        ui.simulate([shortcut("c")]);
+        ui.tap_key(Enter);
+        ui.tap_key(Tab);
+        assert!(ui.find("Último").unwrap().visible_bounds().is_some());
+        ui.tap_key(Enter);
+        ui.simulate([shift(Tab)]);
+        assert!(
+            ui.find("Start Читать дальше")
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        ui.tap_key(Enter);
+        ui.tap_key(Escape);
+        ui.tap_key(Enter);
+        ui.simulate([shortcut("c")]);
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            [
+                Action::Copy("Читать дальше".into()),
+                Action::Link("guide.md".into()),
+                Action::Link("https://example.com".into()),
+                Action::Link("guide.md".into()),
+            ]
+        );
+    }
+}
+
+#[test]
+fn panel_cycle_routes_scrolling_and_copy_to_the_focused_preview() {
+    use crate::ui::focus;
+    use iced::{event::Status, keyboard::key::Named::*};
+    let first = markdown::parse("First").collect::<Vec<_>>();
+    let source = format!("Top\n\n{}Bottom", "word\n\n".repeat(30));
+    let second = markdown::parse(&source).collect::<Vec<_>>();
+    let bindings = Shortcuts::default();
+    let panes = row![
+        view(
+            &first,
+            &Theme::Dark,
+            theme::code_font(),
+            14,
+            (1, 0),
+            &bindings
+        ),
+        view(
+            &second,
+            &Theme::Dark,
+            theme::code_font(),
+            14,
+            (2, 0),
+            &bindings
+        ),
+    ];
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        (640., 220.),
+        focus::panels(panes.into(), &bindings),
+    );
+    ui.simulate([shortcut("a"), shortcut("c")]);
+    ui.tap_key(F6);
+    ui.tap_key(F6);
+    let top = ui.find("Top").unwrap().visible_bounds().unwrap();
+    assert_eq!(ui.tap_key(ArrowDown), Status::Captured);
+    assert!(ui.find("Top").unwrap().visible_bounds().unwrap().y < top.y);
+    ui.tap_key(ArrowUp);
+    assert_eq!(ui.find("Top").unwrap().visible_bounds(), Some(top));
+    ui.tap_key(PageDown);
+    assert!(ui.find("Top").unwrap().visible_bounds().is_none());
+    ui.tap_key(PageUp);
+    assert_eq!(ui.find("Top").unwrap().visible_bounds(), Some(top));
+    ui.tap_key(End);
+    assert!(ui.find("Bottom").unwrap().visible_bounds().is_some());
+    ui.tap_key(Home);
+    assert_eq!(ui.find("Top").unwrap().visible_bounds(), Some(top));
+    ui.simulate([
+        shortcut("a"),
+        shortcut("c"),
+        shift(F6),
+        shortcut("a"),
+        shortcut("c"),
+    ]);
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [
+            Action::Copy(source.replace("\n\n", "\n")),
+            Action::Copy("First".into()),
+        ]
+    );
+}
+
 #[test]
 fn selection_copies_rendered_text_across_blocks_and_preserves_link_clicks() {
     use iced::{Event, Point, mouse};

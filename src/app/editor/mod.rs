@@ -263,12 +263,14 @@ pub(crate) enum Event {
         Result<Option<super::line_navigation::LoadedPage>, crate::domain::Failure>,
     ),
     StepDefinition(bool),
+    SelectDefinition(usize),
     NavigateHistory(bool),
     CompleteAfter(u64, u64),
     AcceptCompletion(usize),
     ResolvedCompletion(completion::Suggestions, Option<serde_json::Value>),
-    SelectCompletion(bool),
+    SelectCompletion(usize),
     DismissCompletion,
+    CompleteAtCaret,
     Complete(u64),
     Completed(completion::Suggestions),
     Action(u64, text_editor::Action),
@@ -860,6 +862,7 @@ impl App {
             }
             Event::Definition => return self.request_locations(definition::Location::Definition),
             Event::NavigateTo(location) => return self.request_locations(location),
+            Event::SelectDefinition(index) => return self.select_definition(index),
             Event::StepDefinition(next) => return self.step_definition(next),
             Event::NavigateHistory(forward) => return self.navigate_history(forward),
             Event::DefinitionPage(request, result) => {
@@ -885,25 +888,28 @@ impl App {
                 self.editor.invalidate_completion();
                 self.editor.suggestions = None;
             }
-            Event::SelectCompletion(next) => {
-                if let Some(suggestions) = &mut self.editor.suggestions {
-                    let count = suggestions.items.len();
-                    if count > 0 {
-                        suggestions.selected = if next {
-                            (suggestions.selected + 1) % count
-                        } else {
-                            (suggestions.selected + count - 1) % count
-                        };
-                        return iced::widget::operation::scroll_to(
-                            "editor-completions",
-                            iced::widget::operation::AbsoluteOffset {
-                                x: 0.,
-                                y: suggestions.selected.saturating_sub(4) as f32
-                                    * crate::ui::theme::COMPLETION_ROW_HEIGHT,
-                            },
-                        );
-                    }
+            Event::SelectCompletion(index) => {
+                if let Some(suggestions) = &mut self.editor.suggestions
+                    && index < suggestions.items.len()
+                {
+                    suggestions.selected = index;
+                    return iced::widget::operation::snap_to(
+                        "editor-completions",
+                        iced::widget::operation::RelativeOffset {
+                            x: None,
+                            y: Some(
+                                index as f32
+                                    / suggestions.items.len().saturating_sub(1).max(1) as f32,
+                            ),
+                        },
+                    );
                 }
+            }
+            Event::CompleteAtCaret => {
+                return Task::batch([
+                    self.focus_source(),
+                    self.update_editor(Event::Complete(self.preview().id)),
+                ]);
             }
             Event::Complete(id) => return self.request_completion(id),
             Event::CompleteAfter(id, revision) => {

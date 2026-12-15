@@ -162,6 +162,7 @@ editor-undo = Deshacer
 editor-redo = Rehacer
 editor-navigate = Navegación
 editor-refactor = Acciones de código
+complete-symbol = Mostrar sugerencias de código
 editor-usages = Buscar usos
 editor-usage-locations = { $count ->
     [one] { $count } uso
@@ -671,7 +672,7 @@ clone-failed = No se pudo clonar el repositorio. Comprueba el acceso mediante Gi
 
 shortcut-recording = Pulsa una combinación…
 shortcut-instructions = Pulsa una tecla de función o una combinación de teclas. Pulsa Escape para cancelar. Pulsa Retroceso para restaurar el atajo predeterminado.
-shortcut-invalid = Pulsa F1–F12 o combina Ctrl, Command, Super o Alt con una letra, un número o una tecla de función.
+shortcut-invalid = Pulsa F1–F12 o combina Ctrl, Command, Super o Alt con una letra, un número o una tecla de función. Combina Espacio con Ctrl, Command o Super.
 shortcut-conflict = Esta combinación ya está en uso. Elige otra combinación.
 
 # Source editing

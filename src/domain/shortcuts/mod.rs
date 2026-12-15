@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 pub(crate) enum Command {
     DuplicateLine,
     FormatCode,
+    CompleteSymbol,
+    RenameSymbol,
+    FindUsages,
     QuickDocumentation,
     GoToDefinition,
     GoToTypeDefinition,
@@ -76,9 +79,12 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 67] = [
+    pub(crate) const ALL: [Self; 70] = [
         Self::DuplicateLine,
         Self::FormatCode,
+        Self::CompleteSymbol,
+        Self::RenameSymbol,
+        Self::FindUsages,
         Self::QuickDocumentation,
         Self::GoToDefinition,
         Self::GoToTypeDefinition,
@@ -177,6 +183,9 @@ impl Command {
 
                 Self::DuplicateLine => "D",
                 Self::FormatCode => "L",
+                Self::CompleteSymbol => "Space",
+                Self::RenameSymbol => "F2",
+                Self::FindUsages => "F7",
                 Self::QuickDocumentation => "Q",
                 Self::GoToDefinition | Self::GoToTypeDefinition | Self::GoToImplementation => "B",
                 Self::CodeActions => "Enter",
@@ -223,13 +232,15 @@ impl Command {
                     self,
                     Self::NextTab
                         | Self::PreviousTab
+                        | Self::CompleteSymbol
                         | Self::QuickDocumentation
                         | Self::CallHierarchy
                 )
                 || (!cfg!(target_os = "macos")
                     && !matches!(
                         self,
-                        Self::CodeActions
+                        Self::FindUsages
+                            | Self::CodeActions
                             | Self::NextMatch
                             | Self::PreviousMatch
                             | Self::ToggleBookmark
@@ -248,8 +259,10 @@ impl Command {
                     self,
                     Self::NextTab
                         | Self::PreviousTab
+                        | Self::CompleteSymbol
                         | Self::QuickDocumentation
                         | Self::CallHierarchy
+                        | Self::FindUsages
                         | Self::CodeActions
                         | Self::OpenWorkingSource
                         | Self::ToggleBookmark
@@ -268,6 +281,7 @@ impl Command {
                 || matches!(
                     self,
                     Self::FormatCode
+                        | Self::FindUsages
                         | Self::CodeActions
                         | Self::GoToImplementation
                         | Self::CallHierarchy
@@ -316,6 +330,9 @@ pub(crate) struct Binding {
 
 impl Binding {
     pub(crate) fn valid(&self) -> bool {
+        if self.key == "Space" {
+            return self.control || self.super_key;
+        }
         if self.key == "Tab" {
             return self.control && !self.super_key && !self.alt;
         }
@@ -476,6 +493,9 @@ impl Shortcuts {
                 | Command::PreviousProblem
                 | Command::Dependencies
                 | Command::SymbolPackage
+                | Command::CompleteSymbol
+                | Command::RenameSymbol
+                | Command::FindUsages
                 | Command::QuickDocumentation
                 | Command::GoToTypeDefinition
                 | Command::GoToImplementation

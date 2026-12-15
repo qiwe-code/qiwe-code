@@ -1215,6 +1215,7 @@ message_keys! {
     EditorRedo => "editor-redo",
     EditorNavigate => "editor-navigate",
     EditorRefactor => "editor-refactor",
+    CompleteSymbol => "complete-symbol",
     EditorUsages => "editor-usages",
     EditorUsageLocations => "editor-usage-locations",
     EditorLocations => "editor-locations",

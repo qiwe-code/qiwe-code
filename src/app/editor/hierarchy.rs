@@ -16,7 +16,7 @@ pub(crate) enum Event {
     Explore(usize),
     Back,
     Select(usize),
-    Step(bool),
+    SelectSite(usize),
     Open(usize),
     Site(usize),
     Prepared(u64, Result<Option<(Owner, Vec<Item>)>, Key>),
@@ -41,6 +41,7 @@ pub(crate) struct Browser {
     pub direction: Direction,
     pub rows: Vec<Item>,
     pub selected: usize,
+    pub site: usize,
     pub status: Option<Key>,
     cancel: CancellationToken,
 }
@@ -55,6 +56,16 @@ impl Browser {
     pub(crate) fn can_go_back(&self) -> bool {
         self.trail.len() > 1 || (!self.trail.is_empty() && self.roots.len() > 1)
     }
+}
+
+fn reveal(id: &'static str, index: usize, count: usize) -> Task<Message> {
+    iced::widget::operation::snap_to(
+        id,
+        iced::widget::operation::RelativeOffset {
+            x: None,
+            y: Some(index as f32 / count.saturating_sub(1).max(1) as f32),
+        },
+    )
 }
 
 impl App {
@@ -137,6 +148,7 @@ impl App {
             direction: Direction::Incoming,
             rows: vec![],
             selected: 0,
+            site: 0,
             status: Some(Key::Loading),
             cancel: token.clone(),
         });
@@ -202,22 +214,22 @@ impl App {
             Event::Explore(index) if index < b.rows.len() => b.trail.push(b.rows[index].clone()),
             Event::Select(index) if index < b.rows.len() => {
                 b.selected = index;
-                return Task::none();
+                b.site = 0;
+                return Task::batch([
+                    reveal("hierarchy-results", index, b.rows.len()),
+                    reveal("hierarchy-sites", 0, 1),
+                ]);
             }
-            Event::Step(next) if !b.rows.is_empty() => {
-                let last = b.rows.len() - 1;
-                b.selected = if next {
-                    (b.selected + 1).min(last)
-                } else {
-                    b.selected.saturating_sub(1)
+            Event::SelectSite(index) => {
+                let Some(entry) = b
+                    .rows
+                    .get(b.selected)
+                    .filter(|entry| index < entry.sites.len())
+                else {
+                    return Task::none();
                 };
-                return iced::widget::operation::snap_to(
-                    "hierarchy-results",
-                    iced::widget::operation::RelativeOffset {
-                        x: None,
-                        y: Some(b.selected as f32 / last.max(1) as f32),
-                    },
-                );
+                b.site = index;
+                return reveal("hierarchy-sites", index, entry.sites.len());
             }
             Event::Open(index) if index < b.rows.len() => {
                 let entry = &b.rows[index];
@@ -263,6 +275,7 @@ impl App {
         }
         b.cancel.cancel();
         b.selected = 0;
+        b.site = 0;
         self.editor.hierarchy_revision += 1;
         b.revision = self.editor.hierarchy_revision;
         let Some(parent) = b.trail.last().cloned() else {

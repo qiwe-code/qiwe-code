@@ -136,9 +136,12 @@ The workspace header shows the operation and the number of conflicted files. Reb
 when Git provides the current step and total. QIWE Code also detects operations started outside the
 application. Each repository and linked worktree has its own status.
 
-New conflicts open a list of affected project files. Click a path to review its working comparison.
-Close the list to keep editing. Click the header indicator to reopen it or refresh the status. The
-indicator remains visible until Git finishes the operation, even after you resolve all files.
+New conflicts open a list with focus on the first file. Use Up, Down, Home, End or the page keys.
+Press Enter to review the focused file. F6 cycles through operations, files and dialog buttons. Use
+Tab and Shift+Tab to reach individual controls. With no conflicts, the dialog initially focuses
+**Close**. Escape returns to the header indicator. Use Shift+F6 to reach it and Enter to reopen the
+dialog. You can also search for conflicts or the current Git operation in Actions. The indicator
+remains visible until Git finishes the operation, even after you resolve all files.
 
 Save each text file after removing the conflict markers. Choose **Mark as resolved** to stage the
 entire reviewed file. The action checks that the saved file still matches the editor. Handle deleted

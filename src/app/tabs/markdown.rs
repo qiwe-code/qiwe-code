@@ -79,7 +79,7 @@ impl App {
         self.editor.suggestions = None;
         self.editor.definitions.clear();
         let focus = if mode == MarkdownViewMode::Preview {
-            Task::none()
+            operation::focus(crate::ui::markdown::PREVIEW_FOCUS)
         } else if self.preview().editor.is_some() {
             operation::focus(format!("text-editor-{id}"))
         } else {
