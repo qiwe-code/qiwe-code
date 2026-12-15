@@ -40,10 +40,11 @@ way to select content, activate controls and return to the previous task.
 
 | Surface                          | Current keyboard path                                                                                           | Remaining checks and gaps                                      |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Settings                         | Tab, arrows, Space, archive and package controls                                                                | Language servers, nested forms and focus after list changes    |
+| Settings                         | Tab, arrows, Space, archive and package controls                                                                | Nested forms and focus after list changes                      |
 | Shortcut recording               | Enter, combination, Escape, Backspace, conflict owner, return to the command after editing                      | System-level shortcut interception on each platform            |
 | Context menus                    | Shift+F10, arrows, Enter, Space and Escape                                                                      | Check every trigger, nested menus and focus restoration        |
-| Archive                          | Tab, restore, deletion confirmation and return focus                                                            | Check large archives                                           |
+| Language servers                 | F6, search, filters, arrow keys, paging, detection, paths, guides, interpreter and build options                | Native file picker return on Windows and Linux                 |
+| Archive                          | F6, arrows, paging, Tab, restore, deletion confirmation and return focus                                        | Verify native focus rings at high zoom                         |
 | New space and project            | Tab, form actions and Alt+Shift+Up/Down for folder order                                                        | File picker return and validation errors                       |
 | Authentication and confirmations | Tab, Shift+Tab, Enter, Space and Escape                                                                         | Browser return and focus after asynchronous changes            |
 | Application menus and toolbar    | Platform menu commands and panel shortcuts                                                                      | Windows menu bar, status controls, panel resizing and ordering |
@@ -58,6 +59,11 @@ The shortcut tests use physical keys with alternate layout characters. Search te
 Russian and Spanish. Iced simulation checks keyboard routing and translated layouts. It cannot
 establish which combinations a desktop environment reserves. Native checks need separate sessions on
 macOS, Windows and Linux.
+
+On macOS, the isolated settings run used Command+Comma, F6 and arrows to reach Language servers.
+Typing `go` filtered the list. Enter ran detection and focused Choose path. Command+period cancelled
+the native picker and preserved that focus. Simulation covers 40 archived spaces, confirmation
+cancellation and focus after restoring entries across groups.
 
 Keep copy and select-all with the focused widget. Keep direct deployment actions outside general
 search until the target and confirmation flow are visible. Never execute destructive operations

@@ -117,28 +117,49 @@ impl App {
         ))
     }
 
-    fn focus_archive(&self, entry: ArchivedEntry, cancel: bool) -> Task<AppMessage> {
+    fn archive_position(&self, entry: &ArchivedEntry) -> Option<usize> {
+        match entry {
+            ArchivedEntry::Space(index) => Some(*index),
+            ArchivedEntry::Project(space, path) => {
+                let offset = self.workspace.archived_spaces.len()
+                    + self
+                        .workspace
+                        .spaces
+                        .iter()
+                        .take(*space)
+                        .map(|group| group.archived_projects.len())
+                        .sum::<usize>();
+                self.workspace
+                    .spaces
+                    .get(*space)?
+                    .archived_projects
+                    .iter()
+                    .position(|project| &project.directory == path)
+                    .map(|index| offset + index)
+            }
+        }
+    }
+
+    // Keep the same visual position after removal, falling back to the previous row at the end.
+    fn focus_archive(&self, position: Option<usize>, cancel: bool) -> Task<AppMessage> {
         if self.settings_tab != super::SettingsTab::Archive {
             return Task::none();
         }
-        let id = match entry {
-            ArchivedEntry::Space(index) => self
-                .workspace
-                .archived_spaces
-                .len()
-                .checked_sub(1)
-                .map(|last| format!("space-{}", index.min(last))),
-            ArchivedEntry::Project(space, path) => {
-                self.workspace.spaces.get(space).and_then(|group| {
-                    let index = group
-                        .archived_projects
-                        .iter()
-                        .position(|p| p.directory == path)
-                        .or_else(|| group.archived_projects.len().checked_sub(1))?;
-                    Some(format!("project-{space}-{index}"))
-                })
-            }
-        };
+        let spaces = (0..self.workspace.archived_spaces.len()).map(|index| (None, index));
+        let projects = self
+            .workspace
+            .spaces
+            .iter()
+            .enumerate()
+            .flat_map(|(space, group)| {
+                (0..group.archived_projects.len()).map(move |index| (Some(space), index))
+            });
+        let id = position
+            .and_then(|index| spaces.chain(projects).take(index + 1).last())
+            .map(|(space, index)| match space {
+                Some(space) => format!("project-{space}-{index}"),
+                None => format!("space-{index}"),
+            });
         let action = if cancel { "request" } else { "restore" };
         let target = id.map_or_else(
             || "settings:archive".to_owned(),
@@ -166,6 +187,7 @@ impl App {
                 let Some(entry) = self.archive_delete_confirmation.take() else {
                     return Task::none();
                 };
+                let position = self.archive_position(&entry);
                 let deleted = match &entry {
                     ArchivedEntry::Space(index) => self.workspace.delete_archived_space(*index),
                     ArchivedEntry::Project(index, path) => {
@@ -173,12 +195,12 @@ impl App {
                     }
                 };
                 if deleted {
-                    return Task::batch([self.save(), self.focus_archive(entry, false)]);
+                    return Task::batch([self.save(), self.focus_archive(position, false)]);
                 }
             }
             ArchiveDelete::Cancel => {
                 if let Some(entry) = self.archive_delete_confirmation.take() {
-                    return self.focus_archive(entry, true);
+                    return self.focus_archive(self.archive_position(&entry), true);
                 }
             }
             _ => {}
@@ -484,16 +506,17 @@ impl App {
                     self.archive_delete_confirmation = None;
                     return Task::batch([
                         self.finish_membership_change(previous),
-                        self.focus_archive(ArchivedEntry::Space(index), false),
+                        self.focus_archive(Some(index), false),
                     ]);
                 }
             }
             Message::RestoreProject(index, path) if self.can_change_space_membership() => {
                 let previous = self.workspace.directory().cloned();
+                let position = self.archive_position(&ArchivedEntry::Project(index, path.clone()));
                 if self.workspace.restore_project(index, &path) {
                     return Task::batch([
                         self.finish_membership_change(previous),
-                        self.focus_archive(ArchivedEntry::Project(index, path), false),
+                        self.focus_archive(position, false),
                     ]);
                 }
             }

@@ -153,6 +153,13 @@ On Windows, QIWE passes ordinary drive paths to external tools when they refer t
 This lets Vue load the project's TypeScript SDK when the editor uses an extended-length project
 path.
 
+Open **Settings → Language servers** and type a name, program or path. F6 switches between the
+settings sections and the search field. Press Down or Up to enter the first or last result. Use Up
+and Down to change rows. Use Left and Right to choose an action within the row. Home and End select
+the first and last rows. Page Up and Page Down move by visible results. Press Enter or Space to run
+the selected action. Tab also reaches filters and build options. Clearing the search or resetting a
+path returns focus to search.
+
 Existing local server paths keep their original preference keys. The bundled compatibility profiles
 describe the previous file associations and externally installed programs. A matching installed
 profile replaces its compatibility route. Disabling that profile also disables that compatibility

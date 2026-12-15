@@ -695,6 +695,11 @@ fn view_for(app: &App, deployment: Option<bool>) -> Element<'_, Message> {
         .height(Length::Fill)
         .into()
     };
+    let body = if selected == SettingsTab::Archive {
+        focus::file_list(body, false)
+    } else {
+        body
+    };
     let content: Element<'_, Message> = if deployment.is_some() {
         body
     } else {

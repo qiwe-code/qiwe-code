@@ -78,28 +78,29 @@ fn entry<'a>(
     if let Some(space) = space {
         label = label.push(ellipsis::text(space.to_owned(), 12.));
     }
-    container(
-        row![
-            label,
-            container(
-                theme::text_button(app.i18n.text(Key::RestoreArchived))
-                    .keyboard_action(format!("archive-restore-{id}"), Message::Space(restore)),
-            )
-            .id(format!("restore-{id}")),
-            container(
-                theme::text_button(app.i18n.text(Key::DeleteArchived)).keyboard_action(
-                    format!("archive-request-{id}"),
-                    Message::ArchiveDelete(ArchiveDelete::Request(target))
-                ),
-            )
-            .id(format!("delete-archived-{id}")),
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center),
+    crate::ui::focus::action_row(
+        container(
+            row![
+                label,
+                container(
+                    theme::text_button(app.i18n.text(Key::RestoreArchived))
+                        .keyboard_action(format!("archive-restore-{id}"), Message::Space(restore)),
+                )
+                .id(format!("restore-{id}")),
+                container(
+                    theme::text_button(app.i18n.text(Key::DeleteArchived)).keyboard_action(
+                        format!("archive-request-{id}"),
+                        Message::ArchiveDelete(ArchiveDelete::Request(target))
+                    ),
+                )
+                .id(format!("delete-archived-{id}")),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        )
+        .padding([8, 12])
+        .style(theme::tooltip),
     )
-    .padding([8, 12])
-    .style(theme::tooltip)
-    .into()
 }
 
 pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {

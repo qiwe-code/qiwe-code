@@ -5952,6 +5952,19 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-settings-rows",
+        "category": "added",
+        "text": {
+          "en": "Use F6 and the arrow keys to navigate language servers and archived items in Settings. Press Enter to choose an action.",
+          "ru": "Используйте F6 и стрелки в настройках языковых серверов и в архиве. Нажмите Enter для выбора действия.",
+          "es": "Usa F6 y las flechas para recorrer los servidores de lenguaje y los elementos archivados en Ajustes. Pulsa Intro para elegir una acción."
+        },
+        "sources": [
+          "src/ui/screens/settings/language_servers/mod.rs",
+          "src/ui/screens/settings/archive.rs"
+        ]
+      },
+      {
         "id": "keyboard-space-projects",
         "category": "added",
         "text": {

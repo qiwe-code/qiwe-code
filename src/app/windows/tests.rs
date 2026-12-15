@@ -6,9 +6,7 @@ use crate::{
 };
 use std::rc::Rc;
 
-fn render_language_servers(
-    app: &App,
-) -> iced_test::Simulator<'_, Message, crate::ui::theme::Theme> {
+fn render_settings_window(app: &App) -> iced_test::Simulator<'_, Message, crate::ui::theme::Theme> {
     iced_test::Simulator::with_size(
         Default::default(),
         settings_settings().min_size.unwrap(),
@@ -27,7 +25,7 @@ fn language_server_search_matches_programs_and_custom_paths_in_each_locale() {
             .language_servers
             .insert("go".into(), "/tools/work/gopls".into());
         let _ = app.update(Message::SearchLanguageServers("  PYRIGHT  ".into()));
-        let mut ui = render_language_servers(&app);
+        let mut ui = render_settings_window(&app);
         assert!(ui.find("Python").is_ok());
         assert!(ui.find("Go").is_err());
         let _ = ui
@@ -36,18 +34,18 @@ fn language_server_search_matches_programs_and_custom_paths_in_each_locale() {
         for message in ui.into_messages() {
             let _ = app.update(message);
         }
-        let mut ui = render_language_servers(&app);
+        let mut ui = render_settings_window(&app);
         assert!(ui.find(app.i18n.text(Key::LanguageServerNoMatches)).is_ok());
         ui.click(app.i18n.text(Key::StoreResetFilters)).unwrap();
         for message in ui.into_messages() {
             let _ = app.update(message);
         }
-        let mut ui = render_language_servers(&app);
+        let mut ui = render_settings_window(&app);
         assert!(ui.find("Go").is_ok() && ui.find("Python").is_ok());
         drop(ui);
         let _ = app.update(Message::FilterCustomServerPaths(true));
         let _ = app.update(Message::SearchLanguageServers(" WORK Go ".into()));
-        let mut ui = render_language_servers(&app);
+        let mut ui = render_settings_window(&app);
         assert!(ui.find("Go").is_ok());
         assert!(ui.find("Python").is_err());
         ui.click(iced::widget::Id::new("language-server-path-go"))
@@ -67,7 +65,7 @@ fn language_server_diagnostic_opens_the_matching_program_even_after_filtering_cu
     let _ = app.update(Message::FilterCustomServerPaths(true));
     let _ = app.update(Message::ShowLanguageServer("gopls".into()));
     assert_eq!(app.settings_tab, crate::app::SettingsTab::LanguageServers);
-    let mut ui = render_language_servers(&app);
+    let mut ui = render_settings_window(&app);
     assert!(ui.find("Go").is_ok());
     assert!(ui.find("Python").is_err());
 }
@@ -83,14 +81,14 @@ fn language_server_interpreter_appears_for_python_projects_files_and_explicit_se
         .create_space("Work".into(), vec![root.clone()])
         .unwrap();
     let interpreter = || iced::widget::Id::new("language-server-path-project-interpreter");
-    assert!(render_language_servers(&app).find(interpreter()).is_err());
+    assert!(render_settings_window(&app).find(interpreter()).is_err());
     app.preview_mut().path = Some(root.join("component.jsx"));
-    assert!(render_language_servers(&app).find(interpreter()).is_err());
+    assert!(render_settings_window(&app).find(interpreter()).is_err());
     let _ = app.update(Message::SearchLanguageServers("python".into()));
-    assert!(render_language_servers(&app).find(interpreter()).is_ok());
+    assert!(render_settings_window(&app).find(interpreter()).is_ok());
     let _ = app.update(Message::SearchLanguageServers(String::new()));
     app.preview_mut().path = Some(root.join("settings.py"));
-    assert!(render_language_servers(&app).find(interpreter()).is_ok());
+    assert!(render_settings_window(&app).find(interpreter()).is_ok());
     app.preview_mut().path = None;
     app.tree.insert(
         root.clone(),
@@ -100,13 +98,13 @@ fn language_server_interpreter_appears_for_python_projects_files_and_explicit_se
             directory: false,
         }],
     );
-    assert!(render_language_servers(&app).find(interpreter()).is_ok());
+    assert!(render_settings_window(&app).find(interpreter()).is_ok());
     app.tree.clear();
     app.workspace
         .preferences
         .python_interpreters
         .insert(root, "/tools/python".into());
-    assert!(render_language_servers(&app).find(interpreter()).is_ok());
+    assert!(render_settings_window(&app).find(interpreter()).is_ok());
 }
 
 #[test]
@@ -1425,4 +1423,277 @@ fn keyboard_archive_cancel_leaves_the_entry_and_settings_window_open() {
     assert!(app.archive_delete_target().is_none());
     assert_eq!(app.windows.settings, Some(id));
     assert_eq!(app.workspace.archived_spaces.len(), 1);
+}
+
+#[test]
+fn keyboard_server_results_and_actions_follow_the_filter_in_all_languages() {
+    use crate::domain::language::Language as Code;
+    use iced::keyboard::key::Named::*;
+
+    for locale in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = App::new(Rc::new(I18n::new(locale)));
+        let _ = app.open_settings();
+        app.settings_tab = crate::app::SettingsTab::LanguageServers;
+        app.workspace
+            .preferences
+            .language_servers
+            .insert("python".into(), "/tools/pyright".into());
+        app.language_server_settings.query = "pyright".into();
+        let mut ui = render_settings_window(&app);
+        for key in [
+            F6, F6, ArrowLeft, ArrowDown, Enter, ArrowRight, Space, ArrowRight, Enter, ArrowRight,
+            Space,
+        ] {
+            ui.tap_key(key);
+        }
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(messages.as_slice(), [
+            Message::DetectLanguageServer(Code::Python),
+            Message::ChooseLanguageServer(Code::Python),
+            Message::OpenUrl(url),
+            Message::ResetLanguageServer(Code::Python)
+        ] if url.contains("pyright")),
+            "{messages:?}"
+        );
+
+        app.language_server_settings.query = "missing-xyz".into();
+        let mut ui = render_settings_window(&app);
+        for key in [F6, F6, Tab, Space, Tab, Enter, Tab, Enter] {
+            ui.tap_key(key);
+        }
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(messages.as_slice(), [
+            Message::SearchLanguageServers(query),
+            Message::FilterCustomServerPaths(true),
+            Message::SelectSettingsTab(crate::app::SettingsTab::LanguageServers)
+        ] if query.is_empty()),
+            "{messages:?}"
+        );
+    }
+}
+
+#[test]
+fn keyboard_server_rows_navigate_from_secondary_actions_and_skip_pending_checks() {
+    use crate::domain::language::Language as Code;
+    use iced::keyboard::key::Named::*;
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    let _ = app.open_settings();
+    app.settings_tab = crate::app::SettingsTab::LanguageServers;
+    app.workspace
+        .create_space("Work".into(), vec!["project".into()])
+        .unwrap();
+    app.workspace
+        .preferences
+        .python_interpreters
+        .insert("project".into(), "/tools/python".into());
+    app.language_server_settings.query = "python".into();
+    app.language_server_settings
+        .checking
+        .insert("python".into(), None);
+    let mut ui = render_settings_window(&app);
+    for key in [
+        F6, F6, ArrowDown, Enter, ArrowRight, Space, ArrowDown, Enter, ArrowUp, Enter,
+    ] {
+        ui.tap_key(key);
+    }
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [
+                Message::ChoosePythonInterpreter,
+                Message::ResetPythonInterpreter,
+                Message::ChooseLanguageServer(Code::Python),
+                Message::ChoosePythonInterpreter
+            ]
+        ),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn keyboard_archive_pages_reveal_rows_and_request_confirmation_before_deletion() {
+    use crate::app::{
+        SettingsTab,
+        spaces::{self, ArchiveDelete, ArchivedEntry},
+    };
+    use iced::keyboard::key::Named::*;
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    for i in 0..40 {
+        app.workspace
+            .create_space(format!("Space {i}"), vec![format!("project-{i}").into()])
+            .unwrap();
+        assert!(app.workspace.archive_space(0));
+    }
+    let _ = app.open_settings();
+    app.settings_tab = SettingsTab::Archive;
+    let mut ui = render_settings_window(&app);
+    for key in [F6, F6, PageDown, Enter, End, ArrowRight, Space] {
+        ui.tap_key(key);
+    }
+    let bounds = ui
+        .find(iced::widget::Id::new("delete-archived-space-39"))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
+    assert!(bounds.height > 14.);
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        matches!(messages.as_slice(), [
+        Message::Space(spaces::Message::RestoreSpace(index)),
+        Message::ArchiveDelete(ArchiveDelete::Request(ArchivedEntry::Space(39)))
+    ] if (1..39).contains(index)),
+        "{messages:?}"
+    );
+    let _ = app.update(messages[1].clone());
+    let mut ui = render_settings_window(&app);
+    ui.tap_key(Escape);
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.archive_delete_confirmation.is_none());
+    assert_eq!(app.workspace.archived_spaces.len(), 40);
+}
+
+#[tokio::test]
+async fn settings_return_focus_to_visible_controls_when_actions_disappear() {
+    use crate::app::{
+        SettingsTab,
+        spaces::{ArchiveDelete, ArchivedEntry},
+    };
+    use iced::{
+        advanced::{
+            renderer::Headless,
+            widget::{Operation, operation},
+        },
+        futures::StreamExt,
+        widget::Id,
+    };
+    use iced_test::runtime::{Action, UserInterface, task, user_interface};
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    app.loaded = true;
+    app.save_blocked = true;
+    app.workspace
+        .create_space("Work".into(), vec!["demo".into()]);
+    assert!(app.workspace.archive_space(0));
+    app.workspace.create_space(
+        "Active".into(),
+        vec!["stay".into(), "first".into(), "second".into()],
+    );
+    for path in ["first", "second"] {
+        assert!(app.workspace.archive_project(0, std::path::Path::new(path)));
+    }
+    app.workspace
+        .create_space("Other".into(), vec!["keep".into(), "third".into()]);
+    assert!(
+        app.workspace
+            .archive_project(1, std::path::Path::new("third"))
+    );
+    let _ = app.open_settings();
+    let mut renderer =
+        iced_test::renderer::Renderer::new(crate::ui::theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    app.settings_tab = SettingsTab::Archive;
+    for (event, expected) in [
+        (
+            Message::ArchiveDelete(ArchiveDelete::Request(ArchivedEntry::Space(0))),
+            "archive-cancel",
+        ),
+        (
+            Message::ArchiveDelete(ArchiveDelete::Cancel),
+            "archive-request-space-0",
+        ),
+        (
+            Message::Space(crate::app::spaces::Message::RestoreProject(
+                0,
+                "first".into(),
+            )),
+            "archive-restore-project-0-0",
+        ),
+        (
+            Message::Space(crate::app::spaces::Message::RestoreProject(
+                0,
+                "second".into(),
+            )),
+            "archive-restore-project-1-0",
+        ),
+        (
+            Message::Space(crate::app::spaces::Message::RestoreProject(
+                1,
+                "third".into(),
+            )),
+            "archive-restore-space-0",
+        ),
+        (
+            Message::Space(crate::app::spaces::Message::RestoreSpace(0)),
+            "settings:archive",
+        ),
+        (
+            Message::SelectSettingsTab(SettingsTab::LanguageServers),
+            "language-server-search",
+        ),
+        (
+            Message::DetectLanguageServer(crate::domain::language::Language::Go),
+            "server-choose-go",
+        ),
+        (
+            Message::SearchLanguageServers(String::new()),
+            "language-server-search",
+        ),
+    ] {
+        let mut stream = task::into_stream(app.update(event)).unwrap();
+        let mut ui = UserInterface::build(
+            app.view_window(app.windows.settings.unwrap()),
+            settings_settings().size,
+            user_interface::Cache::default(),
+            &mut renderer,
+        );
+        while let Some(action) = stream.next().await {
+            if let Action::Widget(mut op) = action {
+                ui.operate(&renderer, op.as_mut());
+                while let operation::Outcome::Chain(mut next) = op.finish() {
+                    ui.operate(&renderer, next.as_mut());
+                    op = next;
+                }
+            }
+        }
+        let mut focused = operation::focusable::find_focused();
+        ui.operate(&renderer, &mut operation::black_box(&mut focused));
+        assert!(
+            matches!(focused.finish(),operation::Outcome::Some(id) if id==Id::new(expected)),
+            "{expected}"
+        );
+    }
+}
+
+#[test]
+fn keyboard_end_reveals_the_full_server_label_beside_the_action() {
+    use iced::keyboard::key::Named::*;
+    let mut app = App::new(Rc::new(I18n::new(Language::English)));
+    let _ = app.open_settings();
+    app.settings_tab = crate::app::SettingsTab::LanguageServers;
+    let mut ui = render_settings_window(&app);
+    for key in [F6, F6, ArrowDown, End, ArrowRight] {
+        ui.tap_key(key);
+    }
+    let last = crate::domain::language::compatibility()
+        .iter()
+        .rev()
+        .find(|profile| {
+            profile.name.is_some() && profile.program.is_some() && profile.guide.is_some()
+        })
+        .unwrap();
+    let label = ui
+        .find(iced::widget::Id::from(format!(
+            "server-actions-{}",
+            last.id
+        )))
+        .unwrap()
+        .visible_bounds()
+        .unwrap();
+    assert!(label.height >= 39.9, "{label:?}");
 }

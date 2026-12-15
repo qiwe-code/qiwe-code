@@ -9,6 +9,7 @@ use crate::{
     i18n::{FluentArgs, Key},
     ui::{
         ellipsis,
+        focus::{self, KeyboardButton},
         icons::{Icon, sized_icon},
         presentation::{IconButton, divider},
         theme::{self, iced},
@@ -80,8 +81,14 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
                 column![
                     sized_icon(Icon::Search, theme::MUTED, 26.),
                     text(app.i18n.text(Key::LanguageServerNoMatches)).size(15),
-                    theme::compact_button(app.i18n.text(Key::StoreResetFilters)).on_press(
-                        Message::SelectSettingsTab(crate::app::SettingsTab::LanguageServers)
+                    focus::action_row(
+                        theme::compact_button(app.i18n.text(Key::StoreResetFilters))
+                            .keyboard_action(
+                                "server-reset-filters",
+                                Message::SelectSettingsTab(
+                                    crate::app::SettingsTab::LanguageServers
+                                )
+                            )
                     ),
                 ]
                 .spacing(10)
@@ -101,19 +108,21 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
         results = results.push(card::view(app, server)).push(divider());
     }
     let inset = theme::SETTINGS_CONTENT_INSET;
-    column![
-        container(toolbar(app, count))
-            .width(Length::Fill)
-            .padding([12., inset]),
-        divider(),
-        scrollable(container(results).padding([0., inset]).width(Length::Fill))
-            .id("language-server-results")
-            .style(theme::scroll)
-            .height(Length::Fill),
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    focus::filtered_list(
+        column![
+            container(toolbar(app, count))
+                .width(Length::Fill)
+                .padding([12., inset]),
+            divider(),
+            scrollable(container(results).padding([0., inset]).width(Length::Fill))
+                .id("language-server-results")
+                .style(theme::scroll)
+                .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill),
+        "language-server-search",
+    )
 }
 
 fn matches_search(query: &str, custom_only: bool, path: Option<&str>, names: &[&str]) -> bool {
@@ -147,7 +156,8 @@ fn toolbar(app: &App, count: usize) -> Element<'_, Message> {
         .spacing(6)
         .align_y(Alignment::Center);
     if !state.query.is_empty() {
-        search = search.push(IconButton::Tool.view(
+        search = search.push(IconButton::Tool.keyboard_view(
+            "server-clear-search",
             &app.i18n,
             Icon::Close,
             Key::StoreClearSearch,
@@ -172,7 +182,12 @@ fn toolbar(app: &App, count: usize) -> Element<'_, Message> {
                 .size(12)
                 .style(theme::MUTED.text()),
             space::horizontal(),
-            container(filter).id("language-server-custom-filter"),
+            container(focus::setting(
+                "server-filter",
+                filter,
+                Message::FilterCustomServerPaths(!state.custom_only)
+            ))
+            .id("language-server-custom-filter"),
         ]
         .align_y(Alignment::Center)
     ]
@@ -191,7 +206,7 @@ fn path_action<'a>(app: &App, message: Message, id: &str) -> Element<'a, Message
     )
     .padding([5, 9])
     .style(theme::secondary)
-    .on_press(message);
+    .keyboard_action(format!("server-choose-{id}"), message);
     container(action)
         .id(format!("language-server-path-{id}"))
         .into()

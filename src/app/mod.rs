@@ -258,6 +258,56 @@ pub(crate) struct LanguageServerSettings {
     vue_install: VueInstallState,
 }
 
+impl App {
+    fn focus_server_control(&self, id: impl Into<iced::widget::Id>) -> Task<Message> {
+        if self.windows.settings.is_some() && self.settings_tab == SettingsTab::LanguageServers {
+            crate::ui::focus::focus_and_reveal(id)
+        } else {
+            Task::none()
+        }
+    }
+
+    fn check_server(
+        &mut self,
+        language: crate::domain::language::Language,
+        reset: bool,
+    ) -> Task<Message> {
+        let focus = if reset {
+            self.focus_server_control("language-server-search")
+        } else {
+            self.focus_server_control(format!("server-choose-{}", language.id()))
+        };
+        let check = {
+            let configured = self
+                .workspace
+                .preferences
+                .language_servers
+                .get(language.id())
+                .cloned();
+            let checking = &mut self.language_server_settings.checking;
+            if checking.get(language.id()) == Some(&configured) {
+                return if reset { focus } else { Task::none() };
+            }
+            checking.insert(language.id().to_owned(), configured.clone());
+            let path = configured.clone();
+            Task::perform(
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        crate::infrastructure::language_server::discovery::check(
+                            language,
+                            path.as_deref(),
+                        )
+                    })
+                    .await
+                    .unwrap_or(false)
+                },
+                move |found| Message::LanguageServerDetected(language, configured.clone(), found),
+            )
+        };
+        Task::batch([check, focus])
+    }
+}
+
 impl LanguageServerSettings {
     fn scroll_to_top() -> Task<Message> {
         iced::widget::operation::scroll_to(
@@ -1622,12 +1672,17 @@ impl App {
             }
             Message::SelectSettingsTab(tab) => {
                 self.archive_delete_confirmation = None;
+                self.window_zoom_preview = None;
+                self.shortcuts = shortcuts::State::default();
                 if tab == SettingsTab::LanguageServers {
                     self.language_server_settings.query.clear();
                     self.language_server_settings.custom_only = false;
+                    self.settings_tab = tab;
+                    return Task::batch([
+                        LanguageServerSettings::scroll_to_top(),
+                        self.focus_server_control("language-server-search"),
+                    ]);
                 }
-                self.window_zoom_preview = None;
-                self.shortcuts = shortcuts::State::default();
                 if tab == SettingsTab::Store {
                     self.settings_tab = tab;
                     return self.update_store(store::Event::Open);
@@ -2516,6 +2571,12 @@ impl App {
             }
             Message::SearchLanguageServers(query) => {
                 self.language_server_settings.query = query;
+                if self.language_server_settings.query.is_empty() {
+                    return Task::batch([
+                        LanguageServerSettings::scroll_to_top(),
+                        self.focus_server_control("language-server-search"),
+                    ]);
+                }
                 return LanguageServerSettings::scroll_to_top();
             }
             Message::EditProjectBuildOption(option, value) => {
@@ -2526,7 +2587,13 @@ impl App {
                 }
             }
             Message::ApplyProjectBuildOption(option) => {
-                return self.apply_project_build_option(option);
+                let focus = self
+                    .installed_language_servers()
+                    .find(|(id, _)| self.package_build_option(id) == Some(option))
+                    .map_or_else(Task::none, |(id, _)| {
+                        self.focus_server_control(format!("project-build-input-{id}"))
+                    });
+                return Task::batch([self.apply_project_build_option(option), focus]);
             }
             Message::FilterCustomServerPaths(custom_only) => {
                 self.language_server_settings.custom_only = custom_only;
@@ -2564,7 +2631,11 @@ impl App {
             Message::PackServerChosen(_, None) => {}
             Message::ResetPackServer(id) => {
                 self.workspace.preferences.language_servers.remove(&id);
-                return Task::batch([self.save(), self.refresh_language_packs()]);
+                return Task::batch([
+                    self.save(),
+                    self.refresh_language_packs(),
+                    self.focus_server_control("language-server-search"),
+                ]);
             }
             Message::RetryVueServerInstall => return self.install_vue_server(true),
             Message::VueServerInstalled(result) => return self.finish_vue_server_install(result),
@@ -2597,7 +2668,11 @@ impl App {
             Message::ResetPythonInterpreter => {
                 if let Some(root) = self.workspace.directory().cloned() {
                     self.workspace.preferences.python_interpreters.remove(&root);
-                    return Task::batch([self.save(), self.refresh_language_packs()]);
+                    return Task::batch([
+                        self.save(),
+                        self.refresh_language_packs(),
+                        self.focus_server_control("language-server-search"),
+                    ]);
                 }
             }
             Message::ChooseLanguageServer(language) => {
@@ -2632,39 +2707,10 @@ impl App {
                 let id = language.id();
                 self.editor.server_checks.remove(id);
                 self.workspace.preferences.language_servers.remove(id);
-                return Task::batch([
-                    self.save(),
-                    self.update(Message::DetectLanguageServer(language)),
-                ]);
+                return Task::batch([self.save(), self.check_server(language, true)]);
             }
             Message::DetectLanguageServer(language) => {
-                let configured = self
-                    .workspace
-                    .preferences
-                    .language_servers
-                    .get(language.id())
-                    .cloned();
-                let checking = &mut self.language_server_settings.checking;
-                if checking.get(language.id()) == Some(&configured) {
-                    return Task::none();
-                }
-                checking.insert(language.id().to_owned(), configured.clone());
-                let path = configured.clone();
-                return Task::perform(
-                    async move {
-                        tokio::task::spawn_blocking(move || {
-                            crate::infrastructure::language_server::discovery::check(
-                                language,
-                                path.as_deref(),
-                            )
-                        })
-                        .await
-                        .unwrap_or(false)
-                    },
-                    move |found| {
-                        Message::LanguageServerDetected(language, configured.clone(), found)
-                    },
-                );
+                return self.check_server(language, false);
             }
             Message::LanguageServerDetected(language, configured, found) => {
                 let checking = &mut self.language_server_settings.checking;

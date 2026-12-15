@@ -7,6 +7,7 @@ use crate::{
     i18n::Key,
     ui::{
         file_icons,
+        focus::{self, KeyboardButton},
         icons::{Icon, sized_icon},
         presentation::IconButton,
         theme::{self, iced},
@@ -78,7 +79,8 @@ pub(super) fn view<'a>(app: &'a App, server: Server<'a>) -> Element<'a, Message>
     actions = actions.push(path_action(app, choose, id));
     if let Some((_, guide)) = server.built_in {
         actions = actions.push(
-            container(IconButton::Tool.view(
+            container(IconButton::Tool.keyboard_view(
+                format!("server-install-{id}"),
                 &app.i18n,
                 Icon::External,
                 Key::LanguageServerInstall,
@@ -93,7 +95,8 @@ pub(super) fn view<'a>(app: &'a App, server: Server<'a>) -> Element<'a, Message>
             |(lang, _)| Message::ResetLanguageServer(lang),
         );
         actions = actions.push(
-            container(IconButton::Tool.view(
+            container(IconButton::Tool.keyboard_view(
+                format!("server-reset-{id}"),
                 &app.i18n,
                 Icon::Refresh,
                 Key::LanguageServerResetPath,
@@ -102,15 +105,18 @@ pub(super) fn view<'a>(app: &'a App, server: Server<'a>) -> Element<'a, Message>
             .id(format!("language-server-automatic-{id}")),
         );
     }
-    let mut card = column![
-        row![
-            file_icons::language_tile(id, extensions, 40.),
-            info,
-            actions
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center)
-    ]
+    let mut card = column![focus::action_row(
+        container(
+            row![
+                file_icons::language_tile(id, extensions, 40.),
+                info,
+                actions
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+        )
+        .id(format!("server-actions-{id}"))
+    )]
     .spacing(8);
     if let Some(root) = app.workspace.directory()
         && let Some(option) = app.package_build_option(id)
@@ -146,8 +152,10 @@ pub(super) fn view<'a>(app: &'a App, server: Server<'a>) -> Element<'a, Message>
             .push(
                 row![
                     input,
-                    theme::compact_button(app.i18n.text(Key::ProjectBuildApply))
-                        .on_press_maybe((valid && draft.is_some()).then_some(apply))
+                    theme::compact_button(app.i18n.text(Key::ProjectBuildApply)).keyboard_action(
+                        format!("project-build-apply-{id}"),
+                        (valid && draft.is_some()).then_some(apply)
+                    )
                 ]
                 .spacing(6),
             );
@@ -182,7 +190,10 @@ fn detect(app: &App, language: Language, checking: bool) -> Element<'_, Message>
     )
     .padding([5, 9])
     .style(theme::secondary)
-    .on_press_maybe((!checking).then_some(Message::DetectLanguageServer(language)));
+    .keyboard_action(
+        format!("server-detect-{}", language.id()),
+        (!checking).then_some(Message::DetectLanguageServer(language)),
+    );
     container(action)
         .id(format!("language-server-detect-{}", language.id()))
         .into()

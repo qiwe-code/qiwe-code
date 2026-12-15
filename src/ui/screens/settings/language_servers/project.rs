@@ -75,7 +75,8 @@ pub(super) fn interpreter<'a>(app: &'a App, query: &str) -> Option<Element<'a, M
     .spacing(5)
     .align_y(Alignment::Center);
     if path.is_some() {
-        actions = actions.push(IconButton::Tool.view(
+        actions = actions.push(IconButton::Tool.keyboard_view(
+            "server-reset-project-interpreter",
             &app.i18n,
             Icon::Refresh,
             Key::LanguageServerResetPath,
@@ -116,12 +117,12 @@ pub(super) fn interpreter<'a>(app: &'a App, query: &str) -> Option<Element<'a, M
     ]
     .spacing(8);
     Some(
-        container(
+        container(crate::ui::focus::action_row(
             container(body)
                 .width(Length::Fill)
                 .padding([10, 12])
                 .style(theme::badge),
-        )
+        ))
         .padding([10, 0])
         .width(Length::Fill)
         .into(),

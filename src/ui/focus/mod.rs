@@ -193,6 +193,15 @@ pub(crate) fn inline_strip<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Ele
     })
 }
 
+/// Treat enabled actions as one result for vertical navigation and paging.
+pub(crate) fn action_row<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content: content.into(),
+        scope: Scope::ActionRow,
+    })
+}
+
 /// Traverse a horizontal row of buttons without changing the selected item.
 pub(crate) fn strip<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
@@ -254,6 +263,7 @@ enum Scope {
     Filtered(&'static str),
     Rows(Option<&'static str>),
     InlineStrip,
+    ActionRow,
     Strip { header: bool },
     Inactive,
     Panels([bool; 2]),
@@ -414,6 +424,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                 | Scope::Primary(_)
                 | Scope::Strip { .. }
         );
+        if self.scope == Scope::ActionRow {
+            operation.custom(None, layout.bounds(), &mut ActionBoundary::Start);
+        }
         if panel {
             let preferred = match self.scope {
                 Scope::Primary(id) => Some(iced::widget::Id::new(id)),
@@ -427,6 +440,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
+        if self.scope == Scope::ActionRow {
+            operation.custom(None, layout.bounds(), &mut ActionBoundary::End);
+        }
         if panel {
             operation.custom(
                 None,
@@ -511,7 +527,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     target.map(|index| rows.indices[index])
                 }
                 (
-                    Scope::Strip { .. } | Scope::InlineStrip,
+                    Scope::Strip { .. } | Scope::InlineStrip | Scope::ActionRow,
                     Named::ArrowLeft | Named::ArrowRight | Named::Home | Named::End,
                 ) if modifiers.is_empty() => {
                     let mut count = focusable::count();
@@ -748,6 +764,11 @@ impl Panels {
     }
 }
 
+enum ActionBoundary {
+    Start,
+    End,
+}
+
 struct RowInfo {
     menu: bool,
     depth: usize,
@@ -757,6 +778,7 @@ struct RowInfo {
 
 #[derive(Default)]
 struct TreeRows {
+    action_start: Option<usize>,
     paging: bool,
     entering_height: Option<f32>,
     viewport_height: Option<f32>,
@@ -801,6 +823,14 @@ impl Operation for TreeRows {
         bounds: Rectangle,
         state: &mut dyn std::any::Any,
     ) {
+        if !self.menu
+            && let Some(boundary) = state.downcast_ref::<ActionBoundary>()
+        {
+            self.action_start = match boundary {
+                ActionBoundary::Start => Some(self.fields),
+                ActionBoundary::End => None,
+            };
+        }
         if let Some(row) = state.downcast_ref::<RowInfo>()
             && row.menu == self.menu
         {
@@ -818,9 +848,22 @@ impl Operation for TreeRows {
     fn focusable(
         &mut self,
         id: Option<&iced::widget::Id>,
-        _: Rectangle,
+        bounds: Rectangle,
         field: &mut dyn focusable::Focusable,
     ) {
+        if let Some(start) = self.action_start {
+            if self.fields == start {
+                self.indices.push(start);
+                self.depths.push(0);
+                if self.paging {
+                    self.positions.push(bounds.y);
+                }
+            }
+            if field.is_focused() {
+                self.page_height = self.viewport_height;
+                self.focused = Some((self.depths.len() - 1, None));
+            }
+        }
         self.filter_focused |= field.is_focused() && id.is_some() && id == self.filter.as_ref();
         self.other_focus |= field.is_focused() && self.indices.last() != Some(&self.fields);
         self.fields += 1;
@@ -889,6 +932,7 @@ pub(crate) fn focus_and_reveal<M: Send + 'static>(
 
 #[derive(Default)]
 struct FocusField {
+    action_bounds: Option<Rectangle>,
     id: Option<iced::widget::Id>,
     index: usize,
     target: usize,
@@ -906,6 +950,20 @@ struct ScrollArea {
 }
 
 impl Operation for FocusField {
+    fn custom(
+        &mut self,
+        _: Option<&iced::widget::Id>,
+        bounds: Rectangle,
+        state: &mut dyn std::any::Any,
+    ) {
+        if let Some(boundary) = state.downcast_ref::<ActionBoundary>() {
+            self.action_bounds = match boundary {
+                ActionBoundary::Start => Some(bounds),
+                ActionBoundary::End => None,
+            };
+        }
+    }
+
     fn finish(&self) -> Outcome<()> {
         if self.offsets.is_empty() {
             Outcome::None
@@ -959,6 +1017,16 @@ impl Operation for FocusField {
             .map_or(self.index == self.target, |target| Some(target) == id)
         {
             field.focus();
+            // Keep the row label visible together with the focused action.
+            if let Some(row) = self.action_bounds
+                && self
+                    .ancestors
+                    .iter()
+                    .all(|scroll| row.height <= scroll.bounds.height)
+            {
+                bounds.y = row.y;
+                bounds.height = row.height;
+            }
             for scroll in self.ancestors.iter().rev() {
                 let left = bounds.x - scroll.bounds.x;
                 let top = bounds.y - scroll.bounds.y;

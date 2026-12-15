@@ -210,6 +210,11 @@ folders and project settings. Select **Restore** in **Settings → Archive**. QI
 to its original space. Restore its space first if the space is archived. Restored projects retain
 their pins. Restoring an entry keeps the current project open when available.
 
+Press F6 to switch between settings sections and archived entries. Use Up and Down to select an
+entry. Home, End, Page Up and Page Down navigate long lists. Left and Right switch between
+**Restore** and **Delete**. Press Enter to activate the selected action. Escape cancels the
+confirmation and returns focus to the same entry.
+
 In **Settings → Archive**, choose **Delete** beside a project or space and confirm the deletion.
 Deleting an archived space removes its project entries from the archive as well. QIWE keeps all
 project folders on disk.
