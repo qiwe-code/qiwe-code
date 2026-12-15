@@ -2391,6 +2391,113 @@ fn history_search_preloads_pages_and_branch_changes_invalidate_pending_reads() {
     assert!(state.modules.git.history_error.is_none());
 }
 
+#[tokio::test]
+async fn appending_older_commits_preserves_keyboard_focus_on_the_previous_page() {
+    use iced::keyboard::key::Named;
+    use iced_test::{
+        core::{clipboard, renderer::Headless, widget::operation},
+        runtime::UserInterface,
+    };
+    let mut app = history_state(500, true);
+    let older = app.repository.as_mut().unwrap().commits.split_off(250);
+    let size = iced::Size::new(1080., 720.);
+    let mut renderer =
+        iced_test::renderer::Renderer::new(theme::font(), 16.into(), Some("tiny-skia"))
+            .await
+            .unwrap();
+    app.modules.git.history_scroll_y = 240. * theme::COMMIT_ROW_HEIGHT;
+    app.modules.git.history_loading = true;
+    let mut ui = UserInterface::build(app.view(), size, Default::default(), &mut renderer);
+    ui.operate(
+        &renderer,
+        &mut operation::focusable::focus(app.modules.git.history_row_id(249).into()),
+    );
+    let cache = ui.into_cache();
+    app.repository.as_mut().unwrap().commits.extend(older);
+    app.modules.git.history_loading = false;
+    let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+    let mut messages = Vec::new();
+    ui.update(
+        &[iced_test::simulator::press_key(Named::Enter, None)],
+        iced::mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    let messages = messages
+        .into_iter()
+        .map(crate::app::modules::host_message)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(messages.as_slice(), [Message::SelectCommit(key)] if key == &app.repository.as_ref().unwrap().commits[249].key()),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn keyboard_pages_through_virtual_history_without_selecting_commits() {
+    use iced::keyboard::key::Named;
+    let mut app = history_state(1000, true);
+    let navigate = |app: &App, key| {
+        let mut ui = iced_test::Simulator::with_size(ui_settings(), (1080., 720.), app.view());
+        ui.click(iced::widget::Id::new("branch-refs/heads/main"))
+            .unwrap();
+        ui.tap_key(Named::F6);
+        ui.tap_key(key);
+        let messages = ui
+            .into_messages()
+            .map(crate::app::modules::host_message)
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(
+                messages.as_slice(),
+                [Message::SelectBranch(_), Message::FocusHistory { .. }]
+            ),
+            "{messages:?}"
+        );
+        messages.into_iter().last().unwrap()
+    };
+    let page = navigate(&app, Named::PageDown);
+    assert!(
+        matches!(page,Message::FocusHistory {index,offset,..} if index > 1 && index < 100 && offset == index as f32 * theme::COMMIT_ROW_HEIGHT)
+    );
+    let end = navigate(&app, Named::End);
+    assert!(
+        matches!(
+            end,
+            Message::FocusHistory {
+                index: 999,
+                remaining: 0.,
+                ..
+            }
+        ),
+        "{end:?}"
+    );
+    let _ = app.update(end);
+    assert!(app.modules.git.history_loading);
+    assert!(app.modules.git.selected_commit.is_none());
+    let back = navigate(&app, Named::PageUp);
+    assert!(
+        matches!(back,Message::FocusHistory {index,offset,..} if index > 800 && offset < app.modules.git.history_scroll_y)
+    );
+    let home = navigate(&app, Named::Home);
+    assert!(matches!(
+        home,
+        Message::FocusHistory {
+            index: 0,
+            offset: 0.,
+            ..
+        }
+    ));
+    let _ = app.update(home);
+    assert_eq!(app.modules.git.history_scroll_y, 0.);
+    app.modules.git.query = "Commit 09".into();
+    assert!(matches!(
+        navigate(&app, Named::End),
+        Message::FocusHistory { index: 99, .. }
+    ));
+}
+
 #[test]
 fn commit_history_scroll_reaches_the_oldest_row_and_requests_more() {
     use iced::{Event, mouse};

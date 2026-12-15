@@ -93,6 +93,9 @@ impl State {
     pub(crate) fn filtering(&self) -> bool {
         !self.query.is_empty() || self.filter.user.is_some() || self.filter.date.is_some()
     }
+    pub(crate) fn history_row_id(&self, index: usize) -> String {
+        format!("commit:{}:{index}", self.log_id)
+    }
     pub(crate) fn widget_id(&self, name: &'static str) -> iced::widget::Id {
         if self.log_id == 0 {
             iced::widget::Id::new(name)

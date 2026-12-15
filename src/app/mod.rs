@@ -443,6 +443,11 @@ pub(crate) enum Message {
     RefreshGitRepositories,
     RepositoryLoaded(u64, u64, Result<RepositorySet, Failure>),
     HistoryLoaded(u64, u64, usize, Result<HistoryPage, Failure>),
+    FocusHistory {
+        index: usize,
+        offset: f32,
+        remaining: f32,
+    },
     HistoryScrolled {
         offset: f32,
         remaining: f32,
@@ -853,6 +858,7 @@ impl App {
             | Message::SelectCommit(_)
             | Message::OpenCommitFile(_)
             | Message::LoadMoreHistory
+            | Message::FocusHistory { .. }
             | Message::HistoryScrolled { .. }
             | Message::HistoryLoaded(..)
             | Message::ChangesLoaded(..)
@@ -1088,7 +1094,18 @@ impl App {
             Message::BranchPopup(event) => return self.update_branch_popup(event),
             Message::CloseRepositoryMenu => {
                 self.repository_menu = None;
-                if self.branch_popup.root.take().is_some() {
+                if let Some(root) = self.branch_popup.root.take() {
+                    if let Some(index) = self
+                        .repository
+                        .as_ref()
+                        .and_then(|set| set.repositories.iter().position(|repo| repo.root == root))
+                    {
+                        return iced::widget::operation::focus(if index < 2 {
+                            format!("header-repo-{index}")
+                        } else {
+                            "header-repo-more".to_owned()
+                        });
+                    }
                     return self.focus_active_editor();
                 }
             }
@@ -1930,6 +1947,24 @@ impl App {
                     }
                     Err(error) => self.modules.git.history_error = Some(error),
                 }
+            }
+            Message::FocusHistory {
+                index,
+                offset,
+                remaining,
+            } => {
+                use iced::widget::operation;
+                let git = &self.modules.git;
+                let scroll = operation::scroll_to(
+                    git.widget_id("commit-history"),
+                    operation::AbsoluteOffset { x: 0., y: offset },
+                );
+                let focus = operation::focus(git.history_row_id(index));
+                return Task::batch([
+                    scroll,
+                    focus,
+                    self.update(Message::HistoryScrolled { offset, remaining }),
+                ]);
             }
             Message::HistoryScrolled { offset, remaining } => {
                 self.modules.git.history_scroll_y = offset;

@@ -410,6 +410,48 @@ fn revisiting_a_project_restores_git_before_refresh_and_rejects_stale_responses(
 }
 
 #[test]
+fn keyboard_opens_header_repositories_and_chooses_an_overflow_entry() {
+    use iced::keyboard::{self, key::Named};
+    let mut app = fixture();
+    for name in ["jobs", "worker"] {
+        let mut repo = app.repository.as_ref().unwrap().repositories[0].clone();
+        repo.root = root(name);
+        app.repository.as_mut().unwrap().repositories.push(repo);
+    }
+    let mut reverse = iced_test::simulator::press_key(Named::F6, None);
+    if let iced::Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. }) = &mut reverse {
+        *modifiers = keyboard::Modifiers::SHIFT;
+    }
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+    ui.simulate([reverse.clone()]);
+    ui.tap_key(Named::ArrowRight);
+    ui.tap_key(Named::Enter);
+    let actions = ui.into_messages().collect::<Vec<_>>();
+    assert!(
+        matches!(actions.as_slice(), [Message::BranchPopup(crate::app::branch_popup::Event::Open(path,_))] if path == &root("front")),
+        "{actions:?}"
+    );
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+    ui.simulate([reverse]);
+    ui.tap_key(Named::End);
+    ui.tap_key(Named::Enter);
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert!(app.repository_menu.is_some());
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), (1440., 920.), app.view());
+    ui.tap_key(Named::End);
+    ui.tap_key(Named::Enter);
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.branch_popup.root, Some(root("worker")));
+}
+
+#[test]
 fn header_shows_two_repositories_and_lists_the_rest_with_their_current_branches() {
     for language in [Language::English, Language::Russian, Language::Spanish] {
         let mut app = fixture();

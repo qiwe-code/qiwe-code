@@ -5952,6 +5952,19 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-git-history-pages",
+        "category": "added",
+        "text": {
+          "en": "Use Page Up and Page Down in long commit lists. Choose repositories from the header with the keyboard.",
+          "ru": "Листайте историю коммитов с помощью Page Up и Page Down. Выбирайте репозитории в заголовке с клавиатуры.",
+          "es": "Usa Re Pág y Av Pág en listas largas de commits. Elige repositorios en la cabecera con el teclado."
+        },
+        "sources": [
+          "src/modules/git/view/mod.rs",
+          "src/ui/screens/header_repositories.rs"
+        ]
+      },
+      {
         "id": "keyboard-git-log-controls",
         "category": "added",
         "text": {

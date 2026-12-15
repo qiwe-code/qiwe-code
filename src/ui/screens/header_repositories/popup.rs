@@ -168,9 +168,11 @@ pub(super) fn view<'a>(app: &'a App, repo: &'a Repository) -> Element<'a, Messag
     let top = row![
         sized_icon(Icon::Search, theme::MUTED, 16.),
         field,
-        context_menu::anchored(container(gear).id("branch-options"), |point| event(
-            Event::Settings(Some(point))
-        ))
+        focus::menu_trigger(
+            "header-branch-options",
+            container(gear).id("branch-options"),
+            |point| event(Event::Settings(Some(point)))
+        )
     ]
     .align_y(Alignment::Center)
     .spacing(6);

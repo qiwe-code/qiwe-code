@@ -647,6 +647,15 @@ branch filter, selected commit, and pane layout. Open the arrow menu and choose 
 Editor Tab** to place a log alongside source files. Close additional logs with their close buttons.
 Switching projects clears these logs. Both locations use compact, single-line commit rows.
 
+Press Shift+F6 from the first workspace panel to reach the repository buttons in the header. Use
+Left and Right to choose a repository. Press Enter to open its branches. For additional
+repositories, open the arrow menu and use Up and Down. Press Tab in the branch search field to reach
+settings and branch actions.
+
+In the commit list, Up and Down move one row. Page Up and Page Down move one screen. Home and End
+move to the first and last loaded results. Moving near the end loads older commits. Press Down on
+the last result to retry a failed request. Press Enter to open the focused commit.
+
 Use F6 or Shift+F6 to move between log tabs, filters, branch tools, lists and commit file actions.
 Use Left and Right on tabs and commit file actions. Tab and Shift+Tab move between filters or branch
 tools. Enter or Space activates a button. Use Up and Down in menus. Press Tab to reach the search

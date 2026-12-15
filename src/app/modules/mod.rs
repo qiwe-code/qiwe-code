@@ -441,6 +441,15 @@ pub(super) fn git_event(event: crate::modules::git::Event) -> Message {
         E::SelectCommit(v) => Message::SelectCommit(v),
         E::Explain(target, agent) => Message::Explain(super::explain::Event::Choose(target, agent)),
         E::CopyCommitId(v) => Message::CopyCommitId(v),
+        E::FocusHistory {
+            index,
+            offset,
+            remaining,
+        } => Message::FocusHistory {
+            index,
+            offset,
+            remaining,
+        },
         E::HistoryScrolled { offset, remaining } => Message::HistoryScrolled { offset, remaining },
         E::LoadMoreHistory => Message::LoadMoreHistory,
         E::OpenCommitFile(v) => Message::OpenCommitFile(v),

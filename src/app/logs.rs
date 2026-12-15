@@ -294,6 +294,7 @@ impl App {
             | Message::ToggleCommitFolder(_)
             | Message::ChangesLoaded(..)
             | Message::HistoryLoaded(..)
+            | Message::FocusHistory { .. }
             | Message::HistoryScrolled { .. }
             | Message::LoadMoreHistory
             | Message::RepositoryLoaded(..)

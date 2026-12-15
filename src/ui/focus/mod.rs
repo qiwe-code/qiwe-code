@@ -40,6 +40,7 @@ impl<'a, M: Clone + 'a> KeyboardButton<'a, M> for iced::widget::Button<'a, M> {
 
 pub(crate) fn modal_scope<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     Element::new(Input {
+        navigation: None,
         content,
         scope: Scope::Modal,
     })
@@ -47,6 +48,7 @@ pub(crate) fn modal_scope<'a, Message: 'a>(content: Element<'a, Message>) -> Ele
 
 pub(crate) fn form<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     Element::new(Input {
+        navigation: None,
         content,
         scope: Scope::Form,
     })
@@ -106,6 +108,7 @@ pub(crate) fn file_list<'a, Message: 'a>(
     popup: bool,
 ) -> Element<'a, Message> {
     Element::new(Input {
+        navigation: None,
         content,
         scope: Scope::Tree { popup },
     })
@@ -114,6 +117,7 @@ pub(crate) fn file_list<'a, Message: 'a>(
 /// Include a region in F6 traversal without intercepting its own editing keys.
 pub(crate) fn panel<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Element::new(Input {
+        navigation: None,
         content: content.into(),
         scope: Scope::Panel,
     })
@@ -130,6 +134,7 @@ pub(crate) fn primary_field<'a, M: 'a>(
     id: &'static str,
 ) -> Element<'a, M> {
     Element::new(Input {
+        navigation: None,
         content: form(content.into()),
         scope: Scope::Primary(id),
     })
@@ -141,12 +146,22 @@ pub(crate) fn strip<'a, M: 'a>(
     enabled: bool,
 ) -> Element<'a, M> {
     Element::new(Input {
+        navigation: None,
         content: content.into(),
         scope: if enabled {
-            Scope::Strip
+            Scope::Strip { header: false }
         } else {
             Scope::Inactive
         },
+    })
+}
+
+/// Put header controls before the first workspace panel in the reverse F6 cycle.
+pub(crate) fn header_strip<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content: content.into(),
+        scope: Scope::Strip { header: true },
     })
 }
 
@@ -155,6 +170,7 @@ pub(crate) fn panels<'a, Message: 'a>(
     shortcuts: &crate::domain::shortcuts::Shortcuts,
 ) -> Element<'a, Message> {
     Element::new(Input {
+        navigation: None,
         content,
         scope: Scope::Panels([shortcuts.claims_f6(false), shortcuts.claims_f6(true)]),
     })
@@ -162,6 +178,7 @@ pub(crate) fn panels<'a, Message: 'a>(
 
 pub(crate) fn settings<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     Element::new(Input {
+        navigation: None,
         content,
         scope: Scope::Settings,
     })
@@ -169,6 +186,7 @@ pub(crate) fn settings<'a, Message: 'a>(content: Element<'a, Message>) -> Elemen
 
 pub(crate) fn menu<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     Element::new(Input {
+        navigation: None,
         content,
         scope: Scope::Menu,
     })
@@ -179,7 +197,7 @@ enum Scope {
     Modal,
     Panel,
     Primary(&'static str),
-    Strip,
+    Strip { header: bool },
     Inactive,
     Panels([bool; 2]),
     Settings,
@@ -188,9 +206,31 @@ enum Scope {
     Tree { popup: bool },
 }
 
+/// Let a virtual list request rows outside the current widget range.
+pub(crate) fn virtual_list<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    first_visible: iced::widget::Id,
+    navigate: impl Fn(usize, Named) -> Option<M> + 'a,
+) -> Element<'a, M> {
+    Element::new(Input {
+        content: content.into(),
+        scope: Scope::Tree { popup: false },
+        navigation: Some(Navigation {
+            first_visible,
+            navigate: Box::new(navigate),
+        }),
+    })
+}
+
+struct Navigation<'a, M> {
+    first_visible: iced::widget::Id,
+    navigate: Box<dyn Fn(usize, Named) -> Option<M> + 'a>,
+}
+
 struct Input<'a, Message> {
     content: Element<'a, Message>,
     scope: Scope,
+    navigation: Option<Navigation<'a, Message>>,
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
@@ -222,12 +262,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
     ) {
         let panel = matches!(
             self.scope,
-            Scope::Tree { popup: false } | Scope::Panel | Scope::Primary(_) | Scope::Strip
+            Scope::Tree { popup: false } | Scope::Panel | Scope::Primary(_) | Scope::Strip { .. }
         );
         if panel {
             let preferred = match self.scope {
                 Scope::Primary(id) => Some(iced::widget::Id::new(id)),
-                _ => None,
+                _ => self
+                    .navigation
+                    .as_ref()
+                    .map(|nav| nav.first_visible.clone()),
             };
             operation.custom(None, layout.bounds(), &mut PanelBoundary::Start(preferred));
         }
@@ -235,7 +278,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
         if panel {
-            operation.custom(None, layout.bounds(), &mut PanelBoundary::End);
+            operation.custom(
+                None,
+                layout.bounds(),
+                &mut PanelBoundary::End {
+                    header: matches!(self.scope, Scope::Strip { header: true }),
+                },
+            );
         }
     }
     fn update(
@@ -271,6 +320,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     | Named::ArrowLeft
                     | Named::ArrowRight
                     | Named::Home
+                    | Named::PageUp
+                    | Named::PageDown
                     | Named::End,
                 ) if modifiers.is_empty() => {
                     let mut rows = TreeRows {
@@ -278,6 +329,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                         ..Default::default()
                     };
                     self.operate(tree, layout, renderer, &mut rows);
+                    if let Some(nav) = &self.navigation
+                        && let Some((row, _)) = rows.focused
+                        && let Some(message) = (nav.navigate)(row, *key)
+                    {
+                        shell.publish(message);
+                        shell.capture_event();
+                        return;
+                    }
                     let target = if matches!(self.scope, Scope::Menu | Scope::Tree { popup: true })
                         && rows.focused.is_none()
                         && !rows.depths.is_empty()
@@ -293,9 +352,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     };
                     target.map(|index| rows.indices[index])
                 }
-                (Scope::Strip, Named::ArrowLeft | Named::ArrowRight | Named::Home | Named::End)
-                    if modifiers.is_empty() =>
-                {
+                (
+                    Scope::Strip { .. },
+                    Named::ArrowLeft | Named::ArrowRight | Named::Home | Named::End,
+                ) if modifiers.is_empty() => {
                     let mut count = focusable::count();
                     self.operate(
                         tree,
@@ -314,7 +374,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     }
                 }
                 (
-                    Scope::Form | Scope::Modal | Scope::Settings | Scope::Menu | Scope::Strip,
+                    Scope::Form
+                    | Scope::Modal
+                    | Scope::Settings
+                    | Scope::Menu
+                    | Scope::Strip { .. },
                     Named::Tab,
                 ) if modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT => {
                     let mut count = focusable::count();
@@ -327,7 +391,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     match count.finish() {
                         Outcome::Some(count)
                             if count.total > 0
-                                && (!matches!(self.scope, Scope::Form | Scope::Strip)
+                                && (!matches!(self.scope, Scope::Form | Scope::Strip { .. })
                                     || count.focused.is_some()) =>
                         {
                             Some(if modifiers.shift() {
@@ -439,7 +503,7 @@ pub(crate) struct FocusedShell;
 
 enum PanelBoundary {
     Start(Option<iced::widget::Id>),
-    End,
+    End { header: bool },
 }
 
 #[derive(Default)]
@@ -448,6 +512,7 @@ struct Panels {
     start: Option<usize>,
     preferred: Option<iced::widget::Id>,
     targets: Vec<usize>,
+    first_panel: usize,
     active: Option<usize>,
     shell: bool,
 }
@@ -472,11 +537,14 @@ impl Operation for Panels {
                 self.start = Some(self.index);
                 self.preferred = preferred.clone();
             }
-            Some(PanelBoundary::End) => {
+            Some(PanelBoundary::End { header }) => {
                 if let Some(start) = self.start.take()
                     && self.index > start
                 {
                     self.targets.push(start);
+                    if *header {
+                        self.first_panel = self.targets.len();
+                    }
                 }
             }
             None => {}
@@ -506,9 +574,10 @@ impl Panels {
             return None;
         }
         let index = if reverse {
-            (self.active.unwrap_or(0) + count - 1) % count
+            (self.active.unwrap_or(self.first_panel) + count - 1) % count
         } else {
-            self.active.map_or(0, |index| (index + 1) % count)
+            self.active
+                .map_or(self.first_panel % count, |index| (index + 1) % count)
         };
         Some(self.targets[index])
     }

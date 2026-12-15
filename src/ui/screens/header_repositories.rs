@@ -9,7 +9,7 @@ use crate::{
     domain::repository::Repository,
     i18n::Key,
     ui::{
-        context_menu, ellipsis,
+        context_menu, ellipsis, focus,
         icons::{Icon, icon, sized_icon},
         theme, tooltip,
     },
@@ -50,9 +50,10 @@ pub(super) fn controls(app: &App) -> Element<'_, Message> {
         } else {
             crate::ui::presentation::short(&branch, 24)
         };
-        let root = repo.root.clone();
+        let root = &repo.root;
         badges = badges.push(tooltip::view(
-            context_menu::anchored(
+            focus::menu_trigger(
+                format!("header-repo-{index}"),
                 container(
                     button(
                         row![
@@ -85,7 +86,8 @@ pub(super) fn controls(app: &App) -> Element<'_, Message> {
     }
     if repos.repositories.len() > 2 {
         badges = badges.push(tooltip::view(
-            context_menu::anchored(
+            focus::menu_trigger(
+                "header-repo-more",
                 container(
                     button(icon(Icon::Down, theme::MUTED))
                         .padding([4, 8])
@@ -98,7 +100,7 @@ pub(super) fn controls(app: &App) -> Element<'_, Message> {
             tooltip::Position::Bottom,
         ));
     }
-    badges.into()
+    focus::header_strip(badges)
 }
 
 pub(super) fn options_overlay<'a>(
@@ -154,7 +156,7 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                 let branch = head(app, repo);
                 items = items.push(tooltip::view(
                     container(
-                        button(
+                        context_menu::row(
                             row![
                                 icon(Icon::Branch, theme::MUTED),
                                 column![
@@ -168,8 +170,6 @@ pub(super) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
                             .align_y(Alignment::Center),
                         )
                         .on_press(Message::BranchPopup(Event::Open(repo.root.clone(), point)))
-                        .padding(context_menu::ROW_PADDING)
-                        .width(Length::Fill)
                         .height(theme::HEADER_REPOSITORY_ROW_HEIGHT)
                         .style(theme::action(repos.active_root == repo.root)),
                     )

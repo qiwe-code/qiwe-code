@@ -514,7 +514,7 @@ fn branches<'a>(app: View<'a>, width: f32) -> Element<'a, Message> {
     .width(Length::Fill)
     .height(Length::Fill)
     .style(theme::scroll);
-    let mut contents = column![header, focus::file_list(list.into(), false)];
+    let mut contents = column![focus::panel(header), focus::file_list(list.into(), false)];
     if !app.state.branch_selection.selected.is_empty() {
         contents = contents.push(column![
             divider(),
@@ -683,7 +683,7 @@ fn commit_table<'a>(
                     Key::NoResults
                 }
             ),
-            history_footer(app),
+            focus::panel(history_footer(app)),
         ]
         .height(Length::Fill)
         .into();
@@ -951,36 +951,42 @@ fn commit_table<'a>(
             .height(theme::COMMIT_ROW_HEIGHT);
         let target = key.clone();
         let action = Message::SelectCommit(key);
-        rows.push((
-            start + index,
-            context_menu::trigger(
-                container(focus::tree_row(
-                    format!("commit:{}:{}", target.root.display(), target.id),
-                    button(item)
-                        .on_press(action.clone())
-                        .width(Length::Fill)
-                        .padding([0, 6])
-                        .style(theme::action(selected)),
-                    action,
-                    0,
-                    None,
-                    None,
+        rows.push(context_menu::trigger(
+            container(focus::tree_row(
+                app.state.history_row_id(start + index),
+                button(item)
+                    .on_press(action.clone())
+                    .width(Length::Fill)
+                    .padding([0, 6])
+                    .style(theme::action(selected)),
+                action,
+                0,
+                None,
+                None,
+            ))
+            .id(format!("git-commit-{}", target.id)),
+            move |point| {
+                history::event(crate::modules::git::actions::history::Event::Menu(
+                    target.clone(),
+                    point,
                 ))
-                .id(format!("git-commit-{}", target.id)),
-                move |point| {
-                    history::event(crate::modules::git::actions::history::Event::Menu(
-                        target.clone(),
-                        point,
-                    ))
-                },
-            ),
+            },
         ));
     }
-    container(focus::file_list(
+    let total = matching.len();
+    let height = theme::COMMIT_ROW_HEIGHT;
+    let visible = (available_height - 16.).max(height);
+    let maximum = (total as f32 * height - visible).max(0.);
+    let offset = app.state.history_scroll_y.min(maximum);
+    let first = (offset / height).ceil() as usize;
+    let can_load = repo.next_history.is_some() && !app.loading && !app.state.history_loading;
+    container(focus::virtual_list(
         scrollable(
             column![
                 space().height(start as f32 * theme::COMMIT_ROW_HEIGHT),
-                iced::widget::keyed_column(rows),
+                // Appending a page keeps the existing row states in place.
+                // Each control resets its own state when its row ID changes.
+                Column::with_children(rows),
                 space().height((matching.len() - end) as f32 * theme::COMMIT_ROW_HEIGHT),
                 container(history_footer(app)).width(available_width),
                 space().height(16),
@@ -998,9 +1004,49 @@ fn commit_table<'a>(
             horizontal: scrollable::Scrollbar::default(),
         })
         .height(Length::Fill)
-        .width(Length::Fill)
-        .into(),
-        false,
+        .width(Length::Fill),
+        app.state.history_row_id(first.min(total - 1)).into(),
+        move |row, key| {
+            use iced::keyboard::key::Named;
+            let current = start + row;
+            let page = (visible / height).floor() as usize;
+            if current == total - 1
+                && matches!(key, Named::ArrowDown | Named::PageDown | Named::End)
+                && can_load
+            {
+                return Some(Message::LoadMoreHistory);
+            }
+            let target = match key {
+                Named::ArrowUp => current.saturating_sub(1),
+                Named::ArrowDown => current + 1,
+                Named::PageUp => current.saturating_sub(page),
+                Named::PageDown => current + page,
+                Named::Home => 0,
+                Named::End => total - 1,
+                _ => return None,
+            }
+            .min(total - 1);
+            let top = target as f32 * height;
+            let desired = match key {
+                Named::PageUp => offset - page as f32 * height,
+                Named::PageDown => offset + page as f32 * height,
+                _ => offset,
+            };
+            let y = desired
+                .clamp(top - (visible - height), top)
+                .clamp(0., maximum);
+            if y == offset
+                && !matches!(key, Named::PageUp | Named::PageDown)
+                && (start..end).contains(&target)
+            {
+                return None;
+            }
+            Some(Message::FocusHistory {
+                index: target,
+                offset: y,
+                remaining: maximum - y,
+            })
+        },
     ))
     .width(Length::Fill)
     .height(Length::Fill)
@@ -1033,7 +1079,10 @@ fn history_footer<'a>(app: View<'a>) -> Element<'a, Message> {
         } else {
             Key::LoadOlderCommits
         }))
-        .on_press_maybe((!app.loading).then_some(Message::LoadMoreHistory)),
+        .keyboard_action(
+            app.state.widget_id("load-older"),
+            (!app.loading).then_some(Message::LoadMoreHistory),
+        ),
     );
     container(content).padding(12).center_x(Length::Fill).into()
 }
@@ -1296,6 +1345,11 @@ pub(crate) enum Event {
         crate::domain::explain::Agent,
     ),
     CopyCommitId(String),
+    FocusHistory {
+        index: usize,
+        offset: f32,
+        remaining: f32,
+    },
     HistoryScrolled {
         offset: f32,
         remaining: f32,
