@@ -23,7 +23,8 @@ Deployment start collapsed after each application restart.
 Git, Pipelines, and Docker use 34-pixel panel headers. Click in Git or Pipelines and press **Cmd+F**
 on macOS or **Ctrl+F** on Windows and Linux to focus the panel search. Git searches commits.
 Pipelines searches runs by title, branch, status, commit, or number. Inside a run, search filters
-its jobs.
+its jobs. Use F6 to reach the search field. Press Down or Up to enter the results. See
+[pipeline navigation](workspace.md#pipelines) for stage popups and job controls.
 
 Git owns history panels, branch selection, branch operations, and their presentation state.
 Pipelines owns run lists, job details, status popups, caches, and provider adapters.

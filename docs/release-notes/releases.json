@@ -5952,6 +5952,20 @@
     "source": null,
     "items": [
       {
+        "id": "keyboard-pipelines",
+        "category": "added",
+        "text": {
+          "en": "Browse pipeline runs, stage popups and jobs with the keyboard. Press Enter on a run to see its jobs.",
+          "ru": "Управляйте запусками, этапами и заданиями в Pipelines с клавиатуры. Нажмите Enter на запуске, чтобы увидеть задания.",
+          "es": "Recorre ejecuciones, etapas y tareas con el teclado. Pulsa Intro en una ejecución para ver sus tareas."
+        },
+        "sources": [
+          "src/modules/pipelines/view/mod.rs",
+          "src/modules/pipelines/view/jobs.rs",
+          "src/modules/pipelines/view/overview.rs"
+        ]
+      },
+      {
         "id": "keyboard-recording-focus",
         "category": "fixed",
         "text": {

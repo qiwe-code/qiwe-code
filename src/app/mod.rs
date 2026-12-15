@@ -2260,7 +2260,20 @@ impl App {
                 } else {
                     Task::none()
                 };
-                return Task::batch([pipelines, jobs, self.save()]);
+                let focus = if id != ModuleId::Pipelines {
+                    Task::none()
+                } else if !open {
+                    iced::widget::operation::focus(format!("text-editor-{}", self.preview().id))
+                } else if self
+                    .active_repository()
+                    .and_then(|repo| repo.remote.as_ref())
+                    .is_some_and(|remote| remote.provider.is_none())
+                {
+                    iced::widget::operation::focus("pipeline-provider-github")
+                } else {
+                    iced::widget::operation::focus("pipeline-search")
+                };
+                return Task::batch([pipelines, jobs, self.save(), focus]);
             }
             Message::Resize(event) => {
                 self.modules.pipelines.jobs.overview.popup = None;
@@ -2272,11 +2285,20 @@ impl App {
                 .git
                 .git_panes
                 .resize(event.split, event.ratio.clamp(0.12, 0.88)),
-            Message::RefreshPipelines => return self.request_pipelines(true),
+            Message::RefreshPipelines => {
+                return Task::batch([
+                    self.request_pipelines(true),
+                    iced::widget::operation::focus("pipeline-search"),
+                ]);
+            }
             Message::PollPipelines => return self.load_pipelines(),
             Message::PipelineSearch(value) => {
                 if self.modules.pipelines.jobs.selected.is_some() {
                     self.modules.pipelines.job_query = value;
+                    return iced::widget::operation::scroll_to(
+                        "pipeline-jobs",
+                        iced::widget::operation::AbsoluteOffset { x: 0., y: 0. },
+                    );
                 } else {
                     self.modules.pipelines.query = value;
                     let overview = &mut self.modules.pipelines.jobs.overview;
@@ -2359,7 +2381,11 @@ impl App {
                     self.workspace
                         .providers
                         .insert(remote.host.clone(), provider);
-                    return Task::batch([self.load_pipelines(), self.save()]);
+                    return Task::batch([
+                        self.load_pipelines(),
+                        self.save(),
+                        iced::widget::operation::focus("pipeline-search"),
+                    ]);
                 }
             }
             Message::SignIn => return self.begin_auth(),

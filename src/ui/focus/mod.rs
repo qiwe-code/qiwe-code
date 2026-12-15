@@ -163,6 +163,15 @@ pub(crate) fn primary_field<'a, M: 'a>(
     })
 }
 
+/// Use horizontal arrows within one row of a larger focus region.
+pub(crate) fn inline_strip<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(Input {
+        navigation: None,
+        content: content.into(),
+        scope: Scope::InlineStrip,
+    })
+}
+
 /// Traverse a horizontal row of buttons without changing the selected item.
 pub(crate) fn strip<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
@@ -222,6 +231,7 @@ enum Scope {
     Primary(&'static str),
     Filtered(&'static str),
     Rows,
+    InlineStrip,
     Strip { header: bool },
     Inactive,
     Panels([bool; 2]),
@@ -442,6 +452,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     | Named::End,
                 ) if modifiers.is_empty() => {
                     let mut rows = TreeRows {
+                        paging: matches!(key, Named::PageUp | Named::PageDown),
                         menu: self.scope == Scope::Menu,
                         filter: match self.scope {
                             Scope::Filtered(id) => Some(iced::widget::Id::new(id)),
@@ -474,7 +485,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Input<'_, Message> {
                     target.map(|index| rows.indices[index])
                 }
                 (
-                    Scope::Strip { .. },
+                    Scope::Strip { .. } | Scope::InlineStrip,
                     Named::ArrowLeft | Named::ArrowRight | Named::Home | Named::End,
                 ) if modifiers.is_empty() => {
                     let mut count = focusable::count();
@@ -713,6 +724,11 @@ struct RowInfo {
 
 #[derive(Default)]
 struct TreeRows {
+    paging: bool,
+    entering_height: Option<f32>,
+    viewport_height: Option<f32>,
+    page_height: Option<f32>,
+    positions: Vec<f32>,
     menu: bool,
     fields: usize,
     filter: Option<iced::widget::Id>,
@@ -725,20 +741,42 @@ struct TreeRows {
 
 impl Operation for TreeRows {
     fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        let previous = self.viewport_height;
+        if let Some(height) = self.entering_height.take() {
+            self.viewport_height = Some(height);
+        }
         visit(self);
+        self.viewport_height = previous;
+    }
+
+    fn scrollable(
+        &mut self,
+        _: Option<&iced::widget::Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        _: Vector,
+        _: &mut dyn operation::Scrollable,
+    ) {
+        if self.paging && content.height > bounds.height {
+            self.entering_height = Some(bounds.height);
+        }
     }
 
     fn custom(
         &mut self,
         _: Option<&iced::widget::Id>,
-        _: Rectangle,
+        bounds: Rectangle,
         state: &mut dyn std::any::Any,
     ) {
         if let Some(row) = state.downcast_ref::<RowInfo>()
             && row.menu == self.menu
         {
             self.indices.push(self.fields);
+            if self.paging {
+                self.positions.push(bounds.y);
+            }
             if row.focused {
+                self.page_height = self.viewport_height;
                 self.focused = Some((self.depths.len(), row.expanded));
             }
             self.depths.push(row.depth);
@@ -770,6 +808,25 @@ impl TreeRows {
         match key {
             Named::Home => Some(0),
             Named::End => Some(self.depths.len() - 1),
+            Named::PageUp | Named::PageDown if self.paging => {
+                let last = self.positions.len() - 1;
+                let y = self.positions[index];
+                let height = self.page_height.unwrap_or(f32::INFINITY);
+                if key == Named::PageDown {
+                    Some(
+                        (index + 1..=last)
+                            .find(|&i| self.positions[i] - y >= height)
+                            .unwrap_or(last),
+                    )
+                } else {
+                    Some(
+                        (0..index)
+                            .rev()
+                            .find(|&i| y - self.positions[i] >= height)
+                            .unwrap_or(0),
+                    )
+                }
+            }
             Named::ArrowUp => Some(index.saturating_sub(1)),
             Named::ArrowDown => Some((index + 1).min(self.depths.len() - 1)),
             Named::ArrowLeft if expanded != Some(true) => self.depths[..index]

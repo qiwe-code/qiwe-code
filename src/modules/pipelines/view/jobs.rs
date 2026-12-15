@@ -1,5 +1,5 @@
 use super::{Event as Message, View};
-use super::{center_message, divider, icon_button, short, status};
+use super::{center_message, divider, short, status};
 use crate::domain::{
     Failure,
     jobs::{Action, JobAction},
@@ -9,6 +9,10 @@ use crate::modules::pipelines::jobs::Event;
 use crate::ui::presentation::error_key;
 use crate::ui::theme::iced;
 use crate::ui::tooltip;
+use crate::ui::{
+    focus::{self, KeyboardButton},
+    presentation::IconButton,
+};
 use crate::{
     i18n::Key,
     ui::{
@@ -46,9 +50,9 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                 .spacing(6)
                 .align_y(Alignment::Center)
             )
-            .on_press(Message::Jobs(Event::Back))
             .padding([6, 8])
             .style(theme::action(false))
+            .keyboard_action("jobs-return", Message::Jobs(Event::Back))
         )
         .id("jobs-back"),
         text(short(&title, 60))
@@ -56,19 +60,19 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             .font(theme::semibold())
             .wrapping(text::Wrapping::None)
             .width(Length::Fill),
-        icon_button(
+        IconButton::Header.keyboard_view(
+            "jobs-refresh",
             app.i18n,
             Icon::Refresh,
             Key::Refresh,
-            Message::Jobs(Event::Refresh),
-            false
+            Some(Message::Jobs(Event::Refresh))
         ),
-        icon_button(
+        IconButton::Header.keyboard_view(
+            "jobs-pipeline-link",
             app.i18n,
             Icon::External,
             Key::OpenBrowser,
-            Message::OpenUrl(run.url.clone()),
-            false
+            Some(Message::OpenUrl(run.url.clone()))
         ),
     ]
     .spacing(8)
@@ -84,10 +88,13 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             container(
                 theme::compact_button(app.i18n.text(Key::CancelPipeline))
                     .style(theme::action(false))
-                    .on_press_maybe((!busy).then_some(Message::Jobs(Event::Control(
-                        run.id,
-                        Action::CancelPipeline,
-                    )))),
+                    .keyboard_action(
+                        "jobs-cancel-pipeline",
+                        (!busy).then_some(Message::Jobs(Event::Control(
+                            run.id,
+                            Action::CancelPipeline,
+                        ))),
+                    ),
             )
             .id("cancel-pipeline"),
         );
@@ -126,11 +133,14 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                 } else {
                     Key::Refresh
                 }))
-                .on_press(if access {
-                    Message::SignIn
-                } else {
-                    Message::Jobs(Event::Refresh)
-                }),
+                .keyboard_action(
+                    "jobs-retry",
+                    if access {
+                        Message::SignIn
+                    } else {
+                        Message::Jobs(Event::Refresh)
+                    }
+                ),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
@@ -163,37 +173,48 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             }
             found = true;
             let expanded = !query.is_empty() || !app.state.jobs.collapsed.contains(&stage_key);
-            body = body.push(
-                container(
+            let label = row![
+                text(
+                    stage
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| app.i18n.text(Key::Jobs))
+                )
+                .size(13)
+                .font(theme::semibold()),
+                text(jobs.len()).size(11).style(theme::FAINT.text()),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            let heading = if query.is_empty() {
+                let toggle = Message::Jobs(Event::ToggleStage(stage_key.clone()));
+                focus::tree_row(
+                    format!("jobs-stage-{stage_key}"),
                     button(
-                        row![
-                            file_icons::chevron(expanded),
-                            text(
-                                stage
-                                    .name
-                                    .clone()
-                                    .unwrap_or_else(|| app.i18n.text(Key::Jobs))
-                            )
-                            .size(13)
-                            .font(theme::semibold()),
-                            text(jobs.len()).size(11).style(theme::FAINT.text()),
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center),
+                        row![file_icons::chevron(expanded), label]
+                            .spacing(8)
+                            .align_y(Alignment::Center),
                     )
                     .padding([6, 4])
                     .width(Length::Fill)
                     .style(theme::action(false))
-                    .on_press(Message::Jobs(Event::ToggleStage(stage_key))),
+                    .on_press(toggle.clone()),
+                    toggle.clone(),
+                    0,
+                    Some(expanded),
+                    Some(toggle),
                 )
-                .id(format!("job-stage-{index}")),
-            );
+            } else {
+                container(label).padding([6, 4]).into()
+            };
+            body = body.push(container(heading).id(format!("job-stage-{index}")));
             if !expanded {
                 continue;
             }
             for job in jobs {
                 let (key, color) = status(&job.status);
-                let mut item = row![
+                let open = Message::OpenUrl(job.url.clone());
+                let summary = row![
                     text(app.i18n.text(key))
                         .size(12)
                         .style(color.text())
@@ -206,26 +227,39 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center);
+                let mut item = row![focus::tree_row(
+                    format!("jobs-entry-{}", job.id),
+                    container(summary).width(Length::Fill),
+                    open.clone(),
+                    usize::from(query.is_empty()),
+                    None,
+                    Some(open.clone())
+                )]
+                .spacing(10)
+                .align_y(Alignment::Center);
                 for action in &job.actions {
                     let label = action_label(provider, *action);
                     item = item.push(
                         container(
                             theme::compact_button(app.i18n.text(label))
                                 .style(theme::action(false))
-                                .on_press_maybe((!busy).then_some(Message::Jobs(Event::Control(
-                                    run.id,
-                                    Action::Job(job.id, *action),
-                                )))),
+                                .keyboard_action(
+                                    format!("jobs-control-{}-{action:?}", job.id),
+                                    (!busy).then_some(Message::Jobs(Event::Control(
+                                        run.id,
+                                        Action::Job(job.id, *action),
+                                    ))),
+                                ),
                         )
                         .id(format!("job-action-{}-{action:?}", job.id)),
                     );
                 }
-                item = item.push(icon_button(
+                item = item.push(IconButton::Header.keyboard_view(
+                    format!("jobs-link-{}", job.id),
                     app.i18n,
                     Icon::External,
                     Key::OpenBrowser,
-                    Message::OpenUrl(job.url.clone()),
-                    false,
+                    Some(open),
                 ));
                 body = body.push(super::overview::explain_job(
                     container(item)

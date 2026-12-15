@@ -852,6 +852,20 @@ identifier to see the full value and the copy action.
 The pipeline button appears when the repository has a network remote. QIWE Code prefers `origin`,
 then the first configured remote. Local filesystem remotes do not enable pipelines.
 
+Press Command+6 on macOS or Ctrl+6 on Windows and Linux to toggle the panel. F6 moves focus between
+panels. Use Left and Right to choose a provider and Enter to confirm.
+
+In the search field, press Down for the first match or Up for the last. Use Up, Down, Page Up, Page
+Down, Home and End to navigate results. Press Enter on a run to list its jobs. Space opens the run
+on the provider site. Use Tab to reach status icons and Left or Right to move between them. Press
+Enter to open the popup. Use arrows to browse jobs and Tab to reach action buttons. Escape dismisses
+the popup.
+
+In the job list, use Left and Right to collapse or expand stages. A filter expands matching stages
+and lets you navigate directly between matching jobs. Press Enter on a job to open its provider page
+and view its logs. Use Tab or Shift+Tab to reach action buttons. Enter or Space activates the
+focused button. Press Escape to return to the run list.
+
 Known GitHub and GitLab hostnames select their provider automatically. For other hostnames, choose
 GitHub or GitLab once. QIWE Code remembers this choice for that host. SSH transport ports do not
 become API ports.

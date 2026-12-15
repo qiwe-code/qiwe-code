@@ -8,7 +8,8 @@ use crate::modules::pipelines::{
     },
 };
 
-use super::{divider, icon_button, jobs, status};
+use super::{divider, jobs, status};
+use crate::ui::focus::{self, KeyboardButton};
 use crate::ui::presentation::IconButton;
 use crate::ui::theme::iced;
 use crate::ui::tooltip;
@@ -77,7 +78,8 @@ pub(super) fn chain<'a>(app: View<'a>, run: &'a Pipeline) -> Element<'a, Message
                     .style(theme::MUTED.text())
             ]
             .spacing(4);
-            let node = context_menu::anchored(
+            let node = focus::menu_trigger(
+                format!("status-{id}"),
                 tooltip::view(
                     container(status::badge(value, selected)).id(id),
                     hint,
@@ -129,7 +131,7 @@ pub(super) fn chain<'a>(app: View<'a>, run: &'a Pipeline) -> Element<'a, Message
         .width(Length::Fill)
         .height(36)
         .style(theme::scroll);
-    let mut content = column![chain].spacing(2);
+    let mut content = column![focus::inline_strip(chain)].spacing(2);
     if let Some(error) = entry.error {
         content = content.push(retry(app, run.id, error));
     }
@@ -142,12 +144,12 @@ fn retry<'a>(app: View<'a>, id: u64, error: Failure) -> Element<'a, Message> {
             .size(11)
             .style(theme::RED.text())
             .width(Length::Fill),
-        container(icon_button(
+        container(IconButton::Header.keyboard_view(
+            format!("pipeline-retry-{id}"),
             app.i18n,
             Icon::Refresh,
             Key::Refresh,
-            message(Event::Refresh(id)),
-            false
+            Some(message(Event::Refresh(id)))
         ))
         .id(format!("pipeline-overview-retry-{id}")),
     ]
@@ -222,21 +224,22 @@ pub(crate) fn overlay<'a>(app: View<'a>, base: Element<'a, Message>) -> Element<
                     tooltip::Position::Top
                 ),
                 tooltip::view(
-                    IconButton::Tool.button(
-                        Icon::Refresh,
-                        (!entry.is_loading() && app.state.jobs.pending.is_none())
-                            .then_some(message(Event::Refresh(popup.pipeline))),
-                        false
-                    ),
+                    IconButton::Tool
+                        .button(Icon::Refresh, None, false)
+                        .keyboard_action(
+                            "pipeline-popup-refresh",
+                            (!entry.is_loading() && app.state.jobs.pending.is_none())
+                                .then_some(message(Event::Refresh(popup.pipeline)))
+                        ),
                     text(app.i18n.text(Key::Refresh)).size(12),
                     tooltip::Position::Top
                 ),
-                icon_button(
+                IconButton::Header.keyboard_view(
+                    "pipeline-popup-close",
                     app.i18n,
                     Icon::Close,
                     Key::Dismiss,
-                    message(Event::Close),
-                    false
+                    Some(message(Event::Close))
                 ),
             ]
             .align_y(Alignment::Center)
@@ -307,11 +310,16 @@ fn job_row<'a>(app: View<'a>, pipeline: u64, job: &'a Job) -> Element<'a, Messag
             tooltip::Position::Top
         ),
         tooltip::view(
-            button(ellipsis::text(&job.name, 13.))
-                .width(Length::Fill)
-                .style(theme::action(false))
-                .padding([6, 2])
-                .on_press(Message::OpenUrl(job.url.clone())),
+            focus::menu_row(
+                button(ellipsis::text(&job.name, 13.))
+                    .width(Length::Fill)
+                    .style(theme::action(false))
+                    .padding([6, 2])
+                    .on_press(Message::OpenUrl(job.url.clone()))
+                    .into(),
+                Message::OpenUrl(job.url.clone()),
+                None
+            ),
             text(&job.name).size(12),
             tooltip::Position::Top
         ),
@@ -327,14 +335,14 @@ fn job_row<'a>(app: View<'a>, pipeline: u64, job: &'a Job) -> Element<'a, Messag
         item = item.push(tooltip::view(
             container(
                 IconButton::Tool
-                    .button(
-                        glyph,
+                    .button(glyph, None, false)
+                    .style(theme::secondary)
+                    .keyboard_action(
+                        format!("popup-action-{}-{action:?}", job.id),
                         (!app.job_controls_blocked(pipeline)).then_some(Message::Jobs(
                             JobsEvent::Control(pipeline, Action::Job(job.id, *action)),
                         )),
-                        false,
-                    )
-                    .style(theme::secondary),
+                    ),
             )
             .id(format!("pipeline-popup-action-{}-{action:?}", job.id)),
             text(app.i18n.text(jobs::action_label(provider, *action))).size(12),

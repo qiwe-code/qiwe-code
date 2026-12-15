@@ -125,21 +125,40 @@ impl App {
                 self.modules.pipelines.jobs.action_error = None;
                 self.modules.pipelines.jobs.collapsed.clear();
                 self.modules.pipelines.jobs.request += 1;
-                return self.refresh_jobs();
+                return Task::batch([
+                    self.refresh_jobs(),
+                    iced::widget::operation::focus("pipeline-search"),
+                ]);
             }
             Event::Back => {
-                self.modules.pipelines.jobs.selected = None;
+                let selected = self.modules.pipelines.jobs.selected.take();
                 self.modules.pipelines.jobs.details = None;
                 self.modules.pipelines.jobs.loading = false;
                 self.modules.pipelines.jobs.error = None;
                 self.modules.pipelines.jobs.request += 1;
                 self.modules.pipelines.jobs.action_error = None;
                 self.modules.pipelines.jobs.overview.popup = None;
-                return self.refresh_pipeline_overviews(false);
+                let state = &self.modules.pipelines;
+                let focus = match (&state.pipelines, selected) {
+                    (PipelineState::Ready(runs), Some(run))
+                        if crate::modules::pipelines::filtered_runs(runs, &state.query)
+                            .any(|r| r.id == run.id) =>
+                    {
+                        format!("pipeline-run-{}", run.id)
+                    }
+                    _ => "pipeline-search".to_owned(),
+                };
+                return Task::batch([
+                    self.refresh_pipeline_overviews(false),
+                    crate::ui::focus::focus_and_reveal(focus),
+                ]);
             }
             Event::Refresh => {
                 self.modules.pipelines.jobs.action_error = None;
-                return self.request_jobs(true);
+                return Task::batch([
+                    self.request_jobs(true),
+                    iced::widget::operation::focus("pipeline-search"),
+                ]);
             }
             Event::Tick
                 if self.modules.pipelines.jobs.error.is_none()

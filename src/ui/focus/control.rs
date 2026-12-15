@@ -104,11 +104,11 @@ pub(crate) fn setting<'a, M: Clone + 'a>(
 pub(crate) fn menu_trigger<'a, M: Clone + 'a>(
     id: impl Into<Id>,
     content: impl Into<Element<'a, M>>,
-    open: impl Fn(iced::Point) -> M + Copy + 'a,
+    open: impl Fn(iced::Point) -> M + Clone + 'a,
 ) -> Element<'a, M> {
     Element::new(Control {
         id: id.into(),
-        content: crate::ui::context_menu::anchored(content, open),
+        content: crate::ui::context_menu::anchored(content, open.clone()),
         action: None,
         role: Role::Anchor(Box::new(open)),
         activate: |message, _| message,

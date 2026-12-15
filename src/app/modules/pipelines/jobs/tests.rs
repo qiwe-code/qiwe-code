@@ -332,6 +332,232 @@ fn settings() -> iced::Settings {
     }
 }
 
+fn key_actions(app: &App, keys: &[iced::keyboard::key::Named]) -> Vec<Message> {
+    let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+    if app.modules.pipelines.jobs.overview.popup.is_none() {
+        ui.click(Id::new("pipeline-search")).unwrap();
+    }
+    for key in keys {
+        ui.tap_key(*key);
+    }
+    pipeline_actions(ui.into_messages()).collect()
+}
+
+#[test]
+fn pipeline_provider_and_failure_controls_are_reachable_without_the_mouse() {
+    use crate::modules::pipelines::{self, Event as Input};
+    use iced::keyboard::key::Named::*;
+    let mut app = app(Language::English);
+    let keys = |app: &App, keys: &[iced::keyboard::key::Named]| {
+        let view = pipelines::view(pipelines::View {
+            state: &app.modules.pipelines,
+            i18n: &app.i18n,
+            remote: app
+                .active_repository()
+                .and_then(|repo| repo.remote.as_ref()),
+            account_username: &app.account_username,
+            disconnecting: false,
+            visible: true,
+        });
+        let mut ui = iced_test::Simulator::with_size(
+            settings(),
+            (1080., 500.),
+            crate::ui::focus::panels(view, &app.workspace.preferences.shortcuts),
+        );
+        for key in keys {
+            ui.tap_key(*key);
+        }
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    app.repository
+        .as_mut()
+        .unwrap()
+        .active_mut()
+        .unwrap()
+        .remote
+        .as_mut()
+        .unwrap()
+        .provider = None;
+    assert!(matches!(
+        keys(&app, &[F6, ArrowRight, Enter]).as_slice(),
+        [Input::ChooseProvider(Provider::GitLab)]
+    ));
+    app.repository
+        .as_mut()
+        .unwrap()
+        .active_mut()
+        .unwrap()
+        .remote
+        .as_mut()
+        .unwrap()
+        .provider = Some(Provider::GitHub);
+    app.modules.pipelines.pipelines = PipelineState::Failed(Failure::Read);
+    assert!(matches!(
+        keys(&app, &[F6, Tab, Tab, Tab, Tab, Space]).as_slice(),
+        [Input::RefreshPipelines]
+    ));
+    app.modules.pipelines.pipelines = PipelineState::Failed(Failure::Access);
+    assert!(matches!(
+        keys(&app, &[F6, Tab, Tab, Tab, Tab, Enter]).as_slice(),
+        [Input::SignIn]
+    ));
+}
+
+#[test]
+fn pipeline_page_keys_follow_the_viewport_and_the_filtered_jobs_skip_headings() {
+    use iced::keyboard::key::Named::*;
+    let mut app = app(Language::English);
+    app.modules.pipelines.pipelines = PipelineState::Ready((500..530).map(run).collect());
+    let actions = key_actions(&app, &[ArrowDown, PageDown, Enter]);
+    assert!(
+        matches!(
+            actions.as_slice(),
+            [Message::Jobs(Event::Select(502..=528))]
+        ),
+        "{actions:?}"
+    );
+    let actions = key_actions(&app, &[ArrowDown, PageDown, PageUp, Enter]);
+    assert!(
+        matches!(actions.as_slice(), [Message::Jobs(Event::Select(500))]),
+        "{actions:?}"
+    );
+    let _ = app.update_jobs(Event::Select(500));
+    loaded(&mut app);
+    let _ = app.update(Message::PipelineSearch("UNIT".into()));
+    let actions = key_actions(&app, &[ArrowDown, Enter]);
+    assert!(
+        matches!(actions.as_slice(),[Message::OpenUrl(url)] if url.ends_with("/jobs/2")),
+        "{actions:?}"
+    );
+}
+
+#[test]
+fn run_and_job_keys_keep_provider_actions_separate_from_navigation() {
+    use iced::keyboard::key::Named::*;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = app(language);
+        app.modules
+            .pipelines
+            .jobs
+            .overview
+            .remember(500, "running", &details());
+        let actions = key_actions(&app, &[ArrowUp, Enter]);
+        assert!(
+            matches!(actions.as_slice(), [Message::Jobs(Event::Select(501))]),
+            "{actions:?}"
+        );
+        let actions = key_actions(&app, &[ArrowDown, Space]);
+        assert!(
+            matches!(actions.as_slice(),[Message::OpenUrl(url)] if url==&run(500).url),
+            "{actions:?}"
+        );
+        let actions = key_actions(&app, &[ArrowDown, Enter]);
+        assert!(
+            matches!(actions.as_slice(), [Message::Jobs(Event::Select(500))]),
+            "{actions:?}"
+        );
+        let _ = app.update_jobs(Event::Select(500));
+        loaded(&mut app);
+        let actions = key_actions(&app, &[ArrowDown, ArrowRight, ArrowLeft, ArrowLeft]);
+        assert!(
+            matches!(actions.as_slice(),[Message::Jobs(Event::ToggleStage(stage))] if stage=="build"),
+            "{actions:?}"
+        );
+        let actions = key_actions(&app, &[ArrowDown, ArrowRight, Enter]);
+        assert!(
+            matches!(actions.as_slice(),[Message::OpenUrl(url)] if url.ends_with("/jobs/1")),
+            "{actions:?}"
+        );
+        let actions = key_actions(&app, &[ArrowUp, Tab, Enter]);
+        assert!(
+            matches!(
+                actions.as_slice(),
+                [Message::Jobs(Event::Control(
+                    500,
+                    Action::Job(3, JobAction::Play)
+                ))]
+            ),
+            "{actions:?}"
+        );
+        app.modules.pipelines.jobs.pending = Some((500, Action::Job(3, JobAction::Play)));
+        let actions = key_actions(&app, &[ArrowUp, Tab, Enter]);
+        assert!(
+            matches!(actions.as_slice(),[Message::OpenUrl(url)] if url.ends_with("/jobs/3")),
+            "{actions:?}"
+        );
+        let actions = key_actions(&app, &[ArrowDown, Escape]);
+        assert!(
+            matches!(actions.as_slice(), [Message::Jobs(Event::Back)]),
+            "{actions:?}"
+        );
+    }
+}
+
+#[test]
+fn status_chain_and_popup_support_arrow_and_tab_navigation() {
+    use iced::keyboard::key::Named::*;
+    use overview::{Event as Summary, Target};
+    for provider in [Provider::GitHub, Provider::GitLab] {
+        let mut app = app(Language::English);
+        app.repository
+            .as_mut()
+            .unwrap()
+            .active_mut()
+            .unwrap()
+            .remote
+            .as_mut()
+            .unwrap()
+            .provider = Some(provider);
+        app.modules
+            .pipelines
+            .jobs
+            .overview
+            .remember(500, "running", &details());
+        let actions = key_actions(&app, &[ArrowDown, Tab, ArrowRight, Enter]);
+        let target = if provider == Provider::GitHub {
+            Target::Job(2)
+        } else {
+            Target::Stage("test".into())
+        };
+        assert!(
+            matches!(actions.as_slice(),[Message::Jobs(Event::Overview(Summary::Open(500,actual,_)))] if *actual == target),
+            "{actions:?}"
+        );
+        for message in actions {
+            let _ = app.update(message);
+        }
+        let actions = key_actions(&app, &[ArrowDown, Enter]);
+        assert!(
+            matches!(actions.as_slice(),[Message::OpenUrl(url)] if url.ends_with("/jobs/2")),
+            "{actions:?}"
+        );
+        let actions = key_actions(&app, &[ArrowDown, Tab, Enter]);
+        assert!(
+            matches!(
+                actions.as_slice(),
+                [Message::Jobs(Event::Control(
+                    500,
+                    Action::Job(2, JobAction::Cancel)
+                ))]
+            ),
+            "{actions:?}"
+        );
+        let actions = key_actions(&app, &[End, Enter]);
+        assert!(
+            matches!(actions.as_slice(), [Message::Jobs(Event::Select(500))]),
+            "{actions:?}"
+        );
+        let actions = key_actions(&app, &[Escape]);
+        assert!(
+            matches!(
+                actions.as_slice(),
+                [Message::Jobs(Event::Overview(Summary::Close))]
+            ),
+            "{actions:?}"
+        );
+    }
+}
+
 #[test]
 fn pipeline_rows_show_commits_and_open_the_provider_page() {
     for (provider, url) in [
@@ -684,6 +910,19 @@ fn long_pipeline_chains_and_stage_popovers_scroll_to_the_last_job() {
         .overview
         .remember(500, "running", &data);
     let mut ui = iced_test::Simulator::with_size(settings(), (1080., 720.), app.view());
+    let keys = key_actions(
+        &app,
+        &[
+            iced::keyboard::key::Named::ArrowDown,
+            iced::keyboard::key::Named::Tab,
+            iced::keyboard::key::Named::End,
+            iced::keyboard::key::Named::Enter,
+        ],
+    );
+    assert!(
+        matches!(keys.as_slice(),[Message::Jobs(Event::Overview(OverviewEvent::Open(500,Target::Job(40),point)))] if point.x >= 0. && point.x <= 1080.),
+        "{keys:?}"
+    );
     let first = ui
         .find(Id::new("pipeline-node-500-job-1"))
         .unwrap()

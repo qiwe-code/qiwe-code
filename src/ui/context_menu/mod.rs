@@ -33,7 +33,46 @@ pub(crate) fn trigger<'a, Message: 'a>(
     })
 }
 
-/// Resolve popup anchors before a scrollable translates the pointer into content coordinates.
+/// Convert a focused control's content coordinates to window coordinates.
+#[derive(Default)]
+struct FocusPoint {
+    offset: Vector,
+    entering: Vector,
+    point: Option<Point>,
+}
+
+impl Operation for FocusPoint {
+    fn scrollable(
+        &mut self,
+        _: Option<&iced::widget::Id>,
+        _: Rectangle,
+        _: Rectangle,
+        offset: Vector,
+        _: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        self.entering = offset;
+    }
+
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        let previous = self.offset;
+        self.offset += std::mem::take(&mut self.entering);
+        visit(self);
+        self.offset = previous;
+    }
+
+    fn focusable(
+        &mut self,
+        _: Option<&iced::widget::Id>,
+        bounds: Rectangle,
+        field: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if field.is_focused() {
+            self.point = Some(bounds.center() - self.offset);
+        }
+    }
+}
+
+/// Resolve popup anchors before a scrollable translates pointer or keyboard events.
 pub(crate) fn window_anchor<'a, Message: 'a>(
     content: Element<'a, Message>,
     map: fn(Message, Point) -> Message,
@@ -351,6 +390,28 @@ impl<Message> Widget<Message, Theme, Renderer> for Trigger<'_, Message> {
                 return;
             }
         }
+        let anchor = self.window_anchor.and_then(|map| {
+            let point = match event {
+                Event::Mouse(mouse::Event::ButtonPressed(
+                    mouse::Button::Right | mouse::Button::Left,
+                )) => cursor.position()?,
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key:
+                        keyboard::Key::Named(
+                            keyboard::key::Named::F10
+                            | keyboard::key::Named::Enter
+                            | keyboard::key::Named::Space,
+                        ),
+                    ..
+                }) => {
+                    let mut focused = FocusPoint::default();
+                    self.operate(tree, layout, renderer, &mut focused);
+                    focused.point?
+                }
+                _ => return None,
+            };
+            Some((map, point))
+        });
         let mut update_child = |shell: &mut Shell<'_, Message>| {
             self.content.as_widget_mut().update(
                 &mut tree.children[0],
@@ -363,13 +424,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Trigger<'_, Message> {
                 viewport,
             );
         };
-        if let Some(map) = self.window_anchor
-            && matches!(
-                event,
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
-            )
-            && let Some(point) = cursor.position()
-        {
+        if let Some((map, point)) = anchor {
             let mut messages = Vec::new();
             let mut child_shell = Shell::new(&mut messages);
             update_child(&mut child_shell);

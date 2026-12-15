@@ -1,5 +1,6 @@
 use super::PipelineState;
-use crate::ui::presentation::{IconButton, center_message, divider, error_key, icon_button, short};
+use crate::ui::focus::{self, KeyboardButton};
+use crate::ui::presentation::{IconButton, center_message, divider, error_key, short};
 use crate::ui::theme::iced;
 use crate::ui::tooltip;
 use crate::{
@@ -18,7 +19,7 @@ use crate::{
 use Event as Message;
 use iced::{
     Alignment, Element, Length,
-    widget::{Column, button, column, container, opaque, row, scrollable, space, stack, text},
+    widget::{Column, button, column, container, row, scrollable, space, text},
 };
 
 pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
@@ -42,7 +43,8 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                 Key::SignIn
             }))
             .style(theme::action(false))
-            .on_press_maybe(
+            .keyboard_action(
+                "pipelines-account",
                 (!app.disconnecting).then_some(if app.account_username.is_some() {
                     Message::Disconnect
                 } else {
@@ -83,7 +85,8 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             .size(12)
             .style(theme::MUTED.text()),
         account,
-        IconButton::Compact.view(
+        IconButton::Compact.keyboard_view(
+            "pipelines-refresh",
             app.i18n,
             Icon::Refresh,
             Key::Refresh,
@@ -93,7 +96,8 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                 )
             ))
         ),
-        container(IconButton::Compact.view(
+        container(IconButton::Compact.keyboard_view(
+            "pipelines-hide-control",
             app.i18n,
             Icon::Minus,
             Key::HidePanel,
@@ -107,19 +111,27 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         container(
             column![
                 text(app.i18n.text(Key::ChooseProvider)).size(14),
-                row![
-                    theme::text_button("GitHub")
-                        .on_press(Message::ChooseProvider(Provider::GitHub)),
-                    theme::text_button("GitLab")
-                        .on_press(Message::ChooseProvider(Provider::GitLab))
-                ]
-                .spacing(8)
+                focus::inline_strip(
+                    row![
+                        theme::text_button("GitHub").keyboard_action(
+                            "pipeline-provider-github",
+                            Message::ChooseProvider(Provider::GitHub)
+                        ),
+                        theme::text_button("GitLab").keyboard_action(
+                            "pipeline-provider-gitlab",
+                            Message::ChooseProvider(Provider::GitLab)
+                        )
+                    ]
+                    .spacing(8)
+                )
             ]
             .spacing(12)
             .align_x(Alignment::Center),
         )
         .center(Length::Fill)
         .into()
+    } else if app.state.jobs.selected.is_some() {
+        jobs::view(app)
     } else {
         match &app.state.pipelines {
             PipelineState::Loading => center_message(app.i18n, Key::Loading),
@@ -156,8 +168,8 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                         } else {
                             Key::Retry
                         }))
-                        .on_press(action)
                         .style(theme::primary)
+                        .keyboard_action("pipeline-retry", action)
                     ]
                     .spacing(20)
                     .align_y(Alignment::Center),
@@ -198,15 +210,7 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             }
         }
     };
-    let content = stack![content].extend(app.state.jobs.selected.as_ref().map(|_| {
-        Element::from(opaque(
-            container(jobs::view(app))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(theme::panel),
-        ))
-    }));
-    container(column![
+    let panel = container(column![
         container(header)
             .height(theme::PANEL_HEADER_HEIGHT)
             .align_y(Alignment::Center)
@@ -215,8 +219,29 @@ pub(crate) fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         content
     ])
     .height(Length::Fill)
-    .style(theme::panel)
-    .into()
+    .style(theme::panel);
+    if remote.provider.is_none() {
+        return focus::primary_field(panel, "pipeline-provider-github");
+    }
+    use crate::modules::pipelines::jobs::{Event as Job, overview::Event as Summary};
+    let panel = crate::ui::context_menu::window_anchor(
+        focus::filtered_list(panel, "pipeline-search"),
+        |message, point| match message {
+            Message::Jobs(Job::Overview(Summary::Open(run, target, _))) => {
+                Message::Jobs(Job::Overview(Summary::Open(run, target, point)))
+            }
+            Message::ExplainMenu(target, _) => Message::ExplainMenu(target, point),
+            other => other,
+        },
+    );
+    if app.state.jobs.selected.is_none() {
+        return panel;
+    }
+    crate::ui::context_menu::on_focused_key(panel, |event| {
+        use iced::keyboard::{Event, Key, key::Named};
+        matches!(event, Event::KeyPressed{key: Key::Named(Named::Escape), modifiers, ..} if modifiers.is_empty())
+            .then_some(Message::Jobs(super::jobs::Event::Back))
+    })
 }
 
 fn status(value: &str) -> (Key, theme::Tone) {
@@ -269,13 +294,18 @@ fn pipeline_row<'a>(app: View<'a>, run: &'a Pipeline) -> Element<'a, Message> {
     column![
         row![
             crate::ui::context_menu::trigger(
-                container(
+                container(focus::tree_row(
+                    format!("pipeline-run-{}", run.id),
                     button(summary)
                         .width(Length::Fill)
                         .padding([8, 12])
                         .style(theme::action(false))
-                        .on_press(Message::OpenUrl(run.url.clone()))
-                )
+                        .on_press(Message::OpenUrl(run.url.clone())),
+                    Message::Jobs(super::jobs::Event::Select(run.id)),
+                    0,
+                    None,
+                    Some(Message::OpenUrl(run.url.clone())),
+                ))
                 .id(format!("pipeline-{}", run.id))
                 .width(Length::FillPortion(5)),
                 move |point| {
@@ -286,12 +316,12 @@ fn pipeline_row<'a>(app: View<'a>, run: &'a Pipeline) -> Element<'a, Message> {
                 }
             ),
             container(overview::chain(app, run)).width(Length::FillPortion(4)),
-            icon_button(
+            IconButton::Header.keyboard_view(
+                format!("pipeline-link-{}", run.id),
                 app.i18n,
                 Icon::External,
                 Key::OpenBrowser,
-                Message::OpenUrl(run.url.clone()),
-                false
+                Some(Message::OpenUrl(run.url.clone()))
             ),
         ]
         .height(theme::PIPELINE_ROW_HEIGHT - 1.)
