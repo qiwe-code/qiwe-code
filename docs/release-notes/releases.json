@@ -5946,10 +5946,12 @@
   },
   {
     "version": "1.7.8",
-    "status": "prepared",
-    "publishedAt": null,
-    "tags": [],
-    "source": null,
+    "status": "released",
+    "publishedAt": "2026-12-17T21:27:15Z",
+    "tags": [
+      "v1.7.8"
+    ],
+    "source": "375a261aad581d19e8222f4075f9371b7194f485",
     "items": [
       {
         "id": "macos-full-height-workspace",
