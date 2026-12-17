@@ -751,6 +751,7 @@ menu-hide = Hide QIWE Code
 menu-hide-others = Hide Others
 menu-show-all = Show All
 menu-services = Services
+menu-full-height = Toggle Full-Height Workspace
 menu-quit = Quit QIWE Code
 menu-unavailable = The application menu is unavailable. Use the sidebar controls.
 

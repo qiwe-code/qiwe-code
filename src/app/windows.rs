@@ -59,6 +59,10 @@ impl ZoomFeedback {
 
 #[derive(Default)]
 pub(crate) struct State {
+    #[cfg(target_os = "macos")]
+    pub full_height: Option<window_effect::FullHeight>,
+    #[cfg(target_os = "macos")]
+    changing_height: bool,
     pub settings: Option<window::Id>,
     pub deployment: Option<window::Id>,
     pub connections: Option<window::Id>,
@@ -114,6 +118,8 @@ pub(crate) enum Event {
     ZoomTick,
     #[cfg(target_os = "macos")]
     ZoomUpdated,
+    #[cfg(target_os = "macos")]
+    HeightChanged(Option<window_effect::FullHeight>),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     Drag(window::Id),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -327,6 +333,31 @@ impl App {
     }
 
     #[cfg(target_os = "macos")]
+    pub(super) fn toggle_workspace_height(&mut self, native_fallback: bool) -> Task<Message> {
+        let Some(id) = self.window_id else {
+            return Task::none();
+        };
+        if self.windows.changing_height {
+            return Task::none();
+        }
+        self.windows.changing_height = true;
+        let previous = self.windows.full_height;
+        let zoom = self.windows.zoom.clone();
+        window::run(id, move |window| {
+            let next = window_effect::toggle_full_height(window, previous, native_fallback);
+            if let Ok(mut zoom) = zoom.lock() {
+                if next.is_some() {
+                    zoom.forget(id);
+                } else if previous.is_none() && !native_fallback {
+                    zoom.toggle(id, window);
+                }
+            }
+            next
+        })
+        .map(|next| Message::Window(Event::HeightChanged(next)))
+    }
+
+    #[cfg(target_os = "macos")]
     pub(super) fn toggle_window_zoom(&self, id: window::Id) -> Task<Message> {
         let zoom = self.windows.zoom.clone();
         window::run(id, move |window| {
@@ -423,6 +454,16 @@ impl App {
             zoom.forget(*id);
         }
         match event {
+            #[cfg(target_os = "macos")]
+            Event::HeightChanged(next) => {
+                self.windows.changing_height = false;
+                self.windows.full_height = next;
+                if next.is_none()
+                    && let Some(id) = self.window_id
+                {
+                    return self.align_window_controls(id);
+                }
+            }
             #[cfg(target_os = "macos")]
             Event::ZoomTick => return self.tick_window_zoom(),
             Event::Close(id) if self.windows.is_secondary(id) => return self.close_secondary(id),

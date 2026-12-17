@@ -675,6 +675,7 @@ menu-hide = Ocultar QIWE Code
 menu-hide-others = Ocultar los demás
 menu-show-all = Mostrar todo
 menu-services = Servicios
+menu-full-height = Alternar el espacio de trabajo a pantalla completa
 menu-quit = Salir de QIWE Code
 menu-unavailable = El menú de la aplicación no está disponible. Usa los controles de la barra lateral.
 

@@ -525,12 +525,17 @@ in `assets/`. The `png` crate decodes the embedded window icon without filesyste
 The window opens at 1440 × 920 pixels. Its minimum size is 1080 × 720 pixels. It preserves native
 window controls on macOS and Linux. Windows uses application-drawn caption controls.
 
-On macOS, content extends into the native title bar. The workspace header matches the width of the
-side toolbar. A horizontal divider separates the header from the sidebar and workspace panes. Drag
-the header's empty area to move the window. Double-click its empty area to maximize or restore the
-window. On macOS, the app updates the window frame over 240 milliseconds and redraws between
-updates. The app changes the frame immediately when Reduce Motion is enabled. Linux keeps its native
-title bar.
+On macOS, content extends into the native title bar. On displays with a camera cutout, the workspace
+can fill the current desktop. AppKit supplies both unobscured areas above the safe frame. The header
+uses their widths in logical units at the current interface zoom. The workspace saves its window
+frame, style and presentation options before hiding the title bar. It restores those values on exit.
+The native full-screen button retains the system Space and its safe area.
+
+The workspace header matches the width of the side toolbar. A horizontal divider separates the
+header from the sidebar and workspace panes. Drag the header's empty area to move the window.
+Double-click its empty area to maximize or restore the window. On macOS, the app updates the window
+frame over 240 milliseconds and redraws between updates. The app changes the frame immediately when
+Reduce Motion is enabled. Linux keeps its native title bar.
 
 `ui/panel_slide` provides directional viewports for workspace panels. `app/panel_motion` coordinates
 the shared timing and retains outgoing panels during transitions. The workspace keeps saved panel

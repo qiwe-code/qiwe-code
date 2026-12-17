@@ -2,9 +2,9 @@
 
 use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{
-    NSAnimatablePropertyContainer, NSAnimationContext, NSApplication, NSView,
-    NSViewLayerContentsPlacement, NSViewLayerContentsRedrawPolicy, NSWindow, NSWindowButton,
-    NSWindowStyleMask, NSWorkspace,
+    NSAnimatablePropertyContainer, NSAnimationContext, NSApplication,
+    NSApplicationPresentationOptions as Presentation, NSView, NSViewLayerContentsPlacement,
+    NSViewLayerContentsRedrawPolicy, NSWindow, NSWindowButton, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSObjectNSKeyValueCoding, NSPoint, NSRect, ns_string};
 use objc2_quartz_core::CALayer;
@@ -190,6 +190,88 @@ fn native_window(
             (Retained::as_ptr(&content).cast() == handle.ns_view.as_ptr())
                 .then_some((native_window, content))
         })
+}
+
+/// The native full-screen Space stops below the camera. A borderless workspace
+/// on the current desktop can use both unobscured parts of the top edge.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FullHeight {
+    original: NSRect,
+    style: NSWindowStyleMask,
+    presentation: Presentation,
+    movable: bool,
+    pub top: [f32; 3],
+}
+
+fn header_areas(frame: NSRect, left: NSRect, right: NSRect) -> Option<[f32; 3]> {
+    let height = left.size.height.max(right.size.height);
+    let leading = left.origin.x + left.size.width - frame.origin.x;
+    let trailing = frame.origin.x + frame.size.width - right.origin.x;
+    (height > 0.
+        && leading > 0.
+        && trailing > 0.
+        && leading + trailing < frame.size.width
+        && left.size.width > 0.
+        && right.size.width > 0.)
+        .then_some([leading as f32, trailing as f32, height as f32])
+}
+
+pub(crate) fn toggle_full_height(
+    handle: &dyn iced::window::Window,
+    previous: Option<FullHeight>,
+    native_fallback: bool,
+) -> Option<FullHeight> {
+    let Some((window, content)) = native_window(handle) else {
+        return previous;
+    };
+    let app = NSApplication::sharedApplication(MainThreadMarker::new()?);
+    let style = window.styleMask();
+    if style.contains(NSWindowStyleMask::FullScreen) {
+        if native_fallback {
+            window.toggleFullScreen(None);
+        }
+        return previous;
+    }
+    if let Some(saved) = previous {
+        app.setPresentationOptions(saved.presentation);
+        window.setStyleMask(saved.style);
+        window.setMovable(saved.movable);
+        window.setTitlebarAppearsTransparent(true);
+        window.setTitleVisibility(objc2_app_kit::NSWindowTitleVisibility::Hidden);
+        window.setFrame_display(saved.original, true);
+        window.makeFirstResponder(Some(&content));
+        return None;
+    }
+    let screen = window.screen()?;
+    let frame = screen.frame();
+    let top = if objc2::available!(macos = 12.0) {
+        header_areas(
+            frame,
+            screen.auxiliaryTopLeftArea(),
+            screen.auxiliaryTopRightArea(),
+        )
+    } else {
+        None
+    };
+    let Some(top) = top else {
+        if native_fallback {
+            window.toggleFullScreen(None);
+        }
+        return None;
+    };
+    let saved = FullHeight {
+        original: window.frame(),
+        style,
+        presentation: app.presentationOptions(),
+        movable: window.isMovable(),
+        top,
+    };
+    app.setPresentationOptions(Presentation::AutoHideDock | Presentation::AutoHideMenuBar);
+    window.setMovable(false);
+    window.setStyleMask(NSWindowStyleMask::Borderless);
+    window.setFrame_display(frame, true);
+    window.makeFirstResponder(Some(&content));
+    Some(saved)
 }
 
 pub(crate) fn configure_resize(window: &dyn iced::window::Window) {

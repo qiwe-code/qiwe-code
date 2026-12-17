@@ -1,5 +1,7 @@
 mod image_preview;
 mod outline;
+#[cfg(all(test, target_os = "macos"))]
+mod tests;
 mod toolbar;
 
 use super::{auth, diff, git, git_actions, pipelines, settings, unified};
@@ -125,11 +127,15 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     } else {
         sidebar_width + sidebar_progress
     };
-    let header = container(row![
-        header_controls(app, left_span + left_zone_span),
-        header(app),
-    ])
-    .style(theme::surface);
+    #[cfg(target_os = "macos")]
+    let camera = app.windows.full_height.map(|state| {
+        state
+            .top
+            .map(|points| points * 100. / f32::from(app.workspace.preferences.window_zoom))
+    });
+    #[cfg(not(target_os = "macos"))]
+    let camera: Option<[f32; 3]> = None;
+    let header = workspace_header(app, left_span + left_zone_span, camera);
     let mut layout = column![header, divider(), body];
     if app.navigation != Navigation::Settings && app.workspace.directory().is_some() {
         layout = layout.push(divider()).push(footer(app));
@@ -288,7 +294,27 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     crate::ui::updates::overlay(app, base)
 }
 
-fn header(app: &App) -> Element<'_, Message> {
+fn workspace_header(app: &App, panel_width: f32, camera: Option<[f32; 3]>) -> Element<'_, Message> {
+    let span = camera.map_or(panel_width, |[left, _, _]| {
+        panel_width.min(left * 0.32).max(64.)
+    });
+    let available = camera.map(|[left, right, _]| [(left - span - 24.).max(0.), right]);
+    let height = camera.map_or(theme::WORKSPACE_HEADER_HEIGHT, |[_, _, height]| {
+        theme::WORKSPACE_HEADER_HEIGHT.max(height + 1.)
+    });
+    container(
+        row![
+            header_controls(app, span, camera.is_some()),
+            header(app, available),
+        ]
+        .align_y(Alignment::Center),
+    )
+    .center_y(height)
+    .style(theme::surface)
+    .into()
+}
+
+fn header(app: &App, camera: Option<[f32; 2]>) -> Element<'_, Message> {
     let is_settings = app.navigation == Navigation::Settings;
     let title = responsive(move |size| {
         let branches = !is_settings
@@ -338,13 +364,34 @@ fn header(app: &App) -> Element<'_, Message> {
     let heading = Row::new().spacing(12).align_y(Alignment::Center);
     #[cfg(target_os = "windows")]
     let heading = heading.push(super::menu_bar::header_prefix(app));
-    let mut heading = heading.push(title);
+    // Keep project and repository labels to the left of the camera.
+    let mut heading = if let Some([width, _]) = camera {
+        heading
+            .push(
+                container(title)
+                    .width(width)
+                    .clip(true)
+                    .id("camera-header-title"),
+            )
+            .push(space().width(Length::Fill))
+    } else {
+        heading.push(title)
+    };
     if !is_settings
         && !app
             .external_zone_modules(crate::domain::modules::Placement::Header)
             .is_empty()
     {
-        heading = heading.push(external_module_panel::header_panel(app));
+        let modules = external_module_panel::header_panel(app);
+        heading = if let Some([_, right]) = camera {
+            heading.push(
+                container(modules)
+                    .max_width((right - 220.).max(0.))
+                    .clip(true),
+            )
+        } else {
+            heading.push(modules)
+        };
     }
     let action = if is_settings {
         icon_button(
@@ -427,8 +474,8 @@ fn spaces_toggle(app: &App) -> Element<'_, Message> {
     .into()
 }
 
-fn header_controls(app: &App, panel_span: f32) -> Element<'_, Message> {
-    let inset = if cfg!(target_os = "macos") {
+fn header_controls(app: &App, panel_span: f32, borderless: bool) -> Element<'_, Message> {
+    let inset = if cfg!(target_os = "macos") && !borderless {
         theme::MACOS_WINDOW_CONTROLS_WIDTH * 100. / f32::from(app.workspace.preferences.window_zoom)
     } else {
         theme::FILE_PANEL_TOOL_INSET

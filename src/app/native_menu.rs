@@ -79,6 +79,14 @@ impl App {
         Model {
             application: self.i18n.text(Key::AppTitle),
             settings: self.i18n.text(Key::Settings),
+            height: self.i18n.text(Key::MenuFullHeight),
+            height_shortcut: self.shortcuts.recording.is_none()
+                && !crate::domain::shortcuts::Command::ALL
+                    .into_iter()
+                    .any(|command| {
+                        let b = self.workspace.preferences.shortcuts.binding(command);
+                        b.control && b.super_key && !b.alt && !b.shift && b.key == "F"
+                    }),
             about: self.i18n.text(Key::About),
             deployment: self.i18n.text(Key::Deployment),
             deployment_enabled: self.module_enabled(crate::modules::ModuleId::Deployment),
@@ -130,6 +138,7 @@ impl App {
 
     fn select_native_menu_action(&mut self, action: Action) -> Task<Message> {
         match action {
+            Action::FullHeight if self.menu_actions_enabled() => self.toggle_workspace_height(true),
             Action::Settings => self.update(Message::Navigate(Navigation::Settings)),
             Action::DeploymentConnections | Action::DeploymentProfiles
                 if self.menu_actions_enabled()

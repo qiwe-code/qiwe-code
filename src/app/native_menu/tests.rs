@@ -260,3 +260,24 @@ fn closing_empty_workspace_waits_for_save_and_respects_motion_settings() {
         }
     }
 }
+
+#[test]
+fn workspace_height_accelerator_respects_recording_and_custom_bindings() {
+    use crate::domain::shortcuts::Command;
+    for language in [Language::English, Language::Russian, Language::Spanish] {
+        let mut app = App::new(Rc::new(I18n::new(language)));
+        assert!(app.menu_model().height_shortcut);
+        assert_eq!(app.menu_model().height, app.i18n.text(Key::MenuFullHeight));
+        let _ = app.update_shortcuts(super::super::shortcuts::Event::Record(Command::Search));
+        assert!(!app.menu_model().height_shortcut);
+        let _ = app.update_shortcuts(super::super::shortcuts::Event::Cancel);
+        let mut custom = Command::Search.default_binding();
+        custom.control = true;
+        app.workspace
+            .preferences
+            .shortcuts
+            .assign(Command::Search, custom)
+            .unwrap();
+        assert!(!app.menu_model().height_shortcut);
+    }
+}

@@ -5952,6 +5952,23 @@
     "source": null,
     "items": [
       {
+        "id": "macos-full-height-workspace",
+        "category": "added",
+        "text": {
+          "en": "On a Mac with a camera cutout, press Control+Command+F to use both sides of the camera for the workspace header.",
+          "ru": "На Mac с вырезом экрана нажмите Control+Command+F, чтобы разместить заголовок и кнопки по обе стороны камеры.",
+          "es": "En un Mac con muesca, pulsa Control+Command+F para colocar el título y los botones a ambos lados de la cámara."
+        },
+        "platforms": [
+          "macos"
+        ],
+        "sources": [
+          "src/infrastructure/window_effect/macos.rs",
+          "src/ui/screens/workspace.rs",
+          "src/app/native_menu.rs"
+        ]
+      },
+      {
         "id": "keyboard-git-selection",
         "category": "added",
         "text": {

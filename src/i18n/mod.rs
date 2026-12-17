@@ -1316,6 +1316,8 @@ message_keys! {
     #[cfg(any(target_os = "macos", test))]
     MenuServices => "menu-services",
     #[cfg(any(target_os = "macos", test))]
+    MenuFullHeight => "menu-full-height",
+    #[cfg(any(target_os = "macos", test))]
     MenuQuit => "menu-quit",
     #[cfg(any(target_os = "macos", test))]
     MenuUnavailable => "menu-unavailable",

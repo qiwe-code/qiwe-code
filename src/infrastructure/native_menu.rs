@@ -10,6 +10,8 @@ use std::{cell::RefCell, collections::BTreeMap, path::PathBuf};
 pub(crate) struct Model {
     pub application: String,
     pub settings: String,
+    pub height: String,
+    pub height_shortcut: bool,
     pub about: String,
     pub deployment: String,
     pub deployment_enabled: bool,
@@ -32,6 +34,7 @@ pub(crate) struct Model {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {
     Settings,
+    FullHeight,
     About,
     DeploymentConnections,
     DeploymentProfiles,
@@ -73,6 +76,16 @@ fn install(model: &Model) -> muda::Result<Installed> {
         model.enabled,
         Action::Settings,
         (!model.recording_shortcut).then(|| Accelerator::new(Modifiers::META, Code::Comma)),
+        &mut actions,
+    ))?;
+    application.append(&PredefinedMenuItem::separator())?;
+    application.append(&item(
+        &model.height,
+        model.enabled,
+        Action::FullHeight,
+        model
+            .height_shortcut
+            .then(|| Accelerator::new(Modifiers::META | Modifiers::CONTROL, Code::KeyF)),
         &mut actions,
     ))?;
     application.append(&PredefinedMenuItem::separator())?;

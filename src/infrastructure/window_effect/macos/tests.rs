@@ -91,3 +91,20 @@ fn zoom_interpolates_position_and_size_with_eased_endpoints() {
         );
     }
 }
+
+#[test]
+fn camera_layout_uses_screen_relative_widths_and_rejects_missing_areas() {
+    let rect = |x, y, width, height| {
+        NSRect::new(
+            NSPoint::new(x, y),
+            objc2_foundation::NSSize::new(width, height),
+        )
+    };
+    let display = rect(-2056., 120., 2056., 1329.);
+    let left = rect(-2056., 1411., 918., 38.);
+    let right = rect(-918., 1411., 918., 38.);
+    assert_eq!(header_areas(display, left, right), Some([918., 918., 38.]));
+    assert_eq!(header_areas(display, left, NSRect::default()), None);
+    assert_eq!(header_areas(display, NSRect::default(), right), None);
+    assert_eq!(header_areas(display, left, left), None);
+}

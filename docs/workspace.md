@@ -112,6 +112,13 @@ pinned list. It removes only that space's project entry and saves the change. Pr
 on disk. Other spaces retain their entries for the same directory. Removing the active project
 selects another available project or returns to the empty workspace.
 
+On a Mac with a camera cutout, double-click empty header space to fill the current desktop. The
+project title stays left of the camera. The right side holds Refresh and Settings. Move the pointer
+to the top edge to reveal the menu bar. Double-click the header again to restore the window. You can
+also use **QIWE Code → Toggle Full-Height Workspace** or Control+Command+F. A saved shortcut takes
+priority. The green button still opens a separate full-screen Space. macOS reserves the camera strip
+in that Space. On other Macs, the menu command uses native full screen.
+
 On Windows, the application header replaces the system title bar. Its right-hand buttons minimize,
 maximize or restore, and close the window. Drag empty header space to move the window. Double-click
 empty header space to maximize or restore it. Drag any edge or corner to resize a restored window.

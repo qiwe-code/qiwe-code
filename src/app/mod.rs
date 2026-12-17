@@ -1572,14 +1572,14 @@ impl App {
                     return self.update(*message);
                 }
             }
+            #[cfg(target_os = "macos")]
+            Message::DragWindow if self.windows.full_height.is_some() => return Task::none(),
             Message::DragWindow => {
                 return self.window_id.map_or_else(Task::none, window::drag);
             }
             #[cfg(target_os = "macos")]
             Message::ToggleWindowMaximized => {
-                return self
-                    .window_id
-                    .map_or_else(Task::none, |id| self.toggle_window_zoom(id));
+                return self.toggle_workspace_height(false);
             }
             #[cfg(not(target_os = "macos"))]
             Message::ToggleWindowMaximized => {
