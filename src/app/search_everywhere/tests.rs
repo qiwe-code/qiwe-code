@@ -411,6 +411,14 @@ fn reverse_tab_from_all_opens_actions_and_preserves_the_query() {
     );
 }
 
+fn main_file_row(app: &App) -> iced::widget::Id {
+    let entry = app.tree[&PathBuf::from("/tmp/alpha")]
+        .iter()
+        .find(|entry| entry.name == "main.rs")
+        .unwrap();
+    format!("project:{}", entry.path.display()).into()
+}
+
 #[tokio::test]
 async fn cancelling_search_restores_the_original_tree_focus_after_switching_scopes() {
     use iced::{
@@ -431,7 +439,7 @@ async fn cancelling_search_restores_the_original_tree_focus_after_switching_scop
             .await
             .unwrap();
     let size = iced::Size::new(1080., 720.);
-    let original = Id::from("project:/tmp/alpha/main.rs".to_owned());
+    let original = main_file_row(&app);
     let mut ui = UserInterface::build(
         app.view(),
         size,
@@ -442,6 +450,9 @@ async fn cancelling_search_restores_the_original_tree_focus_after_switching_scop
         &renderer,
         &mut operation::focusable::focus(original.clone()),
     );
+    let mut focused = operation::focusable::find_focused();
+    ui.operate(&renderer, &mut operation::black_box(&mut focused));
+    assert!(matches!(focused.finish(), operation::Outcome::Some(id) if id == original));
     let mut cache = ui.into_cache();
     for (event, expected) in [
         (Event::Open(Scope::All), Id::new(INPUT_ID)),
@@ -638,7 +649,7 @@ async fn nested_file_search_falls_back_to_the_editor_after_the_original_row_disa
         Ok(crate::ui::code::Document::new("fn main() {}".into(), "rs")),
     );
     let mut ui = WorkspaceKeyboard::new().await;
-    let original = iced::widget::Id::from("project:/tmp/alpha/main.rs".to_owned());
+    let original = main_file_row(&app);
     let _ = app.update_search_everywhere(Event::Open(Scope::Actions));
     app.search_everywhere.return_focus = Some(original.clone());
     let _ = app.update_search_everywhere(Event::Changed(app.i18n.text(crate::i18n::Key::GoToFile)));

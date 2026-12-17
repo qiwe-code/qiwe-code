@@ -6504,6 +6504,21 @@
           "src/ui/screens/workspace.rs",
           "src/ui/focus/mod.rs"
         ]
+      },
+      {
+        "id": "windows-search-focus-tests",
+        "category": "maintenance",
+        "platforms": [
+          "windows"
+        ],
+        "text": {
+          "en": "Search tests now use Windows file paths to verify where keyboard focus returns.",
+          "ru": "Теперь тесты поиска проверяют возврат фокуса на путях файлов Windows.",
+          "es": "Las pruebas de búsqueda ahora usan rutas de Windows para comprobar dónde vuelve el foco del teclado."
+        },
+        "sources": [
+          "src/app/search_everywhere/tests.rs"
+        ]
       }
     ]
   }
